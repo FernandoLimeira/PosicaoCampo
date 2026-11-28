@@ -221,3 +221,35 @@ def allocate_fert_equipment(user_id: int, payload: Any) -> dict[str, Any]:
         stored[key] = [*stored[key], equipment_id]
         moved, _ = _apply_plan(conn, unit, work_date, target, stored, user_id)
     return {"ok": True, "moved": len(moved)}
+
+
+def save_fert_team(user_id: int, payload: Any) -> dict[str, Any]:
+    """Popup de alocação: grava os CVs da frente de uma vez (lista final). Muda só os CVs; base,
+    O.S., tratores e parâmetros do plano ficam como estão. Confere a versão do plano (outra pessoa
+    pode ter mexido na frente com o popup aberto) e as mesmas regras do plano (receita e situação)."""
+    if not isinstance(payload, dict):
+        raise ValueError("Alocação inválida.")
+    unit = fert_unit(payload.get("unit_code"))
+    work_date = _normalize_work_date(payload.get("work_date"))
+    front = parse_front_id(payload.get("service_front_id"))
+    trucks = _ids(payload.get("trucks"), "CVs")
+    version = payload.get("version")
+    if version is not None and not isinstance(version, str):
+        raise ValueError("Versão do plano inválida.")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        fert_access(conn, user_id, unit, edit=True)
+        validate_actor(conn, user_id)
+        require_unit_front(conn, front, unit)
+        if front not in fert_items(conn, unit, work_date):
+            raise ValueError("A frente não está com fertirrigação no dia.")
+        current = read_plans(conn, unit, work_date).get(front)
+        if version is not None and version != (current or {}).get("version", ""):
+            who = (current or {}).get("updated_by") or "outra pessoa"
+            raise ValueError(f"A frente foi alterada por {who} enquanto o popup estava aberto. "
+                             "Feche e abra a alocação de novo para ver a versão atual.")
+        fleet_ids = {entry["id"] for entry in unit_equipment(conn, unit)}
+        stored = _raw_plan(current or {}, fleet_ids)
+        stored["trucks"] = trucks
+        moved, _ = _apply_plan(conn, unit, work_date, front, stored, user_id)
+    return {"ok": True, "moved": len(moved)}

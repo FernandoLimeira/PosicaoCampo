@@ -142,10 +142,6 @@ async function fertEquipmentRequest(url, options, success) {
   await loadFertOverview();
 }
 
-document.querySelector('#production-fert-fleet')?.addEventListener('click', () => {
-  renderFertFleet();
-  openModal('production-fert-fleet-modal');
-});
 // Quadro "Frota do dia": troca de aba (CVs/Tratores) e situação de cada equipamento.
 document.querySelector('#production-fert-board')?.addEventListener('click', event => {
   const cv = event.target.closest('[data-fert-cv]');

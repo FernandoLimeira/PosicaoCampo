@@ -248,16 +248,23 @@ alocação).
   no plano). Volta sozinho quando a frente cair de novo no setor, vale para a semana e não segue a
   frente quando ela muda de setor. Não há importação da aba RAIO (um lugar só).
 
-## 10. Quadro de alocação e configuração em etapas
+## 10. Painel único, alocação em popup e configuração em etapas
 
-- **Painel em abas**: Alocação (padrão), Ciclo dos CVs, Frentes, Semana, Frota e Movimentações.
-- **Quadro de alocação**: coluna "Disponíveis" e uma coluna por frente, com a **receita** (frentes com a
-  mesma recomendação de produtos têm a mesma etiqueta e trocam CVs), a meta de CVs (alocados × necessários)
-  e cada CV na etapa do ciclo. Arrastar o CV aloca, troca de frente (só mesma receita) ou libera; a ficha
-  do CV tem "Alocar em" (celular). O servidor (`PUT /api/production/fert/allocate`) confere a regra e muda
-  só a equipe da frente.
-- **Configuração da frente em 3 etapas**: Local (o que vem do sistema × base e raio digitados), Equipe
-  (CVs e tratores, adicionar ou cadastrar) e Conferir (números e ajustes opcionais da conta).
+- **Painel único** (só para acompanhar): indicadores do dia e, por frente, a estrada base → frente com os CVs
+  carregando na base, indo carregados, descarregando na frente e voltando vazios. No cabeçalho da frente: receita
+  (frentes com a mesma recomendação têm a mesma etiqueta e trocam CVs), meta "CVs 6 de 7 · faltam 1", avisos
+  (falta base, raio, vazão ou O.S.) e os botões **Alocar CVs** e **Configurar**. CV a gás que não completa uma
+  viagem no raio da frente aparece contornado em vermelho.
+- **Popups para todo cadastro**: Frota (situação e gás do dia + cadastro), Semana, Dimensionamento (tabela das
+  frentes) e Movimentações, pela barra do painel.
+- **Alocar CVs** (lista de transferência): à esquerda o que pode entrar (livres e, de outra frente, só da mesma
+  receita), com o gás comparado com o consumo por viagem da frente (viagens que faz; "não completa 1 viagem" em
+  destaque) e ordenado por livres e mais viagens; à direita os CVs da frente. "Sugerir" completa a meta só com CVs
+  livres que fazem a viagem. "+ Cadastrar CV" no próprio popup. Nada é gravado até "Confirmar alocação"
+  (`PUT /api/production/fert/team`: muda só os CVs, confere a versão do plano, a receita e a situação).
+- **Configuração da frente em 3 etapas**: Local (o que vem do sistema × base, raio e O.S. em aplicação), Tratores
+  (a equipe de aplicação; os CVs ficam no popup de alocação) e Conferir (números e ajustes opcionais da conta).
+- A ficha do CV mantém "Alocar em" (um CV por vez, `PUT /api/production/fert/allocate`).
 
 ## 11. O.S. em aplicação, edição simultânea e auditoria
 

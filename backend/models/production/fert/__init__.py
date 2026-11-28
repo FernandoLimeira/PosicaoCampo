@@ -29,11 +29,11 @@ from .common import (
 )
 from .equipment import delete_fert_equipment, save_fert_equipment
 from .overview import fert_overview
-from .plans import allocate_fert_equipment, save_fert_plan
+from .plans import allocate_fert_equipment, save_fert_plan, save_fert_team
 from .week import save_fert_settings, save_fert_week
 
 __all__ = [
     "ALLOCATABLE_STATUSES", "allocate_fert_equipment", "EQUIPMENT_KINDS", "EQUIPMENT_STATUSES", "FERT_BASES", "FERT_OPERATIONS", "FERT_UNITS",
     "FUELS", "base_key", "delete_fert_equipment", "fert_overview",
-    "save_fert_equipment", "save_fert_plan", "save_fert_settings", "save_fert_week",
+    "save_fert_equipment", "save_fert_plan", "save_fert_team", "save_fert_settings", "save_fert_week",
 ]

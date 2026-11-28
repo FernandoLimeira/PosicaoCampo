@@ -481,6 +481,36 @@ class FertTests(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError):
                 app.application(environ, start_response)
 
+    def team(self, index, trucks, version=None):
+        return fert.save_fert_team(self.user["id"], {"unit_code": "NRD", "work_date": DAY,
+                                                     "service_front_id": self.fronts[index]["id"], "trucks": trucks,
+                                                     **({"version": version} if version is not None else {})})
+
+    def test_allocation_popup_saves_only_the_trucks(self):
+        # Popup "Alocar CVs": grava a lista final de CVs; base, tratores e parâmetros ficam como estão.
+        tractor = self.equipment("tractor", "846")
+        trucks = [self.equipment("truck", prefix) for prefix in ("612", "615", "616")]
+        self.plan(0, params={"base": "SANTA CRUZ", "hours": 5, "order_number": "332553"}, tractors=[tractor])
+        version = self.front(self.overview(), 0)["plan_version"]
+        self.team(0, trucks[:2], version)
+        ft54 = self.front(self.overview(), 0)
+        self.assertEqual((ft54["trucks"], ft54["tractors"], ft54["base"], ft54["params"]["hours"], ft54["orders"]["order"]),
+                         (trucks[:2], [tractor], "SANTA CRUZ", 5, "332553"))
+        # Mesma receita (FT.57) puxa um CV da FT.54; outra receita (FT.56) não.
+        self.assertEqual(self.team(2, [trucks[0]])["moved"], 1)
+        with self.assertRaisesRegex(ValueError, "a recomendação é diferente"):
+            self.team(1, [trucks[1]])
+        # Popup aberto com versão antiga não sobrescreve quem salvou depois.
+        with self.assertRaisesRegex(ValueError, "alterada por"):
+            self.team(0, trucks, version)
+        # Tirar todos libera os CVs (situação volta para disponível).
+        self.team(2, [])
+        overview = self.overview()
+        item = next(entry for entry in overview["equipment"] if entry["id"] == trucks[0])
+        self.assertEqual((self.front(overview, 2)["trucks"], item["status"]), ([], "available"))
+        with self.assertRaisesRegex(ValueError, "não está com fertirrigação"):
+            self.team(3, [trucks[2]])
+
     def test_fert_module_permission(self):
         # Sem o módulo Fertirrigação, quem tem a Produção Agrícola não entra; Consultar só vê;
         # Editar configura e aloca; a unidade continua a liberada na Produção.

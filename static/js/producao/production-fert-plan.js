@@ -2,14 +2,14 @@
 
 // ---------------------------------------------------------------------------
 // Configuração da frente (popup) em etapas: 1) Local — o que vem do sistema (setor, O.S., vazão,
-// recomendação) e o que o analista preenche (base e raio); 2) Equipe — só os tratores e CVs da
-// frente, com "+ Adicionar" (o que a regra permite) e "+ Cadastrar novo"; 3) Conferir — números da
-// frente e ajustes opcionais da conta. O topo mostra os números ao vivo.
+// recomendação) e o que o analista preenche (base, raio e a O.S. em aplicação); 2) Tratores — a
+// equipe de aplicação, com "+ Adicionar" e "+ Cadastrar novo" (os CVs ficam no popup "Alocar CVs");
+// 3) Conferir — números da frente e ajustes opcionais da conta. O topo mostra os números ao vivo.
 // ---------------------------------------------------------------------------
 let fertPlanSelection = { tractor: [], truck: [] };
 let fertPlanPicker = null;
 let fertPlanNewKind = null;
-const FERT_PLAN_STEPS = [['place', 'Local', 'base e raio'], ['team', 'Equipe', 'CVs e tratores'], ['params', 'Conferir', 'números e ajustes']];
+const FERT_PLAN_STEPS = [['place', 'Local', 'base, raio e O.S.'], ['team', 'Tratores', 'equipe de aplicação'], ['params', 'Conferir', 'números e ajustes']];
 
 function fertKindLabel(kind, plural = false) {
   return kind === 'truck' ? (plural ? 'CVs' : 'CV') : (plural ? 'Tratores' : 'Trator');
@@ -85,8 +85,9 @@ function fertTeamHtml(front, editable) {
         ${newForm}
       </section>`;
   };
-  return `${block('truck')}${block('tractor')}
-    <p class="fert-meta">Um CV de outra frente só entra se a recomendação de produtos for a mesma.</p>`;
+  return `${block('tractor')}
+    <div class="fert-team-cvs"><span>CVs da frente: <b>${fertPlanSelection.truck.length}</b>. A alocação dos CVs (com o gás e a receita) fica no popup “Alocar CVs”.</span>
+      ${editable ? `<button type="button" class="production-secondary-button" data-fert-plan-alloc>Alocar CVs</button>` : ''}</div>`;
 }
 
 function renderFertTeam() {
@@ -158,7 +159,7 @@ function renderFertPreview() {
   head.innerHTML = `${kpi('CVs', `${calc.trucks} de ${calc.needed ?? '—'}`)}${fertBalanceHtml(calc.balance)}
     ${kpi('Tratores', calc.tractors)}${kpi('Área', `${fertNumber(calc.yieldHa, 1)} ha`)}${kpi('Volume', `${fertNumber(calc.volume, 0)} m³`)}
     ${kpi('Ciclo', calc.cycle !== null ? `${fertNumber(calc.cycle, 2)} h` : '—')}${kpi('Saída a cada', calc.interval !== null ? `${fertNumber(calc.interval, 0)} min` : '—')}`;
-  const done = { place: Boolean(state.base) && radius !== null && flow !== null, team: calc.trucks > 0 && calc.tractors > 0, params: calc.needed !== null };
+  const done = { place: Boolean(state.base) && radius !== null && flow !== null, team: calc.tractors > 0, params: calc.needed !== null };
   document.querySelectorAll('#production-fert-plan-form [data-fert-plan-tab]').forEach(step => step.classList.toggle('is-done', done[step.dataset.fertPlanTab]));
   if (foot) foot.innerHTML = flow === null || radius === null
     ? `<span class="fert-missing">Falta ${[flow === null ? 'a vazão' : '', radius === null ? 'o raio' : ''].filter(Boolean).join(' e ')}: etapa 1 (Local).</span>`
@@ -346,6 +347,11 @@ document.querySelector('#production-fert-plan-form')?.addEventListener('change',
   renderFertPreview();
 });
 document.querySelector('#production-fert-plan-form')?.addEventListener('click', event => {
+  if (event.target.closest('[data-fert-plan-alloc]') && fertEditing) {
+    const frontId = fertEditing.service_front_id;
+    closeModal('production-fert-plan-modal');
+    return openFertAlloc(frontId);
+  }
   const tab = event.target.closest('[data-fert-plan-tab]');
   if (tab) return setFertPlanTab(tab.dataset.fertPlanTab);
   const remove = event.target.closest('[data-fert-remove]');
