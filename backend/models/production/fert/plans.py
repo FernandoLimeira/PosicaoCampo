@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from ....services.fert_dimensioning import SPACINGS, clean_params
+from ....services.fert_dimensioning import clean_params
 from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import (
@@ -43,16 +43,11 @@ def _clean_plan(payload: Any) -> dict[str, Any]:
     raw = payload.get("params") or {}
     if not isinstance(raw, dict):
         raise ValueError("Parâmetros inválidos.")
-    spacing = raw.get("spacing") or "simples"
-    ha_mode = raw.get("ha_mode") or "typed"
-    if spacing not in SPACINGS or ha_mode not in {"typed", "speed"}:
-        raise ValueError("Espaçamento ou modo do ha/hora inválido.")
     stored = {key: value for key, value in clean_params(raw).items() if value is not None}
     # O raio não fica no plano: é do setor + base (vale para os próximos dias e para a semana).
     radius = stored.pop("radius_km", None)
-    stored.update({"base": _clean_text(raw.get("base"), "a base", 60), "round_trip": raw.get("round_trip") is True,
+    stored.update({"base": _clean_text(raw.get("base"), "a base", 60),
                    "order_number": _clean_text(raw.get("order_number"), "a O.S.", 20),
-                   "spacing": spacing, "ha_mode": ha_mode,
                    "tractors": _ids(payload.get("tractors"), "tratores"), "trucks": _ids(payload.get("trucks"), "CVs")})
     version = payload.get("version")
     if version is not None and not isinstance(version, str):

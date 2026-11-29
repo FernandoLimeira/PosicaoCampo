@@ -1228,7 +1228,12 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 
 /* ===== Fertirrigação (Polo SP): dimensionamento de CVs por frente ===== */
 .fert-panel { gap: 14px; }
-.fert-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+/* Fertirrigação: um espaçamento só entre os cards (14 px, o mesmo do painel). */
+.fert-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 900px) {
+  .fert-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fert-kpi:last-child { grid-column: 1 / -1; }
+}
 .fert-kpis[hidden], .fert-section[hidden] { display: none; }
 .fert-kpi { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--data-border); border-left: 5px solid var(--slate); border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgba(14, 29, 33, .04); }
 .fert-kpi small { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; }
@@ -1258,19 +1263,17 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-balance.is-pending { color: var(--muted); }
 .fert-missing { color: var(--status-stop-text) !important; font-weight: 700; }
 /* Popup do plano da frente. */
-.fert-plan-modal { width: min(860px, calc(100vw - 30px)); }
+.fert-plan-modal { width: min(1180px, calc(100vw - 30px)); }
 .fert-plan-form { display: grid; gap: 14px; padding: 18px 24px; overflow-y: auto; }
 .fert-plan-section { display: grid; gap: 10px; }
 .fert-plan-section h3 { margin: 0; color: #4d5a61; font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
-.fert-os-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 16px; margin: 0; padding: 12px 14px; border: 1px solid var(--data-border); border-radius: 8px; background: var(--data-alternate); }
-.fert-os-grid dt { color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; }
-.fert-os-grid dd { margin: 2px 0 0; color: var(--ink); font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
 .fert-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 14px; align-items: end; }
 .fert-field { margin: 0; }
 .fert-input { display: flex; align-items: center; gap: 6px; }
 .fert-input input { flex: 1; min-width: 0; }
 .fert-input em { color: var(--muted); font-size: 12px; font-style: normal; font-weight: 700; }
-.fert-check { display: flex; align-items: center; gap: 8px; color: #303c42; font-size: 13px; font-weight: 700; }
+.fert-check { display: flex; align-items: center; justify-self: start; gap: 8px; color: #303c42; font-size: 13px; font-weight: 700; }
+.fert-check input[type="checkbox"] { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; }
 .fert-plan-status { margin: 0; color: var(--status-stop-text); font-size: 12px; }
 /* Frota e raio. */
 .fert-fleet-modal { width: min(760px, calc(100vw - 30px)); }
@@ -1341,7 +1344,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-cycle[hidden] { display: none; }
 .fert-cycle, .fert-plan-modal, .fert-cv-modal, .fert-alloc-modal { --cv-loading: #d99a1b; --cv-loading-soft: #fdf1d8; --cv-loaded: #2e8b6e; --cv-loaded-soft: #e1f2ea;
   --cv-unloading: #2f6fa8; --cv-unloading-soft: #e3eef8; --cv-empty: #7d878c; --cv-empty-soft: #eef1f2; }
-.fert-cycle-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 0 16px 14px; }
+.fert-cycle-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 0 16px 14px; }
 .fert-cycle-count { display: grid; grid-template-columns: 12px auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 10px 14px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; }
 .fert-cycle-count i { grid-row: span 2; width: 12px; height: 40px; border-radius: 6px; }
 .fert-cycle-count strong { color: var(--ink); font-size: 26px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -1350,7 +1353,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-cycle-count.is-loaded i { background: var(--cv-loaded); }
 .fert-cycle-count.is-unloading i { background: var(--cv-unloading); }
 .fert-cycle-count.is-empty i { background: var(--cv-empty); }
-.fert-lanes { display: grid; gap: 10px; padding: 0 16px 16px; }
+.fert-lanes { display: grid; gap: 14px; padding: 0 16px 16px; }
 .fert-lane { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; cursor: pointer; }
 .fert-lane.is-pending { cursor: default; background: var(--data-alternate); }
 .fert-route { display: grid; grid-template-columns: 150px minmax(0, 1fr) 150px; gap: 10px; align-items: stretch; }
@@ -1404,7 +1407,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-summary-grid dd { margin: 3px 0 0; color: var(--ink); font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
 .fert-summary-grid select { min-height: 32px; font-size: 13px; }
 .fert-link { padding: 0; border: 0; background: transparent; color: #2f6fa8; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
-.fert-cv-modal { width: min(720px, calc(100vw - 30px)); }
+.fert-cv-modal { width: min(1040px, calc(100vw - 30px)); }
 .fert-cv-body { display: grid; gap: 16px; padding: 18px 24px 22px; overflow-y: auto; }
 .fert-cv-body .fert-events { padding: 0; }
 .fert-cv-body .fert-events li { grid-template-columns: 48px 120px 1fr auto; }
@@ -1416,15 +1419,16 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-week-table th[scope="row"] { position: sticky; left: 0; z-index: 1; background: #fff; text-align: left; white-space: nowrap; }
 .fert-week-table thead th { text-align: center; }
 .fert-week-table thead th small { display: block; color: var(--muted); font-size: 10px; font-weight: 700; }
-.fert-week-cell { min-width: 120px; padding: 6px !important; vertical-align: top; }
-.fert-week-cell button, .fert-week-cell > div { display: grid; gap: 2px; width: 100%; min-height: 72px; padding: 8px; border: 1px solid var(--data-border); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.fert-week-cell { min-width: 120px; padding: 4px !important; vertical-align: top; }
+.fert-week-cell button, .fert-week-cell > div { display: grid; gap: 1px; width: 100%; min-height: 52px; padding: 4px 8px; border: 1px solid var(--data-border); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .fert-week-cell button:hover { border-color: var(--status-ok); }
 .fert-week-cell.is-today button, .fert-week-cell.is-today > div { background: var(--data-alternate); border-style: dashed; }
 .fert-week-cell.is-empty button { place-items: center; color: var(--muted); font-size: 20px; border-style: dashed; }
 .fert-week-cell strong { font-size: 14px; }
 .fert-week-cell small, .fert-week-meta { color: var(--muted); font-size: 11px; }
-.fert-week-cvs { justify-self: start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: #e3eef8; color: #2f6fa8; font-size: 11px; font-weight: 800; }
-.fert-week-table tfoot th, .fert-week-table tfoot td { border-top: 2px solid var(--data-border); background: var(--data-alternate); }
+.fert-week-cvs { justify-self: start; margin-top: 1px; padding: 1px 8px; border-radius: 999px; background: #e3eef8; color: #2f6fa8; font-size: 11px; font-weight: 800; }
+.fert-week-table tfoot th, .fert-week-table tfoot td { padding-top: 5px; padding-bottom: 5px; border-top: 2px solid var(--data-border); background: var(--data-alternate); }
+.fert-week-table thead th { padding-top: 6px; padding-bottom: 6px; }
 .fert-radius-diff.is-over { color: var(--status-stop-text) !important; font-weight: 800; }
 .fert-radius-diff.is-ok { color: var(--status-ok-text) !important; font-weight: 800; }
 .fert-week-modal { width: min(620px, calc(100vw - 30px)); }
@@ -1439,7 +1443,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-plan-kpi { display: inline-grid; gap: 1px; min-width: 74px; padding: 6px 10px; border: 1px solid var(--data-border); border-radius: 8px; background: var(--data-alternate); }
 .fert-plan-kpi small { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; }
 .fert-plan-kpi b { color: var(--ink); font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fert-plan-panel { display: grid; gap: 12px; }
+.fert-plan-panel { display: grid; gap: 14px; }
 .fert-plan-panel[hidden] { display: none; }
 .fert-team-block { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; }
 .fert-team-block > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1474,9 +1478,6 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
   .fert-team-list { grid-template-columns: 1fr; }
 }
 
-/* Fertirrigação: abas do painel. */
-.fert-views { display: grid; gap: 12px; }
-.fert-view-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--data-border); }
 
 /* Fertirrigação: quadro de alocação (uma coluna por frente). */
 .fert-meter { --fill: 0%; display: block; height: 6px; border-radius: 999px; background: linear-gradient(90deg, var(--status-ok) var(--fill), #dde3e6 var(--fill)); }
@@ -1493,7 +1494,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-recipe.is-r5 { background: #e6f4f5; color: #1f6f78; }
 
 /* Fertirrigação: configuração da frente em etapas. */
-.fert-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.fert-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .fert-step { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .fert-step i { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: #eceeef; color: #4d5a61; font-size: 13px; font-style: normal; font-weight: 800; }
 .fert-step span { display: grid; min-width: 0; }
@@ -1502,52 +1503,57 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-step.is-done i { background: var(--status-ok); color: #fff; }
 .fert-step.is-active { border-color: #2f8f5b; box-shadow: 0 0 0 2px var(--status-ok-soft); }
 .fert-step.is-active i { background: #2f8f5b; color: #fff; }
-.fert-fill, .fert-auto { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--data-border); border-radius: 10px; }
+.fert-fill { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--data-border); border-radius: 10px; }
 .fert-fill { border-color: #bfe0cf; background: #f3faf6; }
-.fert-fill h3, .fert-auto h3 { margin: 0; color: #4d5a61; font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
-.fert-auto h3 small { margin-left: 6px; color: var(--muted); font-weight: 600; letter-spacing: 0; text-transform: none; }
+.fert-fill h3 { margin: 0; color: #4d5a61; font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
+.fert-fill h3 small { margin-left: 6px; color: var(--muted); font-weight: 600; letter-spacing: 0; text-transform: none; }
 .fert-fill .fert-meta { margin: 0; }
-.fert-more { display: grid; gap: 10px; }
-.fert-more > summary { color: #2f6fa8; font-size: 13px; font-weight: 800; cursor: pointer; }
-.fert-more[open] > summary { margin-bottom: 8px; }
 @media (max-width: 760px) {
-  .fert-steps { grid-template-columns: repeat(3, minmax(120px, 1fr)); }
+  .fert-steps { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
   .fert-step small { display: none; }
 }
 .fert-order-pick span small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 .fert-order-pick select { max-width: 100%; }
 
 /* Fertirrigação: painel único (CVs indo e voltando por frente) e barra de popups. */
-.fert-views { display: grid; gap: 12px; }
+.fert-views { display: grid; gap: 14px; }
 .fert-views[hidden] { display: none; }
 .fert-view-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; }
 .fert-view-bar h2 { margin: 0; color: var(--ink); font-size: 18px; font-weight: 800; }
 .fert-view-bar .fert-meta { margin: 2px 0 0; }
 .fert-toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
 .fert-cycle { padding-top: 14px; }
-.fert-lane { border-left: 4px solid var(--slate); cursor: default; }
+.fert-lane { border-left: 4px solid var(--slate); cursor: pointer; transition: box-shadow .15s, border-color .15s; }
+.fert-lane:hover { box-shadow: 0 2px 10px rgba(16, 42, 51, .10); }
+.fert-lane:focus-visible { outline: 2px solid var(--status-ok); outline-offset: 2px; }
+.fert-lane.is-pending { cursor: pointer; }
 .fert-lane.is-ok { border-left-color: var(--status-ok); }
 .fert-lane.is-short { border-left-color: var(--status-stop); }
 .fert-lane.is-over { border-left-color: var(--status-wet); }
-.fert-lane-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.fert-lane-head { display: grid; gap: 4px; }
+.fert-lane-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.fert-lane-name strong { color: var(--ink); font-size: 16px; font-weight: 800; }
 .fert-lane-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: 12px; font-weight: 700; }
-.fert-lane-title strong { color: var(--ink); font-size: 16px; font-weight: 800; }
-.fert-lane-goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #303c42; font-size: 13px; }
-.fert-lane-goal b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.fert-lane-need { color: #303c42; }
+.fert-lane-need b { color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 .fert-cv.is-gas-low { outline: 2px solid var(--status-stop); outline-offset: 1px; }
 .fert-view-modal { width: min(1180px, calc(100vw - 30px)); }
-.fert-view-body { display: grid; gap: 14px; max-height: calc(100vh - 170px); padding: 16px 20px 20px; overflow-y: auto; }
-.fert-team-cvs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border: 1px dashed #b9c4c8; border-radius: 10px; color: #303c42; font-size: 13px; }
+.fert-view-body { display: grid; gap: 14px; max-height: calc(100vh - 140px); padding: 14px 20px 16px; overflow-y: auto; }
 
 /* Fertirrigação: popup "Alocar CVs" (lista de transferência). */
 .fert-alloc-modal { width: min(920px, calc(100vw - 30px)); }
-.fert-alloc-body { display: grid; gap: 12px; max-height: calc(100vh - 220px); padding: 16px 20px; overflow-y: auto; }
+.fert-alloc-body { display: grid; gap: 14px; max-height: calc(100vh - 220px); padding: 16px 20px; overflow-y: auto; }
+.fert-alloc-target { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
+.fert-alloc-target .field { min-width: 280px; margin: 0; }
+.fert-alloc-target select { font-weight: 700; }
+.fert-alloc-row.is-checked, .fert-alloc-row.is-new { border-color: #9fd3b8; background: #f1faf5; }
+.fert-alloc-new-count { padding: 1px 8px; border-radius: 999px; background: var(--status-ok-soft); color: var(--status-ok-text); font-size: 11px; font-weight: 800; }
 .fert-alloc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .fert-alloc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .fert-alloc-goal { display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 6px 10px; color: #303c42; font-size: 13px; }
 .fert-alloc-goal b { font-size: 17px; font-variant-numeric: tabular-nums; }
 .fert-alloc-goal .fert-meter { grid-column: 1 / 3; }
-.fert-alloc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fert-alloc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .fert-alloc-list { display: grid; align-content: start; gap: 8px; padding: 12px; border: 1px solid var(--data-border); border-radius: 10px; background: var(--data-alternate); }
 .fert-alloc-list.is-front { background: #fff; border-color: #bfe0cf; }
 .fert-alloc-list > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1565,7 +1571,65 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-alloc-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
 @media (max-width: 760px) {
   .fert-alloc-grid { grid-template-columns: 1fr; }
-  .fert-lane-goal { width: 100%; }
 }
 /* Semana e Movimentações em popup: o título já está no cabeçalho do popup. */
 #production-fert-week .catalog-section-header h2, #production-fert-events .catalog-section-header h2 { display: none; }
+
+/* Fertirrigação: tratores no card da frente (clique muda a situação) e a conta passo a passo. */
+.fert-lane-team { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.fert-lane-team > span { margin-right: 2px; }
+.fert-lane-team b { color: var(--ink); }
+.fert-lane-team em { font-style: normal; font-weight: 600; }
+.fert-tractor { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px; border: 1px solid #9cc7b2; border-radius: 6px; background: #eef8f2; color: #1f5a3c; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; }
+button.fert-tractor:hover { border-color: var(--status-ok); }
+button.fert-tractor:focus-visible { outline: 2px solid var(--status-ok); outline-offset: 1px; }
+.fert-tractor.is-off { border-style: dashed; border-color: #d9a3a3; background: #fbf1f1; color: #8a3b3b; }
+.fert-tractor small { font-size: 10px; font-weight: 700; }
+.fert-team-row.is-off { background: #fbf6f6; }
+.fert-fill.is-math { background: #fff; border-color: var(--data-border); }
+.fert-math { width: 100%; border-collapse: collapse; font-size: 12px; }
+.fert-math th, .fert-math td { padding: 6px 8px; border-top: 1px solid var(--data-border); text-align: left; vertical-align: top; }
+.fert-math tr:first-child th, .fert-math tr:first-child td { border-top: 0; }
+.fert-math th { width: 130px; color: #4d5a61; font-weight: 800; white-space: nowrap; }
+.fert-math td { color: #303c42; }
+.fert-math td.is-number { color: var(--ink); font-weight: 800; text-align: right; white-space: nowrap; }
+
+/* Fertirrigação: ficha do equipamento dividida em cards (situação, frente, combustível, recomendação, histórico). */
+.fert-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.fert-cards.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fert-card { display: grid; align-content: start; gap: 10px; padding: 12px 14px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; }
+.fert-card.is-wide { grid-column: 1 / -1; }
+.fert-card h3 { margin: 0; color: #4d5a61; font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
+.fert-card-grid { display: grid; gap: 10px; margin: 0; }
+.fert-card-grid dt { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; }
+.fert-card-grid dd { margin: 3px 0 0; color: var(--ink); font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.fert-card.is-wide .fert-card-grid { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.fert-card-grid select { width: 100%; min-height: 34px; font-size: 13px; }
+@media (max-width: 900px) { .fert-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .fert-cards { grid-template-columns: 1fr; } }
+
+/* Fertirrigação: "Dados da conta" em 3 colunas para caber sem rolagem (distância e vazão · equipe e
+   tempos · a conta). Em tela estreita vira uma coluna. */
+.fert-calc-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.fert-calc-cols[hidden] { display: none; }
+.fert-calc-col { display: grid; gap: 14px; }
+.fert-grid.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.fert-grid.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; }
+.fert-grid.is-3 .fert-field > span { display: flex; align-items: flex-end; min-height: 2.6em; line-height: 1.2; }
+.fert-grid.is-3 .fert-input { gap: 4px; }
+.fert-grid.is-3 .fert-input em { font-size: 11px; }
+.fert-plan-form .fert-fill { gap: 8px; padding: 10px 12px; }
+.fert-plan-form .fert-fill .fert-meta { margin: 0; font-size: 11px; }
+.fert-plan-form .fert-field > span { font-size: 10px; }
+.fert-plan-form .fert-input input, .fert-plan-form .fert-field select { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
+.fert-math th { width: auto; white-space: normal; }
+.fert-math th small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.35; }
+@media (max-width: 980px) { .fert-calc-cols { grid-template-columns: 1fr; } }
+
+/* Fertirrigação: obrigatório para a necessidade de CVs ainda vazio (base, raio, vazão, tratores). */
+.fert-field.is-missing > span { color: var(--status-stop-text); }
+.fert-field.is-missing > span::after { content: " · obrigatório"; font-weight: 700; text-transform: none; letter-spacing: 0; }
+.fert-field.is-missing select, .fert-field.is-missing input { border-color: var(--status-stop); background: #fdf0f0; }
+.fert-team-block.is-missing { border-color: var(--status-stop); background: #fdf6f6; }
+.fert-step.is-missing:not(.is-active) { border-color: #e3b4b4; }
+.fert-step.is-missing i { background: var(--status-stop); color: #fff; }

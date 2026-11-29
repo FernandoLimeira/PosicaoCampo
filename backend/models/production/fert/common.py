@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 from typing import Any
 
-from ....services.fert_dimensioning import DEFAULTS, application_speed, ha_per_hour_from_speed
+from ....services.fert_dimensioning import DEFAULTS
 from ....services.front_identifiers import natural_key, normalize_label
 from ....services.operational_shifts import FIELD_TIMEZONE
 from ..access import _require_access
@@ -21,6 +21,10 @@ EQUIPMENT_STATUSES = {
     "no_driver": "Sem motorista", "support": "Apoio", "inactive": "Inativo",
 }
 ALLOCATABLE_STATUSES = frozenset({"active", "available"})
+# Trator da equipe que vai para oficina, sem motorista ou apoio continua na frente (como "Tratores na
+# oficina" da planilha) e só deixa de contar no rendimento; volta a contar quando volta a operar.
+# Inativo sai da frente. CV fora de operação sai da frente (volta para a alocação).
+TRACTOR_KEEPS_FRONT = frozenset({"workshop", "no_driver", "support"})
 # Bases de carregamento de cada unidade (aba BASE GERAL da planilha).
 FERT_BASES = {"PPT": ("USINA", "RAPOSO"), "NRD": ("SANTA CRUZ", "BIÉ", "CASA BRANCA")}
 MAX_EQUIPMENT = 300
@@ -126,18 +130,7 @@ def set_status(conn: sqlite3.Connection, item: dict[str, Any], status: str, user
     item["status"] = status
 
 
-def speed_yield(plan: dict[str, Any], flow: float | None) -> tuple[str, float | None, float | None]:
-    """Espaçamento da frente, velocidade de aplicação pela vazão (BASE GERAL) e o ha/hora que
-    ela dá (velocidade × entrelinha × seções ÷ 10)."""
-    spacing = plan.get("spacing") or "simples"
-    speed = application_speed(flow)
-    return spacing, speed, ha_per_hour_from_speed(speed, spacing)
-
-
-def plan_params(plan: dict[str, Any], flow: float | None) -> tuple[dict[str, Any], str, float | None, float | None]:
-    """Parâmetros da conta do plano (em branco = padrão), com o ha/hora pela velocidade se escolhido."""
-    params = {key: plan.get(key) for key in DEFAULTS}
-    spacing, speed, speed_ha_h = speed_yield(plan, flow)
-    if plan.get("ha_mode") == "speed" and speed_ha_h is not None:
-        params["ha_per_hour"] = speed_ha_h
-    return params, spacing, speed, speed_ha_h
+def plan_params(plan: dict[str, Any]) -> dict[str, Any]:
+    """Parâmetros da conta gravados no plano (em branco = padrão da planilha). O ha/hora é sempre o
+    digitado, como na planilha (planos antigos com "ha/hora pela velocidade" usam o digitado)."""
+    return {key: plan.get(key) for key in DEFAULTS}

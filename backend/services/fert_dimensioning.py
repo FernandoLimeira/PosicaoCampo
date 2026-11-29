@@ -7,13 +7,13 @@ meio do cálculo (o único arredondamento é o nº de caminhões, para cima, com
   (÷ 3 nos tratos de rua-mãe, plantio e meiosi);
 - volume do dia (m³)  = vazão (m³/ha) × rendimento;
 - necessidade (CV/h)  = volume do dia ÷ capacidade por viagem (m³) ÷ 24;
-- ciclo (h)           = raio ÷ velocidade carregado + raio ÷ velocidade vazio
-                        + tempo auxiliar + carregamento + descarregamento;
+- ciclo (h)           = raio ÷ velocidade carregado (ida) + raio ÷ velocidade vazio (volta)
+                        + tempo auxiliar + carregamento;
 - viagens por dia     = 24 ÷ ciclo; intervalo de saída (min) = 60 ÷ necessidade;
 - CVs necessários     = ⌈necessidade × ciclo⌉.
 
-Diferença para a planilha: lá o tempo de descarregamento é gravado como texto ("0,3") e a soma
-do ciclo o ignora; aqui ele entra no ciclo (0,3 h, ou 0,1 h com bate/volta).
+O ciclo é o da planilha: o tempo de descarregamento ("0,3"/"0,1", gravado como texto) não entra na
+soma de lá, então também não entra aqui. O raio é o raio médio (média da ida e da volta).
 """
 from __future__ import annotations
 
@@ -31,14 +31,12 @@ DEFAULTS: dict[str, float] = {
     "speed_empty": 35.4,      # km/h vazio
     "aux_h": 0.8,             # tempo auxiliar
     "load_h": 0.3,            # tempo de carregamento
-    "unload_h": 0.3,          # tempo de descarregamento
-    "unload_round_trip_h": 0.1,  # descarregamento com bate/volta
 }
 # Tratos em que o rendimento da equipe é um terço (planilha, linha 18).
 REDUCED_YIELD_TRATOS = ("TRATOS RUA MAE", "TRATOS PLANTIO", "TRATOS MEIOSI")
 NUMERIC_LIMITS: dict[str, tuple[float, float]] = {
     "hours": (0, 24), "ha_per_hour": (0, 100), "capacity_m3": (1, 200), "speed_loaded": (1, 120),
-    "speed_empty": (1, 120), "aux_h": (0, 24), "load_h": (0, 24), "unload_h": (0, 24),
+    "speed_empty": (1, 120), "aux_h": (0, 24), "load_h": (0, 24),
     "flow_m3_ha": (0, 1000), "radius_km": (0, 1000), "gas_pct_per_trip": (0.1, 100),
 }
 # CV a gás (biometano): % do tanque gasto por km de raio, ida e volta (planilha, "CONSUMO BIOMETANO %":
@@ -66,16 +64,15 @@ def reduced_yield(tratos: Any) -> bool:
 
 
 def calculate(*, tractors: int, trucks: int, flow_m3_ha: float | None, radius_km: float | None,
-              tratos: str = "", round_trip: bool = False, **params: float) -> dict[str, Any]:
+              tratos: str = "", **params: float) -> dict[str, Any]:
     """Indicadores de uma frente. Sem vazão ou sem raio, o que depende deles fica ``None``
     (a tela pede o dado em vez de mostrar uma conta errada)."""
     value = {key: float(params[key]) if params.get(key) is not None else DEFAULTS[key] for key in DEFAULTS}
-    unload = value["unload_round_trip_h"] if round_trip else value["unload_h"]
     reduced = reduced_yield(tratos)
     yield_ha = value["hours"] * tractors * value["ha_per_hour"] / (3 if reduced else 1)
     result: dict[str, Any] = {
         "tractors": tractors, "trucks": trucks, "yield_ha": yield_ha, "reduced_yield": reduced,
-        "unload_h": unload, "volume_m3": None, "cv_per_hour": None, "cycle_h": None, "trips_day": None,
+        "volume_m3": None, "cv_per_hour": None, "cycle_h": None, "trips_day": None,
         "interval_min": None, "trucks_needed": None, "balance": None,
         "missing": [name for name, item in (("vazão", flow_m3_ha), ("raio", radius_km)) if item is None],
     }
@@ -86,8 +83,7 @@ def calculate(*, tractors: int, trucks: int, flow_m3_ha: float | None, radius_km
         if result["cv_per_hour"] > 0:
             result["interval_min"] = 60 / result["cv_per_hour"]
     if radius_km is not None:
-        cycle = (radius_km / value["speed_loaded"] + radius_km / value["speed_empty"]
-                 + value["aux_h"] + value["load_h"] + unload)
+        cycle = radius_km / value["speed_loaded"] + radius_km / value["speed_empty"] + value["aux_h"] + value["load_h"]
         result["cycle_h"] = cycle
         result["trips_day"] = 24 / cycle if cycle > 0 else None
     if result["cv_per_hour"] is not None and result["cycle_h"] is not None:
@@ -147,7 +143,7 @@ def clean_params(payload: Any) -> dict[str, float | None]:
 
 
 # ---------------------------------------------------------------------------
-# BASE GERAL da planilha: velocidade de aplicação pela vazão e espaçamento do plantio.
+# BASE GERAL da planilha: velocidade de aplicação pela vazão (informativa no planejamento da semana).
 # ---------------------------------------------------------------------------
 # Vazão (m³/ha) → velocidade média de aplicação (km/h).
 APPLICATION_SPEED = {
@@ -156,8 +152,6 @@ APPLICATION_SPEED = {
     36: 5, 37: 5, 38: 4.5, 39: 4.5, 40: 4, 41: 4, 42: 3.5, 43: 3.5, 44: 3.5, 45: 3.5, 46: 3, 47: 3,
     48: 3, 49: 3, 50: 2,
 }
-# Espaçamento: entrelinha (m) e nº de seções (linhas aplicadas por passada).
-SPACINGS = {"simples": {"spacing_m": 1.5, "sections": 10}, "combinado": {"spacing_m": 2.4, "sections": 5}}
 
 
 def application_speed(flow_m3_ha: float | None) -> float | None:
@@ -166,12 +160,3 @@ def application_speed(flow_m3_ha: float | None) -> float | None:
     if flow_m3_ha is None:
         return None
     return APPLICATION_SPEED.get(int(flow_m3_ha + 0.5))
-
-
-def ha_per_hour_from_speed(speed_kmh: float | None, spacing: str) -> float | None:
-    """ha/hora de um trator: velocidade × largura de trabalho (entrelinha × seções) ÷ 10.
-    Ex.: 5 km/h no simples (1,5 m × 10 seções = 15 m) → 7,5 ha/h."""
-    layout = SPACINGS.get(spacing)
-    if speed_kmh is None or not layout:
-        return None
-    return speed_kmh * layout["spacing_m"] * layout["sections"] / 10

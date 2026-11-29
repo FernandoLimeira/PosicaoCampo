@@ -29,13 +29,13 @@ def _front(conn: sqlite3.Connection, unit: str, selected_date: str, front_id: in
     table_radius = next((option["radius_km"] for option in bases if base_key(option["base"]) == base_key(base)), None)
     flow = plan["flow_m3_ha"] if plan.get("flow_m3_ha") is not None else orders["flow_m3_ha"]
     radius = table_radius  # raio do setor + base (digitado na configuração da frente)
-    params, spacing, speed, speed_ha_h = plan_params(plan, flow)
+    params = plan_params(plan)
     typed = {key: plan.get(key) for key in DEFAULTS}  # como o analista gravou (o popup mostra estes)
     tractors = [by_id[i] for i in plan.get("tractors", []) if i in by_id and by_id[i]["kind"] == "tractor"]
     trucks = [by_id[i] for i in plan.get("trucks", []) if i in by_id and by_id[i]["kind"] == "truck"]
     working = lambda items: sum(1 for item in items if item["status"] in ALLOCATABLE_STATUSES)  # noqa: E731
     calc = calculate(tractors=working(tractors), trucks=working(trucks), flow_m3_ha=flow, radius_km=radius,
-                     tratos=orders["tratos"], round_trip=bool(plan.get("round_trip")), **params)
+                     tratos=orders["tratos"], **params)
     return {
         "service_front_id": front_id, "name": entry["front_name"],
         "sector": entry["sector"], "section": entry.get("section") or "",
@@ -45,10 +45,8 @@ def _front(conn: sqlite3.Connection, unit: str, selected_date: str, front_id: in
         "orders": orders, "base_options": bases, "base": base,
         "flow_m3_ha": flow, "flow_source": _source(plan.get("flow_m3_ha"), flow, "O.S."),
         "radius_km": radius,
-        "params": {**typed, "round_trip": bool(plan.get("round_trip")), "gas_pct_per_trip": plan.get("gas_pct_per_trip")},
+        "params": {**typed, "gas_pct_per_trip": plan.get("gas_pct_per_trip")},
         "gas_pct_per_trip": gas_pct_per_trip(radius, plan.get("gas_pct_per_trip")),
-        "spacing": spacing, "ha_mode": plan.get("ha_mode") or "typed",
-        "application_speed": speed, "ha_per_hour_speed": speed_ha_h,
         "tractors": [item["id"] for item in tractors], "trucks": [item["id"] for item in trucks],
         "plan_date": plan.get("work_date"), "plan_carried": bool(plan.get("carried")),
         "plan_updated_by": plan.get("updated_by", ""), "plan_updated_at": plan.get("updated_at", 0),

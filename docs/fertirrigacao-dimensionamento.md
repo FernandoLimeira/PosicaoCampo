@@ -42,7 +42,7 @@ Digitadas pelo planejador, uma coluna por frente:
 | Velocidade carregado / vazio | 29,7 / 35,4 km/h | |
 | Tempo auxiliar | 0,8 h | |
 | Tempo de carregamento | 0,3 h | |
-| Bate/volta | SIM / NÃO | Muda o tempo de descarregamento |
+| Bate/volta | SIM / NÃO | Muda o tempo de descarregamento (que não entra no ciclo; ver problema 1) |
 | Caminhões alocados (LOTS) | `612 - 615` | Lista de prefixos; a contagem dá os CVs alocados |
 | Caminhões na oficina | | Só informativo |
 
@@ -64,10 +64,11 @@ Velocidade aplicação   = tabela BASE GERAL pela vazão (12 m³/ha → 9 km/h �
 Necessidade (m³/h)     = ha/hora × vazão × nº tratores
 Necessidade (m³/dia)   = necessidade (m³/h) × horas
 Capacidade por viagem  = 53 m³ (26 m³, ou 22 m³ em parte das colunas, quando a O.S. é de "PR")
-Tempo carregado (h)    = raio ÷ velocidade carregado
-Tempo vazio (h)        = raio ÷ velocidade vazio
-Tempo descarregamento  = 0,1 h com bate/volta, 0,3 h sem
-Ciclo (h)              = tempo carregado + tempo vazio + auxiliar + carregamento + descarregamento
+Raio médio (km)        = média da distância de ida (base → setor) e de volta (setor → base); digitado
+Tempo carregado (h)    = raio ÷ velocidade carregado   (ida)
+Tempo vazio (h)        = raio ÷ velocidade vazio       (volta)
+Ciclo (h)              = tempo carregado + tempo vazio + auxiliar + carregamento
+                         (o descarregamento, gravado como texto, fica fora da soma: ver problema 1)
 Viagens por dia        = 24 ÷ ciclo
 Necessidade (CV/hora)  = vazão × rendimento ÷ capacidade ÷ 24
 Intervalo de saída     = 60 ÷ necessidade (CV/hora)   (minutos entre caminhões)
@@ -98,8 +99,9 @@ Resultado do dia na planilha: **24 caminhões necessários** para as 4 frentes, 
 ## 4. Problemas encontrados na planilha
 
 1. **O descarregamento não entra no ciclo.** "Tempo de descarregamento" é gerado como texto
-   (`"0,3"` / `"0,1"`), e a SOMA do ciclo ignora texto. Com 0,3 h somado, a FT.54 passa de
-   7 para **8 caminhões** (ciclo de 3,70 h → 4,00 h).
+   (`"0,3"` / `"0,1"`), e a SOMA do ciclo ignora texto. **Decisão (28/11/2026): o sistema segue a
+   planilha** — o descarregamento não entra no ciclo e o campo/bate-volta saíram da tela. O tempo
+   auxiliar (0,8 h) é o tempo do CV na frente no desenho do ciclo.
 2. **A regra de capacidade "PR" nunca dispara.** Ela procura "PR" na coluna ESTADO da O.S., que só
    tem SP e MS. Além disso, metade das colunas usa 26 m³ e a outra metade 22 m³.
 3. **Produtos em "TO" nunca aparecem:** a O.S. traz KG, não TO.
@@ -138,7 +140,7 @@ O que **falta criar**:
 2. **Alocação diária**: quais tratores e CVs estão em cada frente (selecionados da lista, não texto
    livre), com o histórico por dia e turno.
 3. **Parâmetros da frente**: base de carregamento, horas planejadas, ha/hora, velocidades
-   carregado/vazio, tempos auxiliar/carregamento/descarregamento, bate/volta.
+   carregado/vazio, tempos auxiliar e carregamento.
 4. **Raio setor × base**: importação da aba RAIO (setor, base, raio) com escolha pela base da frente.
 5. **Tabela vazão → velocidade** e **metros lineares por espaçamento** (BASE GERAL), editáveis na página
    Cadastros.
@@ -158,10 +160,10 @@ O que **falta criar**:
 
 ### Decisões a confirmar com a operação
 
-- Descarregamento entra no ciclo (problema 1)? Muda o número de caminhões.
+- ~~Descarregamento entra no ciclo?~~ Decidido: não (igual à planilha).
 - Regra de capacidade reduzida (26 ou 22 m³) e em que caso se aplica.
 - "Necessidade por hora" sobre 24 h ou sobre as horas trabalhadas.
-- Rendimento por ha/hora digitado ou calculado pela velocidade e espaçamento.
+- Rendimento pelo ha/hora digitado (como a planilha). O "ha/hora pela velocidade e espaçamento" saiu do sistema.
 - O SELECT de O.S. da Produção passa a trazer produtos e quantidades (CD_COMPO, DE_COMPO, QT_RECURSO,
   CD_UNIMED), como o da planilha.
 
@@ -179,7 +181,7 @@ Página **Produção Agrícola → Fertirrigação** (`/producao/fertirrigacao`)
   da frota, não digitados) e os parâmetros da conta (vazio = padrão da planilha). Sem plano no dia,
   vale o último plano salvo. Um equipamento fica em uma frente só por dia; equipamento na oficina
   ou inativo não conta.
-- **Conta**: a da planilha, com o descarregamento somado ao ciclo (problema 1). Conferida casa a
+- **Conta**: exatamente a da planilha (sem o descarregamento no ciclo, problema 1). Conferida casa a
   casa com a planilha em `tests/test_fert_dimensioning.py` (servidor) e
   `tests/test_production_fert.js` (prévia do popup).
 - **Permissões**: módulo próprio **Fertirrigação** na tela de Usuários (painel da Produção Agrícola):
@@ -224,10 +226,6 @@ alocação).
 
 - **Velocidade por vazão (BASE GERAL)**: tabela de 12 m³/ha (9 km/h) a 50 m³/ha (2 km/h), com a vazão
   arredondada ao m³ inteiro; fora da tabela não há velocidade (a planilha dava #N/D).
-- **ha/hora pela velocidade (opcional por frente)**: velocidade × entrelinha × nº de seções ÷ 10, com o
-  espaçamento da BASE GERAL (simples 1,5 m × 10 seções; combinado 2,4 m × 5 seções). Ex.: 35 m³/ha →
-  5 km/h → 7,5 ha/h no simples. O padrão continua o ha/hora digitado (6,19, como a planilha); a planilha
-  não tinha a fórmula, então este cálculo é a leitura da BASE GERAL e deve ser confirmado pela operação.
 - **Planejamento da semana (aba PLANEJAMENTO - SEMANAL)**: setor de cada frente nos próximos 7 dias,
   com vazão (da O.S. do setor, ou informada) e tratores (os da frente, ou informados). Hoje vem do
   lançamento. Por dia: CVs necessários (mesma conta do dimensionamento, com o plano da frente), área,
@@ -248,22 +246,32 @@ alocação).
   no plano). Volta sozinho quando a frente cair de novo no setor, vale para a semana e não segue a
   frente quando ela muda de setor. Não há importação da aba RAIO (um lugar só).
 
-## 10. Painel único, alocação em popup e configuração em etapas
+## 10. Painel único, alocação em popup e configuração da frente
 
 - **Painel único** (só para acompanhar): indicadores do dia e, por frente, a estrada base → frente com os CVs
-  carregando na base, indo carregados, descarregando na frente e voltando vazios. No cabeçalho da frente: receita
-  (frentes com a mesma recomendação têm a mesma etiqueta e trocam CVs), meta "CVs 6 de 7 · faltam 1", avisos
-  (falta base, raio, vazão ou O.S.) e os botões **Alocar CVs** e **Configurar**. CV a gás que não completa uma
-  viagem no raio da frente aparece contornado em vermelho.
-- **Popups para todo cadastro**: Frota (situação e gás do dia + cadastro), Semana, Dimensionamento (tabela das
-  frentes) e Movimentações, pela barra do painel.
-- **Alocar CVs** (lista de transferência): à esquerda o que pode entrar (livres e, de outra frente, só da mesma
-  receita), com o gás comparado com o consumo por viagem da frente (viagens que faz; "não completa 1 viagem" em
-  destaque) e ordenado por livres e mais viagens; à direita os CVs da frente. "Sugerir" completa a meta só com CVs
-  livres que fazem a viagem. "+ Cadastrar CV" no próprio popup. Nada é gravado até "Confirmar alocação"
-  (`PUT /api/production/fert/team`: muda só os CVs, confere a versão do plano, a receita e a situação).
-- **Configuração da frente em 3 etapas**: Local (o que vem do sistema × base, raio e O.S. em aplicação), Tratores
-  (a equipe de aplicação; os CVs ficam no popup de alocação) e Conferir (números e ajustes opcionais da conta).
+  carregando na base, indo carregados, descarregando na frente e voltando vazios. No topo de cada frente:
+  nome, receita (frentes com a mesma recomendação têm a mesma etiqueta e trocam CVs) e saldo; abaixo
+  "base → setor · raio", "ciclo · saída a cada" e "necessidade X CVs · alocados Y"; depois os **tratores**
+  da equipe. Clicar na frente abre a configuração (detalhes); clicar no trator ou no CV abre a ficha.
+  CV a gás que não completa uma viagem no raio da frente aparece contornado em vermelho.
+- **Tratores e situação**: o clique no trator abre a ficha, onde se muda a situação. Só tratores operando
+  ou disponíveis entram no rendimento (e nos CVs necessários). Trator que vai para oficina, sem motorista
+  ou apoio **continua na frente** (como "Tratores na oficina" da planilha), aparece tracejado e volta a
+  contar quando volta a operar; inativo sai da frente. CV fora de operação sai da frente (volta para a
+  alocação).
+- **Barra do painel**: o botão único **Alocar CVs** e os popups Frota (situação e gás do dia + cadastro),
+  Semana, Dimensionamento (tabela das frentes) e Movimentações.
+- **Alocar CVs** (popup único, lista de transferência): no topo escolhe-se a frente de destino (abre na que
+  mais falta CV); à esquerda os CVs que podem ir para ela (livres e, de outra frente, só da mesma receita),
+  com o gás comparado com o consumo por viagem da frente e ordenados por livres e mais viagens; marcar o CV
+  já o coloca em "Na frente" como novo. Trocar a frente leva junto os marcados que servem para a nova.
+  "Sugerir" completa a meta só com CVs livres que fazem a viagem; "+ Cadastrar CV" no próprio popup. Nada é
+  gravado até "Enviar para …" (`PUT /api/production/fert/team`: muda só os CVs, confere a versão do plano,
+  a receita e a situação).
+- **Configuração da frente em 2 etapas, só com o que entra na conta**: Tratores (a equipe de aplicação, com
+  quantos entram na conta) e Dados da conta (base e raio médio; O.S. em aplicação, vazão e tratos; horas,
+  ha/hora, capacidade, velocidades, tempos auxiliar e de carregamento e gás por viagem). A etapa 2 mostra a conta passo a
+  passo com os números da tela (rendimento, volume, CV/h, ciclo com ida e volta, CVs necessários).
 - A ficha do CV mantém "Alocar em" (um CV por vez, `PUT /api/production/fert/allocate`).
 
 ## 11. O.S. em aplicação, edição simultânea e auditoria

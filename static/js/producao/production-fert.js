@@ -4,27 +4,14 @@
 // backend/services/fert_dimensioning.py); aqui ela roda só para a prévia do popup.
 const FERT_UNITS = ['PPT', 'NRD'];
 const FERT_PARAM_FIELDS = [
-  ['hours', 'Horas trabalhadas', 'h'], ['ha_per_hour', 'ha por hora (trator)', 'ha/h'],
-  ['capacity_m3', 'Capacidade por viagem', 'm³'], ['speed_loaded', 'Velocidade carregado', 'km/h'],
-  ['speed_empty', 'Velocidade vazio', 'km/h'], ['aux_h', 'Tempo auxiliar', 'h'],
-  ['load_h', 'Carregamento', 'h'], ['unload_h', 'Descarregamento', 'h']
+  ['hours', 'Horas', 'h'], ['ha_per_hour', 'ha/h trator', 'ha/h'],
+  ['capacity_m3', 'Capacidade', 'm³'], ['speed_loaded', 'Vel. carregado', 'km/h'],
+  ['speed_empty', 'Vel. vazio', 'km/h'], ['aux_h', 'Auxiliar', 'h'],
+  ['load_h', 'Carga na base', 'h']
 ];
 const FERT_REDUCED_TRATOS = ['TRATOS RUA MAE', 'TRATOS PLANTIO', 'TRATOS MEIOSI'];
 const FERT_STATUS_LABELS = { active: 'Operando', available: 'Disponível', workshop: 'Oficina', no_driver: 'Sem motorista', support: 'Apoio', inactive: 'Inativo' };
 const FERT_EVENT_LABELS = { allocate: 'Alocado', move: 'Troca de frente', release: 'Saiu da frente', status: 'Situação', gas: 'Gás', create: 'Cadastro', delete: 'Exclusão' };
-// BASE GERAL: vazão (m³/ha) → velocidade de aplicação (km/h) e espaçamento (entrelinha × seções).
-const FERT_APPLICATION_SPEED = { 12: 9, 13: 9, 14: 9, 15: 8.5, 16: 8.5, 17: 8.5, 18: 8.5, 19: 8.5, 20: 8.5, 21: 8, 22: 8, 23: 8,
-  24: 7.5, 25: 7.5, 26: 7.5, 27: 7, 28: 7, 29: 6.5, 30: 6, 31: 6, 32: 5.5, 33: 5.5, 34: 5.5, 35: 5, 36: 5, 37: 5, 38: 4.5,
-  39: 4.5, 40: 4, 41: 4, 42: 3.5, 43: 3.5, 44: 3.5, 45: 3.5, 46: 3, 47: 3, 48: 3, 49: 3, 50: 2 };
-const FERT_SPACINGS = { simples: { label: 'Simples (1,5 m · 10 seções)', spacing: 1.5, sections: 10 },
-  combinado: { label: 'Combinado (2,4 m · 5 seções)', spacing: 2.4, sections: 5 } };
-function fertApplicationSpeed(flow) {
-  return flow === null || flow === undefined || flow === '' ? null : FERT_APPLICATION_SPEED[Math.floor(Number(flow) + 0.5)] ?? null;
-}
-function fertHaPerHourFromSpeed(speed, spacing) {
-  const layout = FERT_SPACINGS[spacing];
-  return speed === null || !layout ? null : speed * layout.spacing * layout.sections / 10;
-}
 let fertData = null;
 let fertEditing = null;
 let fertLoadSeq = 0;
@@ -49,9 +36,8 @@ function fertTime(seconds) {
 }
 
 // Mesma conta do servidor (fert_dimensioning.calculate).
-function fertCalculate({ tractors, trucks, flow, radius, tratos = '', roundTrip = false, params = {} }, defaults) {
+function fertCalculate({ tractors, trucks, flow, radius, tratos = '', params = {} }, defaults) {
   const value = key => (params[key] !== null && params[key] !== undefined && params[key] !== '' ? Number(params[key]) : defaults[key]);
-  const unload = roundTrip ? defaults.unload_round_trip_h : value('unload_h');
   const reduced = FERT_REDUCED_TRATOS.some(name => fertPlain(tratos).includes(name));
   const yieldHa = value('hours') * tractors * value('ha_per_hour') / (reduced ? 3 : 1);
   const result = { tractors, trucks, yieldHa, reduced, volume: null, cvHour: null, cycle: null, trips: null, interval: null, needed: null, balance: null };
@@ -61,7 +47,7 @@ function fertCalculate({ tractors, trucks, flow, radius, tratos = '', roundTrip 
     if (result.cvHour > 0) result.interval = 60 / result.cvHour;
   }
   if (radius !== null && radius !== undefined) {
-    result.cycle = radius / value('speed_loaded') + radius / value('speed_empty') + value('aux_h') + value('load_h') + unload;
+    result.cycle = radius / value('speed_loaded') + radius / value('speed_empty') + value('aux_h') + value('load_h');
     result.trips = result.cycle > 0 ? 24 / result.cycle : null;
   }
   if (result.cvHour !== null && result.cycle !== null) {
@@ -181,13 +167,13 @@ const FERT_CYCLE_STAGES = {
   unloading: ['Descarregando na frente', 'is-unloading'], empty: ['Voltando vazio', 'is-empty']
 };
 
-// Etapas do ciclo da frente (horas), na ordem: base (carregamento + auxiliar), ida, frente, volta.
+// Etapas do ciclo da frente (horas), na ordem: base (carregamento), ida, frente (tempo auxiliar:
+// descarregar e manobrar) e volta. Somadas dão o ciclo da planilha.
 function fertCycleLegs(front, defaults) {
   if (front.radius_km === null || front.radius_km === undefined) return null;
   const value = key => (front.params[key] !== null && front.params[key] !== undefined ? Number(front.params[key]) : defaults[key]);
-  const unload = front.params.round_trip ? defaults.unload_round_trip_h : value('unload_h');
-  const legs = { loading: value('load_h') + value('aux_h'), loaded: front.radius_km / value('speed_loaded'),
-    unloading: unload, empty: front.radius_km / value('speed_empty') };
+  const legs = { loading: value('load_h'), loaded: front.radius_km / value('speed_loaded'),
+    unloading: value('aux_h'), empty: front.radius_km / value('speed_empty') };
   const cycle = legs.loading + legs.loaded + legs.unloading + legs.empty;
   return cycle > 0 ? { legs, cycle } : null;
 }
@@ -246,6 +232,21 @@ function fertStageText(item) {
   return `${FERT_CYCLE_STAGES[item.stage][0]} · ${next}`;
 }
 
+// Tratores da equipe no card da frente: clique abre a ficha para mudar a situação. Só os que estão
+// operando ou disponíveis entram no rendimento (e nos CVs necessários).
+function fertLaneTractorsHtml(front, editable) {
+  const byId = new Map(fertData.equipment.map(item => [item.id, item]));
+  const tractors = front.tractors.map(id => byId.get(id)).filter(Boolean);
+  const chips = tractors.map(item => {
+    const counts = ['active', 'available'].includes(item.status);
+    return `<button type="button" class="fert-tractor${counts ? '' : ' is-off'}" data-fert-cv="${item.id}"
+      title="Trator ${escapeHtml(item.prefix)} · ${escapeHtml(FERT_STATUS_LABELS[item.status])}${counts ? '' : ' (fora da conta)'}${editable ? ' · clique para mudar a situação' : ''}">
+      ${escapeHtml(item.prefix)}${counts ? '' : `<small>${escapeHtml(FERT_STATUS_LABELS[item.status].toLocaleLowerCase('pt-BR'))}</small>`}</button>`;
+  }).join('');
+  return `<div class="fert-lane-team"><span>Tratores <b>${front.calc.tractors}</b>${tractors.length > front.calc.tractors ? ` de ${tractors.length}` : ''}</span>
+    ${chips || '<em>nenhum trator: clique na frente para escolher</em>'}</div>`;
+}
+
 function renderFertCycle() {
   const box = document.querySelector('#production-fert-cycle');
   if (!box || !fertData) return;
@@ -267,18 +268,20 @@ function renderFertCycle() {
       const missing = [!front.base && 'a base', front.radius_km === null && 'o raio', front.flow_m3_ha === null && 'a vazão',
         front.orders.missing_order && `a O.S. (${front.orders.missing_order} não está aberta)`].filter(Boolean);
       const tone = calc.balance === null ? '' : calc.balance < 0 ? ' is-short' : calc.balance > 0 ? ' is-over' : ' is-ok';
+      // Topo da frente: nome e receita; logo abaixo rota, ciclo e a necessidade de CVs.
       const head = `<header class="fert-lane-head">
-          <div class="fert-lane-title"><strong>${escapeHtml(front.name)}</strong>${fertRecipeTag(front, recipes)}
+          <div class="fert-lane-name"><strong>${escapeHtml(front.name)}</strong>${fertRecipeTag(front, recipes)}${fertBalanceHtml(calc.balance)}</div>
+          <div class="fert-lane-title">
             <span>${escapeHtml(front.base || 'sem base')} → setor ${escapeHtml(front.sector || '—')}${front.radius_km !== null ? ` · ${fertNumber(front.radius_km, 1)} km` : ''}</span>
-            ${positions ? `<span>ciclo ${fertNumber(positions.cycle, 2)} h · saída a cada ${calc.interval_min !== null ? `${fertNumber(calc.interval_min, 0)} min` : '—'}</span>` : ''}</div>
-          <div class="fert-lane-goal"><span>CVs <b>${calc.trucks}</b> de ${calc.trucks_needed ?? '—'}</span>${fertBalanceHtml(calc.balance)}
-            ${editable ? `<button type="button" class="production-secondary-button" data-fert-alloc-open="${front.service_front_id}">Alocar CVs</button>` : ''}
-            <button type="button" class="production-secondary-button" data-fert-configure="${front.service_front_id}">${editable ? 'Configurar' : 'Ver frente'}</button></div>
+            ${calc.cycle_h !== null ? `<span>ciclo ${fertNumber(calc.cycle_h, 2)} h · saída a cada ${calc.interval_min !== null ? `${fertNumber(calc.interval_min, 0)} min` : '—'}</span>` : ''}
+            <span class="fert-lane-need">necessidade <b>${calc.trucks_needed ?? '—'}</b> CVs · alocados <b>${calc.trucks}</b></span></div>
+          ${fertLaneTractorsHtml(front, editable)}
         </header>
-        ${missing.length ? `<p class="fert-col-warn">Falta ${escapeHtml(missing.join(', '))}: use “Configurar”.</p>` : ''}`;
-      if (!positions) return `<article class="fert-lane is-pending${tone}">${head}</article>`;
+        ${missing.length ? `<p class="fert-col-warn">Falta ${escapeHtml(missing.join(', '))}: clique na frente para ${editable ? 'configurar' : 'ver'}.</p>` : ''}`;
+      const open = `data-fert-front-open="${front.service_front_id}" tabindex="0" title="Clique para ver os detalhes da ${escapeHtml(front.name)}"`;
+      if (!positions) return `<article class="fert-lane is-pending${tone}" ${open}>${head}</article>`;
       const at = stage => positions.trucks.filter(item => item.stage === stage);
-      return `<article class="fert-lane${tone}">${head}
+      return `<article class="fert-lane${tone}" ${open}>${head}
         <div class="fert-route">
           <div class="fert-stop is-base"><small>Base · carregando</small><b>${escapeHtml(front.base || '—')}</b><div class="fert-stop-cvs">${at('loading').map(item => chip(item, front, 'stop')).join('') || '<em>—</em>'}</div></div>
           <div class="fert-road">
@@ -301,6 +304,8 @@ function renderFertCycle() {
 function renderFertOverview() {
   if (!fertData || !document.querySelector('#production-fert-body')) return;
   renderFertKpis();
+  const allocButton = document.querySelector('#production-fert-alloc-open');
+  if (allocButton) allocButton.hidden = !fertData.permissions.edit;
   renderFertCycle();
   renderFertFronts();
   renderFertWeek();
@@ -355,10 +360,13 @@ document.querySelector('#production-fert-body')?.addEventListener('keydown', eve
 document.querySelector('#production-fert-cycle')?.addEventListener('click', event => {
   const cv = event.target.closest('[data-fert-cv]');
   if (cv) return openFertCv(Number(cv.dataset.fertCv));
-  const alloc = event.target.closest('[data-fert-alloc-open]');
-  if (alloc) return openFertAlloc(Number(alloc.dataset.fertAllocOpen));
-  const configure = event.target.closest('[data-fert-configure]');
-  if (configure) openFertPlan(Number(configure.dataset.fertConfigure));
+  const lane = event.target.closest('[data-fert-front-open]');
+  if (lane) openFertPlan(Number(lane.dataset.fertFrontOpen));
+});
+document.querySelector('#production-fert-cycle')?.addEventListener('keydown', event => {
+  if (!['Enter', ' '].includes(event.key) || !event.target.matches?.('[data-fert-front-open]')) return;
+  event.preventDefault();
+  openFertPlan(Number(event.target.dataset.fertFrontOpen));
 });
 
 document.addEventListener('report-unit-change', () => {

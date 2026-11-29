@@ -1,15 +1,17 @@
 // Fertirrigação: plano do dia da frente (popup). Depende de production-fert.js.
 
 // ---------------------------------------------------------------------------
-// Configuração da frente (popup) em etapas: 1) Local — o que vem do sistema (setor, O.S., vazão,
-// recomendação) e o que o analista preenche (base, raio e a O.S. em aplicação); 2) Tratores — a
-// equipe de aplicação, com "+ Adicionar" e "+ Cadastrar novo" (os CVs ficam no popup "Alocar CVs");
-// 3) Conferir — números da frente e ajustes opcionais da conta. O topo mostra os números ao vivo.
+// Configuração da frente (popup) em 2 etapas, só com o que entra na conta: 1) Tratores — a equipe de
+// aplicação (só os que estão operando ou disponíveis contam no rendimento); 2) Dados da conta —
+// base e raio médio, O.S. (vazão e tratos), horas, ha/hora, capacidade, velocidades e tempos. O topo
+// mostra os números ao vivo e a etapa 2 mostra a conta passo a passo. Os CVs ficam no popup "Alocar
+// CVs" (o plano salvo aqui não mexe neles).
 // ---------------------------------------------------------------------------
 let fertPlanSelection = { tractor: [], truck: [] };
 let fertPlanPicker = null;
 let fertPlanNewKind = null;
-const FERT_PLAN_STEPS = [['place', 'Local', 'base, raio e O.S.'], ['team', 'Tratores', 'equipe de aplicação'], ['params', 'Conferir', 'números e ajustes']];
+const FERT_PLAN_STEPS = [['team', 'Tratores', 'equipe de aplicação'], ['calc', 'Dados da conta', 'raio, vazão e tempos']];
+const FERT_WORKING_STATUSES = ['active', 'available'];
 
 function fertKindLabel(kind, plural = false) {
   return kind === 'truck' ? (plural ? 'CVs' : 'CV') : (plural ? 'Tratores' : 'Trator');
@@ -31,63 +33,51 @@ function fertPlanCandidates(kind, front) {
   return result;
 }
 
-function fertTeamRowHtml(item, front, editable, stageOf) {
-  const stage = stageOf.get(item.id);
-  const info = [];
-  if (item.kind === 'truck') {
-    if (item.capacity_m3) info.push(`${fertNumber(item.capacity_m3, 0)} m³`);
-    if (item.fuel === 'gas') {
-      const trips = item.gas_level_pct !== null && front.gas_pct_per_trip ? Math.floor(item.gas_level_pct / front.gas_pct_per_trip + 1e-9) : null;
-      info.push(`gás ${item.gas_level_pct === null ? '—' : `${fertNumber(item.gas_level_pct, 0)}%`}${trips !== null ? ` · ${trips} viag.` : ''}`);
-    }
-  }
+function fertTeamRowHtml(item, front, editable) {
+  const counts = FERT_WORKING_STATUSES.includes(item.status);
+  const info = [FERT_STATUS_LABELS[item.status]];
   if (item.front && item.front.front_id !== front.service_front_id) info.push(`vem da ${item.front.front}`);
-  else if (stage) info.push(FERT_CYCLE_STAGES[stage.stage][0].toLocaleLowerCase('pt-BR'));
-  return `<li class="fert-team-row">
-      <span class="fert-cv ${stage ? FERT_CYCLE_STAGES[stage.stage][1] : 'is-new'}${item.fuel === 'gas' ? ' is-gas' : ''}">${escapeHtml(item.prefix)}</span>
-      <small>${escapeHtml(info.join(' · ') || FERT_STATUS_LABELS[item.status])}</small>
+  if (!counts) info.push('fora da conta');
+  return `<li class="fert-team-row${counts ? '' : ' is-off'}">
+      <span class="fert-tractor${counts ? '' : ' is-off'}">${escapeHtml(item.prefix)}</span>
+      <small>${escapeHtml(info.join(' · '))}</small>
       ${editable ? `<button type="button" class="fert-team-remove" data-fert-remove="${item.kind}|${item.id}" aria-label="Tirar ${escapeHtml(item.prefix)} da frente" title="Tirar da frente">×</button>` : ''}
     </li>`;
 }
 
 function fertTeamHtml(front, editable) {
   const byId = new Map(fertData.equipment.map(item => [item.id, item]));
-  const stageOf = new Map((fertCyclePositions(front, fertData.defaults)?.trucks || []).map(item => [item.truck.id, item]));
-  const block = kind => {
-    const selected = fertPlanSelection[kind].map(id => byId.get(id)).filter(Boolean);
-    const candidates = fertPlanCandidates(kind, front);
-    const pickerOpen = fertPlanPicker === kind;
-    const pick = item => `<button type="button" class="fert-pick" data-fert-add="${kind}|${item.id}">
-        <b>${escapeHtml(item.prefix)}</b><small>${item.front ? `da ${escapeHtml(item.front.front)}` : 'disponível'}${item.kind === 'truck' && item.fuel === 'gas' ? ` · gás ${item.gas_level_pct ?? '—'}%` : ''}</small></button>`;
-    const newForm = fertPlanNewKind === kind ? `<div class="fert-new" data-fert-new-form="${kind}">
-        <label class="field"><span>Prefixo</span><input data-new="prefix" maxlength="20" autocomplete="off" placeholder="Ex.: ${kind === 'truck' ? '630' : '1060'}" /></label>
-        ${kind === 'truck' ? `<label class="field"><span>Capacidade</span><input data-new="capacity_m3" inputmode="decimal" placeholder="${fertNumber(fertData.defaults.capacity_m3, 0)} m³" /></label>
-        <label class="field"><span>Combustível</span><select data-new="fuel"><option value="diesel">Diesel</option><option value="gas">Gás</option></select></label>
-        <label class="field"><span>Gás no tanque</span><input data-new="gas_level_pct" type="number" min="0" max="100" placeholder="% (se a gás)" /></label>` : ''}
-        <div class="fert-new-actions"><button type="button" class="modal-button secondary" data-fert-new-cancel>Cancelar</button>
-          <button type="button" class="modal-button save" data-fert-create="${kind}">Cadastrar e colocar na frente</button></div>
-        <p class="fert-new-status" data-fert-new-status></p>
-      </div>` : '';
-    return `<section class="fert-team-block">
-        <header><h3>${fertKindLabel(kind, true)} da frente <small>${selected.length}</small></h3>
-          ${editable ? `<div class="fert-team-actions">
-            <button type="button" class="production-secondary-button" data-fert-picker="${kind}" aria-expanded="${pickerOpen}">+ Adicionar</button>
-            <button type="button" class="production-secondary-button" data-fert-new="${kind}">+ Cadastrar novo</button></div>` : ''}
-        </header>
-        ${selected.length ? `<ul class="fert-team-list">${selected.map(item => fertTeamRowHtml(item, front, editable, stageOf)).join('')}</ul>`
-          : `<p class="fert-meta">Nenhum ${fertKindLabel(kind).toLocaleLowerCase('pt-BR')} na frente.</p>`}
-        ${pickerOpen ? `<div class="fert-picker">
-          ${candidates.available.length ? `<p class="fert-picker-title">Disponíveis</p><div class="fert-picks">${candidates.available.map(pick).join('')}</div>` : ''}
-          ${candidates.elsewhere.length ? `<p class="fert-picker-title">De outra frente${kind === 'truck' ? ' (mesma recomendação)' : ''}</p><div class="fert-picks">${candidates.elsewhere.map(pick).join('')}</div>` : ''}
-          ${!candidates.available.length && !candidates.elsewhere.length ? `<p class="fert-meta">Nenhum ${fertKindLabel(kind).toLocaleLowerCase('pt-BR')} livre para esta frente.</p>` : ''}
-          ${candidates.blocked ? `<p class="fert-meta">${candidates.blocked} indisponíve${candidates.blocked === 1 ? 'l' : 'is'} (oficina, sem motorista, apoio, inativo${kind === 'truck' ? ' ou outra recomendação' : ''}).</p>` : ''}
-        </div>` : ''}
-        ${newForm}
-      </section>`;
-  };
-  return `${block('tractor')}
-    <div class="fert-team-cvs"><span>CVs da frente: <b>${fertPlanSelection.truck.length}</b>. A alocação dos CVs (com o gás e a receita) fica no popup “Alocar CVs”.</span>
-      ${editable ? `<button type="button" class="production-secondary-button" data-fert-plan-alloc>Alocar CVs</button>` : ''}</div>`;
+  const kind = 'tractor';
+  const selected = fertPlanSelection[kind].map(id => byId.get(id)).filter(Boolean);
+  const counted = selected.filter(item => FERT_WORKING_STATUSES.includes(item.status)).length;
+  const candidates = fertPlanCandidates(kind, front);
+  const pickerOpen = fertPlanPicker === kind;
+  const pick = item => `<button type="button" class="fert-pick" data-fert-add="${kind}|${item.id}">
+      <b>${escapeHtml(item.prefix)}</b><small>${item.front ? `da ${escapeHtml(item.front.front)}` : 'disponível'}</small></button>`;
+  const newForm = fertPlanNewKind === kind ? `<div class="fert-new" data-fert-new-form="${kind}">
+      <label class="field"><span>Prefixo</span><input data-new="prefix" maxlength="20" autocomplete="off" placeholder="Ex.: 1060" /></label>
+      <div class="fert-new-actions"><button type="button" class="modal-button secondary" data-fert-new-cancel>Cancelar</button>
+        <button type="button" class="modal-button save" data-fert-create="${kind}">Cadastrar e colocar na frente</button></div>
+      <p class="fert-new-status" data-fert-new-status></p>
+    </div>` : '';
+  return `<section class="fert-team-block">
+      <header><h3>Tratores da frente <small>${counted} na conta${selected.length > counted ? ` · ${selected.length - counted} fora` : ''}</small></h3>
+        ${editable ? `<div class="fert-team-actions">
+          <button type="button" class="production-secondary-button" data-fert-picker="${kind}" aria-expanded="${pickerOpen}">+ Adicionar</button>
+          <button type="button" class="production-secondary-button" data-fert-new="${kind}">+ Cadastrar novo</button></div>` : ''}
+      </header>
+      ${selected.length ? `<ul class="fert-team-list">${selected.map(item => fertTeamRowHtml(item, front, editable)).join('')}</ul>`
+        : '<p class="fert-meta">Nenhum trator na frente.</p>'}
+      ${pickerOpen ? `<div class="fert-picker">
+        ${candidates.available.length ? `<p class="fert-picker-title">Disponíveis</p><div class="fert-picks">${candidates.available.map(pick).join('')}</div>` : ''}
+        ${candidates.elsewhere.length ? `<p class="fert-picker-title">De outra frente</p><div class="fert-picks">${candidates.elsewhere.map(pick).join('')}</div>` : ''}
+        ${!candidates.available.length && !candidates.elsewhere.length ? '<p class="fert-meta">Nenhum trator livre para esta frente.</p>' : ''}
+        ${candidates.blocked ? `<p class="fert-meta">${candidates.blocked} indisponíve${candidates.blocked === 1 ? 'l' : 'is'} (oficina, sem motorista, apoio ou inativo).</p>` : ''}
+      </div>` : ''}
+      ${newForm}
+      <p class="fert-meta">Só os tratores operando ou disponíveis entram no rendimento. Trator na oficina, sem motorista ou
+        de apoio fica na frente e volta a contar quando voltar a operar (mude a situação clicando no trator no painel).</p>
+    </section>`;
 }
 
 function renderFertTeam() {
@@ -109,17 +99,14 @@ function fertOrderOption(front, number) {
   return front.orders.options?.find(item => item.order === number) || front.orders;
 }
 
-// O que vem da O.S. escolhida: setor, fazenda, tratos, vazão, talhões e a recomendação completa.
-function fertAutoHtml(front, info) {
-  const auto = (label, value) => `<div><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`;
-  return `<dl class="fert-os-grid">
-      ${auto('Setor', escapeHtml(front.sector || '—'))}${auto('Fazenda', escapeHtml(front.farm || '—'))}
-      ${auto('Tratos', escapeHtml(info.tratos || '—'))}
-      ${auto('Vazão', info.flow_m3_ha !== null && info.flow_m3_ha !== undefined ? `${fertNumber(info.flow_m3_ha, 0)} m³/ha` : '<span class="fert-missing">sem vazão na O.S.</span>')}
-      ${auto('Talhões', escapeHtml(info.plots?.join(', ') || '—'))}
-    </dl>
-    ${info.recommendation?.length ? `<ul class="fert-rec-list">${info.recommendation.map(item => `<li>${escapeHtml(fertRecLabel(item))}</li>`).join('')}</ul>`
-      : '<p class="fert-missing">Sem componentes na O.S.: os CVs não podem trocar de frente.</p>'}`;
+function fertReducedTratos(tratos) {
+  return FERT_REDUCED_TRATOS.some(name => fertPlain(tratos).includes(name));
+}
+
+// O que vem da O.S. escolhida e entra na conta: vazão e tratos (rua-mãe, plantio e meiosi: rendimento ÷ 3).
+function fertAutoHtml(info) {
+  const flow = info.flow_m3_ha !== null && info.flow_m3_ha !== undefined ? `${fertNumber(info.flow_m3_ha, 0)} m³/ha` : '<span class="fert-missing">sem vazão na O.S.</span>';
+  return `<p class="fert-meta">Da O.S.: vazão <b>${flow}</b> · tratos <b>${escapeHtml(info.tratos || '—')}</b>${fertReducedTratos(info.tratos) ? ' (rendimento ÷ 3)' : ''}</p>`;
 }
 
 function fertFormState() {
@@ -129,14 +116,30 @@ function fertFormState() {
   return {
     base: field('base'), flow: field('flow_m3_ha').trim().replace(',', '.'), radius: field('radius_km').trim().replace(',', '.'),
     order: field('order_number'),
-    roundTrip: Boolean(form.querySelector('[name="round_trip"]')?.checked), params,
+    params,
     gasPerTrip: field('gas_pct_per_trip').trim().replace(',', '.'),
-    spacing: field('spacing') || 'simples', haMode: form.querySelector('[name="ha_mode"]')?.checked ? 'speed' : 'typed',
     tractors: [...fertPlanSelection.tractor], trucks: [...fertPlanSelection.truck]
   };
 }
 
-// Prévia ao vivo: números no topo e linha de CVs no rodapé.
+// A conta da frente passo a passo, com os números que estão no popup (igual à planilha).
+function fertMathHtml(calc, { flow, radius, params }) {
+  const value = key => (params[key] !== null && params[key] !== undefined && params[key] !== '' ? Number(params[key]) : fertData.defaults[key]);
+  const n = (number, digits = 2) => fertNumber(number, digits);
+  const rows = [
+    ['Rendimento', `${n(value('hours'))} h × ${calc.tractors} trator${calc.tractors === 1 ? '' : 'es'} × ${n(value('ha_per_hour'))} ha/h${calc.reduced ? ' ÷ 3 (tratos)' : ''}`, `${n(calc.yieldHa)} ha`],
+    ['Volume do dia', flow === null ? 'falta a vazão' : `${n(calc.yieldHa)} ha × ${n(flow, 1)} m³/ha`, calc.volume === null ? '—' : `${fertNumber(calc.volume, 0)} m³`],
+    ['CVs por hora', calc.volume === null ? '—' : `${fertNumber(calc.volume, 0)} m³ ÷ ${n(value('capacity_m3'), 0)} m³ ÷ 24 h`,
+      calc.cvHour === null ? '—' : `${n(calc.cvHour)} CV/h`],
+    ['Ciclo', radius === null ? 'falta o raio' : `ida ${n(radius, 1)} ÷ ${n(value('speed_loaded'), 1)} + volta ${n(radius, 1)} ÷ ${n(value('speed_empty'), 1)} + auxiliar ${n(value('aux_h'))} + carregamento ${n(value('load_h'))}`,
+      calc.cycle === null ? '—' : `${n(calc.cycle)} h`],
+    ['CVs necessários', calc.needed === null ? '—' : `${n(calc.cvHour)} CV/h × ${n(calc.cycle)} h, para cima`, calc.needed === null ? '—' : `${calc.needed} CVs`]
+  ];
+  return `<table class="fert-math"><tbody>${rows.map(([label, how, result]) =>
+    `<tr><th scope="row">${escapeHtml(label)}<small>${escapeHtml(how)}</small></th><td class="is-number">${escapeHtml(result)}</td></tr>`).join('')}</tbody></table>`;
+}
+
+// Prévia ao vivo: números no topo, conta passo a passo e linha de CVs no rodapé.
 function renderFertPreview() {
   const front = fertEditing;
   const head = document.querySelector('#production-fert-plan-kpis');
@@ -146,23 +149,29 @@ function renderFertPreview() {
   const info = fertOrderOption(front, state.order);
   const flow = state.flow !== '' ? Number(state.flow) : info.flow_m3_ha ?? null;
   const radius = state.radius !== '' ? Number(state.radius) : null;
-  const active = ids => ids.filter(id => ['active', 'available'].includes(fertData.equipment.find(item => item.id === id)?.status)).length;
-  const speed = fertApplicationSpeed(flow);
-  const speedHa = fertHaPerHourFromSpeed(speed, state.spacing);
-  const hint = document.querySelector('#production-fert-speed-hint');
-  if (hint) hint.textContent = speed === null ? 'Vazão fora da tabela da BASE GERAL (12 a 50 m³/ha): use o ha/hora digitado.'
-    : `Vazão ${fertNumber(flow, 0)} m³/ha → ${fertNumber(speed, 1)} km/h → ${fertNumber(speedHa, 2)} ha/h por trator.`;
-  const params = state.haMode === 'speed' && speedHa !== null ? { ...state.params, ha_per_hour: speedHa } : state.params;
+  const active = ids => ids.filter(id => FERT_WORKING_STATUSES.includes(fertData.equipment.find(item => item.id === id)?.status)).length;
   const calc = fertCalculate({ tractors: active(state.tractors), trucks: active(state.trucks), flow, radius,
-    tratos: info.tratos || '', roundTrip: state.roundTrip, params }, fertData.defaults);
+    tratos: info.tratos || '', params: state.params }, fertData.defaults);
   const kpi = (label, value) => `<span class="fert-plan-kpi"><small>${escapeHtml(label)}</small><b>${value}</b></span>`;
   head.innerHTML = `${kpi('CVs', `${calc.trucks} de ${calc.needed ?? '—'}`)}${fertBalanceHtml(calc.balance)}
-    ${kpi('Tratores', calc.tractors)}${kpi('Área', `${fertNumber(calc.yieldHa, 1)} ha`)}${kpi('Volume', `${fertNumber(calc.volume, 0)} m³`)}
+    ${kpi('Tratores na conta', calc.tractors)}${kpi('Área', `${fertNumber(calc.yieldHa, 1)} ha`)}${kpi('Volume', `${fertNumber(calc.volume, 0)} m³`)}
     ${kpi('Ciclo', calc.cycle !== null ? `${fertNumber(calc.cycle, 2)} h` : '—')}${kpi('Saída a cada', calc.interval !== null ? `${fertNumber(calc.interval, 0)} min` : '—')}`;
-  const done = { place: Boolean(state.base) && radius !== null && flow !== null, team: calc.tractors > 0, params: calc.needed !== null };
-  document.querySelectorAll('#production-fert-plan-form [data-fert-plan-tab]').forEach(step => step.classList.toggle('is-done', done[step.dataset.fertPlanTab]));
+  const math = document.querySelector('#production-fert-plan-math');
+  if (math) math.innerHTML = fertMathHtml(calc, { flow, radius, params: state.params });
+  const done = { team: calc.tractors > 0, calc: Boolean(state.base) && radius !== null && flow !== null };
+  document.querySelectorAll('#production-fert-plan-form [data-fert-plan-tab]').forEach(step => {
+    step.classList.toggle('is-done', done[step.dataset.fertPlanTab]);
+    step.classList.toggle('is-missing', !done[step.dataset.fertPlanTab]);
+  });
+  // Obrigatórios para a necessidade de CVs (os outros têm o padrão da planilha): vermelho enquanto faltar.
+  const form = document.querySelector('#production-fert-plan-form');
+  const mark = (name, missing) => form.querySelector(`[name="${name}"]`)?.closest('.fert-field')?.classList.toggle('is-missing', missing);
+  mark('base', !state.base);
+  mark('radius_km', radius === null);
+  mark('flow_m3_ha', flow === null);
+  form.querySelector('.fert-team-block')?.classList.toggle('is-missing', calc.tractors === 0);
   if (foot) foot.innerHTML = flow === null || radius === null
-    ? `<span class="fert-missing">Falta ${[flow === null ? 'a vazão' : '', radius === null ? 'o raio' : ''].filter(Boolean).join(' e ')}: etapa 1 (Local).</span>`
+    ? `<span class="fert-missing">Falta ${[flow === null ? 'a vazão' : '', radius === null ? 'o raio' : ''].filter(Boolean).join(' e ')}: etapa 2 (Dados da conta).</span>`
     : `<span>Necessários <b>${calc.needed}</b></span><span>Alocados <b>${calc.trucks}</b></span>${fertBalanceHtml(calc.balance)}`;
 }
 
@@ -207,11 +216,16 @@ function openFertPlan(frontId) {
   const input = (name, label, unit, value, placeholder) => `<label class="field fert-field"><span>${escapeHtml(label)}</span>
       <div class="fert-input"><input name="${name}" ${name === 'radius_km' ? 'id="production-fert-radius"' : ''} inputmode="decimal" autocomplete="off"
         value="${escapeHtml(value ?? '')}" placeholder="${escapeHtml(placeholder)}" ${editable ? '' : 'disabled'} /><em>${escapeHtml(unit)}</em></div></label>`;
-  const firstStep = front.base && front.radius_km !== null ? 'team' : 'place';
+  const param = key => {
+    const [, label, unit] = FERT_PARAM_FIELDS.find(([name]) => name === key);
+    return input(key, label, unit, front.params[key], fertNumber(fertData.defaults[key], 2));
+  };
+  const many = orders.options?.length > 1;
+  const firstStep = front.base && front.radius_km !== null && front.flow_m3_ha !== null ? 'team' : 'calc';
   form.innerHTML = `<div class="fert-plan-head">
       <div class="fert-plan-place">
         <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
-        <strong>Setor ${escapeHtml(front.sector || '—')}</strong>${front.farm ? `<span>${escapeHtml(front.farm)}</span>` : ''}
+        <strong>Setor ${escapeHtml(front.sector || '—')}</strong>
         <span>${escapeHtml(front.base || 'sem base')} · ${front.radius_km !== null ? `${fertNumber(front.radius_km, 1)} km` : 'sem raio'}</span>
         ${orders.recommendation.length ? fertRecommendationShortHtml(orders.recommendation) : '<span class="fert-missing">sem recomendação na O.S.</span>'}
       </div>
@@ -220,49 +234,39 @@ function openFertPlan(frontId) {
     <ol class="fert-steps" aria-label="Etapas da configuração">${FERT_PLAN_STEPS.map(([key, label, hint], index) => `<li>
       <button type="button" class="fert-step${key === firstStep ? ' is-active' : ''}" data-fert-plan-tab="${key}" aria-current="${key === firstStep ? 'step' : 'false'}">
         <i aria-hidden="true">${index + 1}</i><span><b>${label}</b><small>${hint}</small></span></button></li>`).join('')}</ol>
-    <div data-fert-plan-panel="place" class="fert-plan-panel"${firstStep === 'place' ? '' : ' hidden'}>
+    <div data-fert-plan-panel="team" class="fert-plan-panel" id="production-fert-team"${firstStep === 'team' ? '' : ' hidden'}></div>
+    <div data-fert-plan-panel="calc" class="fert-plan-panel fert-calc-cols"${firstStep === 'calc' ? '' : ' hidden'}>
+      <div class="fert-calc-col">
       <section class="fert-fill">
-        <h3>Você preenche</h3>
-        <div class="fert-grid">
-          <label class="field fert-field"><span>Base de carregamento</span>
+        <h3>Distância</h3>
+        <div class="fert-grid is-2">
+          <label class="field fert-field"><span>Base</span>
             <select name="base" ${editable ? '' : 'disabled'}>
               <option value="">Selecione</option>
               ${hasCurrent ? `<option value="${escapeHtml(front.base)}" selected>${escapeHtml(front.base)}</option>` : ''}
               ${bases.map(item => `<option value="${escapeHtml(item.base)}"${fertPlain(item.base) === fertPlain(front.base) ? ' selected' : ''}>${escapeHtml(item.base)}${item.radius_km != null ? ` · ${fertNumber(item.radius_km, 1)} km` : ''}</option>`).join('')}
             </select></label>
-          ${input('radius_km', 'Raio do setor até a base', 'km', front.radius_km, 'Digite o raio')}
+          ${input('radius_km', 'Raio médio', 'km', front.radius_km, 'Digite')}
         </div>
-        <p class="fert-meta">O raio fica guardado para este setor e base: na próxima vez que a frente vier para cá, ele já aparece.</p>
+        <p class="fert-meta">Média da ida e da volta; a conta usa o raio na ida (carregado) e na volta (vazio).</p>
       </section>
-      <section class="fert-auto">
-        <h3>Vem do sistema <small>lançamento da frente e O.S. do PIMS</small></h3>
-        ${orders.options?.length > 1 ? `<label class="field fert-field fert-order-pick"><span>O.S. em aplicação <small>${orders.options.length} O.S. de fert abertas no setor</small></span>
-          <select name="order_number" ${editable ? '' : 'disabled'}>${orders.options.map(option => `<option value="${escapeHtml(option.order)}"${option.order === orders.order ? ' selected' : ''}>${escapeHtml(option.order)} · aberta ${escapeHtml(option.opened_on ? formatIsoDateBr(option.opened_on) : '—')} · ${option.plots.length} ${option.plots.length === 1 ? 'talhão' : 'talhões'}${option.recommendation_key === orders.recommendation_key ? '' : ' · outra receita'}</option>`).join('')}</select></label>`
+      <section class="fert-fill">
+        <h3>Vazão</h3>
+        ${many ? `<label class="field fert-field fert-order-pick"><span>O.S. em aplicação <small>${orders.options.length} O.S. de fert abertas no setor</small></span>
+          <select name="order_number" ${editable ? '' : 'disabled'}>${orders.options.map(option => `<option value="${escapeHtml(option.order)}"${option.order === orders.order ? ' selected' : ''}>${escapeHtml(option.order)} · aberta ${escapeHtml(option.opened_on ? formatIsoDateBr(option.opened_on) : '—')}${option.flow_m3_ha != null ? ` · ${fertNumber(option.flow_m3_ha, 0)} m³/ha` : ''}${option.recommendation_key === orders.recommendation_key ? '' : ' · outra receita'}</option>`).join('')}</select></label>`
           : `<input type="hidden" name="order_number" value="${escapeHtml(orders.order || '')}" /><p class="fert-meta">O.S. ${escapeHtml(orders.order || '— (sem O.S. de fertirrigação no setor)')}</p>`}
         ${orders.missing_order ? `<p class="fert-col-warn">A O.S. ${escapeHtml(orders.missing_order)} escolhida antes não está mais aberta${orders.order ? `: usando a ${escapeHtml(orders.order)} (mais recente do setor). Salve para confirmar.` : '.'}</p>` : ''}
-        <div id="production-fert-auto">${fertAutoHtml(front, orders)}</div>
-        <details class="fert-more"${front.flow_source === 'plano' || orders.flow_m3_ha === null ? ' open' : ''}><summary>Corrigir a vazão${orders.flow_m3_ha === null ? ' (obrigatório sem O.S.)' : ''}</summary>
-          <div class="fert-grid">${input('flow_m3_ha', 'Vazão', 'm³/ha', front.flow_source === 'plano' ? front.flow_m3_ha : '', orders.flow_m3_ha !== null ? `${fertNumber(orders.flow_m3_ha, 0)} (O.S.)` : 'Informe a vazão')}</div>
-        </details>
+        <div id="production-fert-auto">${fertAutoHtml(orders)}</div>
+        <div class="fert-grid">${input('flow_m3_ha', 'Vazão (se diferente da O.S.)', 'm³/ha', front.flow_source === 'plano' ? front.flow_m3_ha : '', orders.flow_m3_ha !== null ? `${fertNumber(orders.flow_m3_ha, 0)} (O.S.)` : 'Informe a vazão')}</div>
       </section>
-    </div>
-    <div data-fert-plan-panel="team" class="fert-plan-panel" id="production-fert-team"${firstStep === 'team' ? '' : ' hidden'}></div>
-    <div data-fert-plan-panel="params" class="fert-plan-panel" hidden>
-      <p class="fert-meta">Os números no topo são o resultado da frente. Os ajustes abaixo são opcionais: em branco vale o padrão da planilha.</p>
-      <details class="fert-more"><summary>Ajustes da conta (opcional)</summary>
-        <div class="fert-grid">${FERT_PARAM_FIELDS.map(([key, label, unit]) => input(key, label, unit, front.params[key], fertNumber(fertData.defaults[key], 2))).join('')}
-          ${input('gas_pct_per_trip', 'Gás por viagem (CV a gás)', '% tanque', front.params.gas_pct_per_trip,
-            front.radius_km ? `${fertNumber(front.radius_km * 0.85, 1)} (raio × 0,85)` : 'raio × 0,85')}
-          <label class="field fert-field"><span>Espaçamento</span>
-            <select name="spacing" ${editable ? '' : 'disabled'}>${Object.entries(FERT_SPACINGS).map(([key, item]) =>
-              `<option value="${key}"${front.spacing === key ? ' selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select></label>
-        </div>
-        <label class="fert-check"><input type="checkbox" name="round_trip" ${front.params.round_trip ? 'checked' : ''} ${editable ? '' : 'disabled'} />
-          Bate/volta (descarregamento ${fertNumber(fertData.defaults.unload_round_trip_h, 1)} h)</label>
-        <label class="fert-check"><input type="checkbox" name="ha_mode" ${front.ha_mode === 'speed' ? 'checked' : ''} ${editable ? '' : 'disabled'} />
-          Calcular ha/hora pela velocidade da vazão</label>
-        <p class="fert-meta" id="production-fert-speed-hint"></p>
-      </details>
+      </div>
+      <section class="fert-fill">
+        <h3>Equipe e tempos <small>vazio = padrão</small></h3>
+        <div class="fert-grid is-3">${FERT_PARAM_FIELDS.map(([key]) => param(key)).join('')}
+          ${input('gas_pct_per_trip', 'Gás por viagem', '%', front.params.gas_pct_per_trip,
+            front.radius_km ? fertNumber(front.radius_km * 0.85, 1) : 'raio × 0,85')}</div>
+      </section>
+      <section class="fert-fill is-math"><h3>Como a conta fica</h3><div id="production-fert-plan-math"></div></section>
     </div>`;
   document.querySelector('#production-fert-plan-save').hidden = !editable;
   const status = document.querySelector('#production-fert-plan-status');
@@ -314,8 +318,8 @@ async function saveFertPlan(event) {
     const result = await apiRequest('/api/production/fert/plan', { method: 'PUT', body: JSON.stringify({
       unit_code: fertData.unit, work_date: fertData.work_date, service_front_id: front.service_front_id,
       version: front.plan_version || '',
-      params: { ...state.params, base: state.base, order_number: state.order, flow_m3_ha: state.flow, radius_km: state.radius, round_trip: state.roundTrip,
-        gas_pct_per_trip: state.gasPerTrip, spacing: state.spacing, ha_mode: state.haMode },
+      params: { ...state.params, base: state.base, order_number: state.order, flow_m3_ha: state.flow, radius_km: state.radius,
+        gas_pct_per_trip: state.gasPerTrip },
       tractors: state.tractors, trucks: state.trucks
     }) });
     closeModal('production-fert-plan-modal');
@@ -337,7 +341,10 @@ document.querySelector('#production-fert-plan-form')?.addEventListener('input', 
 document.querySelector('#production-fert-plan-form')?.addEventListener('change', event => {
   if (event.target.name === 'order_number' && fertEditing) {
     const box = document.querySelector('#production-fert-auto');
-    if (box) box.innerHTML = fertAutoHtml(fertEditing, fertOrderOption(fertEditing, event.target.value));
+    const option = fertOrderOption(fertEditing, event.target.value);
+    if (box) box.innerHTML = fertAutoHtml(option);
+    const flow = document.querySelector('#production-fert-plan-form [name="flow_m3_ha"]');
+    if (flow) flow.placeholder = option.flow_m3_ha !== null && option.flow_m3_ha !== undefined ? `${fertNumber(option.flow_m3_ha, 0)} (O.S.)` : 'Informe a vazão';
   }
   if (event.target.name === 'base' && fertEditing) {
     const option = fertEditing.base_options.find(item => fertPlain(item.base) === fertPlain(event.target.value));
@@ -347,11 +354,6 @@ document.querySelector('#production-fert-plan-form')?.addEventListener('change',
   renderFertPreview();
 });
 document.querySelector('#production-fert-plan-form')?.addEventListener('click', event => {
-  if (event.target.closest('[data-fert-plan-alloc]') && fertEditing) {
-    const frontId = fertEditing.service_front_id;
-    closeModal('production-fert-plan-modal');
-    return openFertAlloc(frontId);
-  }
   const tab = event.target.closest('[data-fert-plan-tab]');
   if (tab) return setFertPlanTab(tab.dataset.fertPlanTab);
   const remove = event.target.closest('[data-fert-remove]');

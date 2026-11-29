@@ -9,7 +9,7 @@ from ....services.fert_dimensioning import clean_params
 from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import (
-    ALLOCATABLE_STATUSES, EQUIPMENT_KINDS, EQUIPMENT_STATUSES, FUELS, MAX_EQUIPMENT, fert_access, fert_unit,
+    ALLOCATABLE_STATUSES, TRACTOR_KEEPS_FRONT, EQUIPMENT_KINDS, EQUIPMENT_STATUSES, FUELS, MAX_EQUIPMENT, fert_access, fert_unit,
     front_names, log_event, one_equipment, today,
 )
 from .sources import plan_equipment, read_plans, without_equipment, write_plan
@@ -123,7 +123,8 @@ def _update(conn: sqlite3.Connection, data: dict[str, Any], equipment_id: int, u
     if changed:
         detail = f"{EQUIPMENT_STATUSES[before['status']]} → {EQUIPMENT_STATUSES[status]}"
         log_event(conn, unit, data["work_date"], user_id, item, "status", f"{detail} · {data['notes']}" if data["notes"] else detail)
-        if status not in ALLOCATABLE_STATUSES:
+        keeps = data["kind"] == "tractor" and status in TRACTOR_KEEPS_FRONT
+        if status not in ALLOCATABLE_STATUSES and not keeps:
             _release_from_plans(conn, unit, data["work_date"], item, status, user_id)
 
 

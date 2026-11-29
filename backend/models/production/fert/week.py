@@ -6,7 +6,7 @@ import time
 from datetime import date, timedelta
 from typing import Any
 
-from ....services.fert_dimensioning import calculate, clean_params
+from ....services.fert_dimensioning import application_speed, calculate, clean_params
 from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import fert_access, fert_unit, parse_front_id, plan_params, require_unit_front
@@ -36,14 +36,14 @@ def _cell(front: dict[str, Any], plan: dict[str, Any], row: sqlite3.Row | None, 
         flow = row["flow_m3_ha"] if row["flow_m3_ha"] is not None else orders["flow_m3_ha"]
         tractors = row["tractors"] if row["tractors"] is not None else front["calc"]["tractors"]
         place = sector_place(conn, sector, front["base"])
-    params, _spacing, speed, _speed_ha_h = plan_params(plan, flow)
+    params = plan_params(plan)
     calc = calculate(tractors=tractors, trucks=0, flow_m3_ha=flow, radius_km=place["radius_km"],
-                     tratos=orders["tratos"], round_trip=bool(plan.get("round_trip")), **params)
+                     tratos=orders["tratos"], **params)
     planned_flow = row is not None and row["flow_m3_ha"] is not None
     return {
         "sector": sector, "farm": place["farm"], "radius_km": place["radius_km"], "base": place["base"],
         "flow_m3_ha": flow, "flow_source": "planejado" if planned_flow else ("O.S." if flow is not None else ""),
-        "tractors": tractors, "speed": speed, "saved": row is not None,
+        "tractors": tractors, "speed": application_speed(flow), "saved": row is not None,
         "yield_ha": calc["yield_ha"], "volume_m3": calc["volume_m3"], "trucks_needed": calc["trucks_needed"],
     }
 

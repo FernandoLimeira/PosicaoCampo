@@ -62,7 +62,7 @@ function fertAllocateSelectHtml(item, front) {
     </select>`;
 }
 
-// Ficha do CV (clique no CV): situação, frente, etapa do ciclo, gás, recomendação e histórico do dia.
+// Ficha do CV ou do trator (clique no painel): situação, frente, etapa do ciclo (CV), gás, recomendação e histórico.
 function openFertCv(equipmentId) {
   const item = fertData?.equipment.find(entry => entry.id === equipmentId);
   const body = document.querySelector('#production-fert-cv-body');
@@ -75,26 +75,38 @@ function openFertCv(equipmentId) {
     item.capacity_m3 ? `${fertNumber(item.capacity_m3, 0)} m³` : '', FERT_STATUS_LABELS[item.status]].filter(Boolean).join(' · ');
   const events = fertData.events.filter(event => event.prefix === item.prefix && event.kind === item.kind);
   const stat = (label, value) => `<div><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`;
-  const stageText = stage ? fertStageText(stage) : '—';
-  body.innerHTML = `<dl class="fert-summary-grid">
-      ${stat('Situação', editable ? `<select data-fert-status="${item.id}" aria-label="Situação">${Object.entries(FERT_STATUS_LABELS)
+  const card = (title, content, wide = false) => `<section class="fert-card${wide ? ' is-wide' : ''}"><h3>${escapeHtml(title)}</h3>${content}</section>`;
+  const working = ['active', 'available'].includes(item.status);
+  const changed = item.status_changed_at ? `${escapeHtml(fertTime(item.status_changed_at))}${item.status_changed_by ? ` · ${escapeHtml(item.status_changed_by)}` : ''}` : '—';
+  // 1) Situação: o que o analista muda e se entra na conta.
+  const situation = card('Situação', `<dl class="fert-card-grid">
+      ${stat(editable ? 'Mudar a situação' : 'Situação atual', editable ? `<select data-fert-status="${item.id}" aria-label="Situação">${Object.entries(FERT_STATUS_LABELS)
         .map(([key, label]) => `<option value="${key}"${item.status === key ? ' selected' : ''}>${label}</option>`).join('')}</select>` : fertStatusBadge(item.status))}
-      ${stat('Frente', front ? `<button type="button" class="fert-link" data-fert-open-front="${front.service_front_id}">${escapeHtml(front.name)} · setor ${escapeHtml(front.sector)}</button>` : 'Sem frente')}
-      ${editable && ['active', 'available'].includes(item.status) ? stat('Alocar em', fertAllocateSelectHtml(item, front)) : ''}
-      ${stat('Agora (estimado)', escapeHtml(stageText))}
-      ${stat('Base · raio', front ? `${escapeHtml(front.base || '—')} · ${front.radius_km !== null ? `${fertNumber(front.radius_km, 1)} km` : '—'}` : '—')}
-      ${item.kind === 'truck' ? stat('Gás', fertGasHtml(item, editable)) : ''}
-      ${item.kind === 'truck' && item.fuel === 'gas' ? stat('Consumo por viagem', front?.gas_pct_per_trip ? `${fertNumber(front.gas_pct_per_trip, 1)}% do tanque` : 'sem frente') : ''}
-      ${stat('Última mudança', item.status_changed_at ? `${escapeHtml(fertTime(item.status_changed_at))}${item.status_changed_by ? ` · ${escapeHtml(item.status_changed_by)}` : ''}` : '—')}
+      ${stat('Na conta da frente', !front ? '—' : working ? 'Sim' : item.kind === 'tractor' ? 'Não · continua na frente' : 'Não')}
+      ${stat('Última mudança', changed)}
       ${item.notes ? stat('Observação', escapeHtml(item.notes)) : ''}
-    </dl>
-    ${front?.orders.recommendation.length ? `<section class="fert-plan-section"><h3>Recomendação que está levando</h3>
-      <ul class="fert-rec-list">${front.orders.recommendation.map(entry => `<li>${escapeHtml(fertRecLabel(entry))}</li>`).join('')}</ul></section>` : ''}
-    <section class="fert-plan-section"><h3>Movimentações de hoje</h3>
-      ${events.length ? `<ol class="fert-events">${events.map(event => `<li><time>${escapeHtml(fertTime(event.created_at).slice(-5))}</time>
-        <span class="fert-event-type is-${escapeHtml(event.action)}">${escapeHtml(FERT_EVENT_LABELS[event.action] || event.action)}</span>
-        <span>${escapeHtml(event.detail)}</span><small>${escapeHtml(event.user)}</small></li>`).join('')}</ol>` : '<p class="fert-meta">Nenhuma movimentação hoje.</p>'}
-    </section>`;
+    </dl>`);
+  // 2) Frente: onde está, para onde pode ir e (CV) em que etapa do ciclo.
+  const place = card('Frente', `<dl class="fert-card-grid">
+      ${stat('Frente', front ? `<button type="button" class="fert-link" data-fert-open-front="${front.service_front_id}">${escapeHtml(front.name)} · setor ${escapeHtml(front.sector)}</button>` : 'Sem frente')}
+      ${stat('Base · raio', front ? `${escapeHtml(front.base || '—')} · ${front.radius_km !== null ? `${fertNumber(front.radius_km, 1)} km` : '—'}` : '—')}
+      ${item.kind === 'truck' ? stat('Agora (estimado)', escapeHtml(stage ? fertStageText(stage) : '—')) : ''}
+      ${editable && working ? stat(front ? 'Mudar de frente' : 'Alocar em', fertAllocateSelectHtml(item, front)) : ''}
+    </dl>`);
+  // 3) Gás (só CV): nível do tanque, consumo por viagem na frente e viagens que ainda faz.
+  const gas = item.kind === 'truck' ? card('Combustível', `<dl class="fert-card-grid">
+      ${stat(item.fuel === 'gas' ? 'Gás no tanque' : 'Combustível', fertGasHtml(item, editable))}
+      ${item.fuel === 'gas' ? stat('Consumo por viagem', front?.gas_pct_per_trip ? `${fertNumber(front.gas_pct_per_trip, 1)}% do tanque` : 'sem frente') : ''}
+      ${item.capacity_m3 ? stat('Capacidade', `${fertNumber(item.capacity_m3, 0)} m³`) : ''}
+    </dl>`) : '';
+  const recommendation = item.kind === 'truck' && front?.orders.recommendation.length
+    ? card('Recomendação que está levando', `<ul class="fert-rec-list">${front.orders.recommendation.map(entry => `<li>${escapeHtml(fertRecLabel(entry))}</li>`).join('')}</ul>`, true) : '';
+  // Só as últimas movimentações (a lista completa fica em "Movimentações" na barra do painel).
+  const recent = events.slice(0, 4);
+  const history = card(`Movimentações de hoje${events.length > recent.length ? ` · últimas ${recent.length} de ${events.length}` : ''}`, recent.length ? `<ol class="fert-events">${recent.map(event => `<li><time>${escapeHtml(fertTime(event.created_at).slice(-5))}</time>
+      <span class="fert-event-type is-${escapeHtml(event.action)}">${escapeHtml(FERT_EVENT_LABELS[event.action] || event.action)}</span>
+      <span>${escapeHtml(event.detail)}</span><small>${escapeHtml(event.user)}</small></li>`).join('')}</ol>` : '<p class="fert-meta">Nenhuma movimentação hoje.</p>', true);
+  body.innerHTML = `<div class="fert-cards${gas ? "" : " is-2"}">${situation}${place}${gas}${recommendation}${history}</div>`;
   applyFertGasBars(body);
   openModal('production-fert-cv-modal');
 }

@@ -97,7 +97,7 @@ class FertTests(unittest.TestCase):
     def test_overview_dimensions_the_fert_fronts_like_the_spreadsheet(self):
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
         trucks = [self.equipment("truck", prefix, capacity_m3=53) for prefix in ("612", "615")]
-        self.plan(0, params={"unload_h": 0}, tractors=tractors, trucks=trucks)
+        self.plan(0, tractors=tractors, trucks=trucks)
         overview = self.overview()
         # Só as frentes com operação 509/524 (a PREPARO 01, com 338, fica fora).
         self.assertEqual({item["name"] for item in overview["fronts"]}, {"FT.54", "FT.56", "FT.57"})
@@ -195,24 +195,41 @@ class FertTests(unittest.TestCase):
                 fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "truck", "prefix": "603",
                                                            "gas_level_pct": bad}, equipment_id=gas)
 
-    def test_ha_per_hour_from_application_speed(self):
-        # FT.54: vazão 35 m³/ha → 5 km/h (BASE GERAL); simples (1,5 m × 10 seções) → 7,5 ha/h.
+    def test_ha_per_hour_is_always_the_typed_one(self):
+        # Como na planilha: rendimento = horas × tratores × ha/hora digitado (6,19 de padrão). O antigo
+        # "ha/hora pela velocidade" saiu: um plano gravado com ele usa o ha/hora digitado.
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
-        self.plan(0, tractors=tractors)
-        ft54 = self.front(self.overview(), 0)
-        self.assertEqual((ft54["spacing"], ft54["ha_mode"], ft54["application_speed"], ft54["ha_per_hour_speed"]),
-                         ("simples", "typed", 5, 7.5))
-        self.assertAlmostEqual(ft54["calc"]["yield_ha"], 3.7 * 3 * 6.19, places=9)  # padrão: ha/h digitado
         self.plan(0, tractors=tractors, params={"ha_mode": "speed", "spacing": "combinado"})
         ft54 = self.front(self.overview(), 0)
-        self.assertEqual(ft54["ha_per_hour_speed"], 6.0)                             # 2,4 m × 5 seções
-        self.assertAlmostEqual(ft54["calc"]["yield_ha"], 3.7 * 3 * 6.0, places=9)
-        with self.assertRaisesRegex(ValueError, "Espaçamento"):
-            self.plan(0, params={"spacing": "duplo"})
+        self.assertAlmostEqual(ft54["calc"]["yield_ha"], 3.7 * 3 * 6.19, places=9)
+        self.assertNotIn("ha_mode", ft54)
+        self.plan(0, tractors=tractors, params={"ha_per_hour": "7"})
+        self.assertAlmostEqual(self.front(self.overview(), 0)["calc"]["yield_ha"], 3.7 * 3 * 7, places=9)
+
+    def test_tractor_status_stays_in_front_and_drives_the_count(self):
+        # Trator da equipe que vai para a oficina continua na frente, mas sai da conta (rendimento,
+        # volume e CVs necessários); volta a contar quando volta a operar. Inativo sai da frente.
+        tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
+        self.plan(0, tractors=tractors)
+        full = self.front(self.overview(), 0)["calc"]
+        status = lambda item_id, value: fert.save_fert_equipment(  # noqa: E731
+            self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": {tractors[0]: "846", tractors[2]: "1056"}[item_id],
+                              "status": value, "work_date": DAY}, equipment_id=item_id)
+        status(tractors[0], "workshop")
+        ft54 = self.front(self.overview(), 0)
+        self.assertEqual(ft54["tractors"], tractors)
+        self.assertEqual(ft54["calc"]["tractors"], 2)
+        self.assertAlmostEqual(ft54["calc"]["yield_ha"], full["yield_ha"] * 2 / 3, places=9)
+        self.assertLessEqual(ft54["calc"]["trucks_needed"], full["trucks_needed"])
+        status(tractors[0], "active")
+        self.assertEqual(self.front(self.overview(), 0)["calc"], full)
+        status(tractors[2], "inactive")
+        ft54 = self.front(self.overview(), 0)
+        self.assertEqual((ft54["tractors"], ft54["calc"]["tractors"]), (tractors[:2], 2))
 
     def test_week_plan_projects_trucks_and_radius(self):
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
-        self.plan(0, tractors=tractors, params={"unload_h": 0})
+        self.plan(0, tractors=tractors)
         self.plan(1, params={"base": "SANTA CRUZ", "flow_m3_ha": 30})
         tomorrow = "2026-11-28"
         # Amanhã a FT.54 vai para o setor 870 (base Santa Cruz: 44,98 km); a vazão vem da O.S. (30).
@@ -226,9 +243,9 @@ class FertTests(unittest.TestCase):
         self.assertEqual((today["sector"], today["saved"], today["trucks_needed"]), ("3335", False, 7))  # hoje = o lançado
         self.assertEqual((next_day["sector"], next_day["farm"], next_day["radius_km"], next_day["flow_m3_ha"], next_day["tractors"]),
                          ("870", "OSCAR ANTUNE", 44.98, 30.0, 3))
-        # CVs do dia seguinte pela mesma conta (30 m³/ha, 44,98 km, sem descarregamento no plano da frente).
+        # CVs do dia seguinte pela mesma conta (30 m³/ha, 44,98 km).
         from backend.services.fert_dimensioning import calculate
-        expected = calculate(tractors=3, trucks=0, flow_m3_ha=30, radius_km=44.98, unload_h=0)["trucks_needed"]
+        expected = calculate(tractors=3, trucks=0, flow_m3_ha=30, radius_km=44.98)["trucks_needed"]
         self.assertEqual(next_day["trucks_needed"], expected)
         # Raio planejado de hoje: média dos raios ponderada pela vazão (FT.54 42 km/35; FT.56 44,98 km/30).
         self.assertAlmostEqual(week["totals"][DAY]["planned_radius_km"], (42 * 35 + 44.98 * 30) / 65, places=9)
@@ -365,12 +382,11 @@ class FertTests(unittest.TestCase):
 
     def test_dispatch_board_allocates_moves_and_releases(self):
         truck = self.equipment("truck", "612")
-        self.plan(0, params={"base": "SANTA CRUZ", "hours": 5, "round_trip": True})
+        self.plan(0, params={"base": "SANTA CRUZ", "hours": 5})
         # Arrastar do "Disponíveis" para a FT.54: aloca sem mexer na base e nos parâmetros da frente.
         self.allocate(truck, 0)
         ft54 = self.front(self.overview(), 0)
-        self.assertEqual((ft54["trucks"], ft54["base"], ft54["params"]["hours"], ft54["params"]["round_trip"]),
-                         ([truck], "SANTA CRUZ", 5, True))
+        self.assertEqual((ft54["trucks"], ft54["base"], ft54["params"]["hours"]), ([truck], "SANTA CRUZ", 5))
         # Para a FT.57 (mesma receita) muda de frente; para a FT.56 (outra receita) não.
         self.assertEqual(self.allocate(truck, 2)["moved"], 1)
         with self.assertRaisesRegex(ValueError, "a recomendação é diferente"):
@@ -438,11 +454,6 @@ class FertTests(unittest.TestCase):
         self.assertEqual(self.front(self.overview(), 0)["trucks"], [])
         self.allocate(other, 0)
         self.assertEqual(self.front(self.overview(), 0)["trucks"], [other])
-        # ha/hora pela velocidade não vira "ha/hora digitado" no popup.
-        self.plan(0, params={"base": "SANTA CRUZ", "ha_mode": "speed"}, trucks=[other])
-        ft54 = self.front(self.overview(), 0)
-        self.assertIsNone(ft54["params"]["ha_per_hour"])
-        self.assertAlmostEqual(ft54["calc"]["yield_ha"], 3.7 * 0 * 7.5)
 
     def test_simultaneous_edit_of_the_same_front(self):
         # Dois analistas abrem a FT.54; o primeiro salva; o segundo não sobrescreve sem ver.

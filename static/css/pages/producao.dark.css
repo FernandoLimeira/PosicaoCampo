@@ -389,14 +389,25 @@ button.pdash-kpi.is-active { color: #e0e0e0; }
 .fert-step.is-active { border-color: #35a167; }
 .fert-step.is-active i { background: #30925d; color: #ffffff; }
 .fert-fill { border-color: #44504a; background: #262626; }
-.fert-fill h3, .fert-auto h3 { color: #adadad; }
-.fert-more > summary { color: #609cd2; }
-.fert-lane-goal { color: #cbcbcb; }
-.fert-team-cvs { border: 1px dashed #4f4f4f; color: #cbcbcb; }
+.fert-fill h3 { color: #adadad; }
+.fert-lane-need { color: #cbcbcb; }
+.fert-alloc-row.is-checked, .fert-alloc-row.is-new { border-color: #4a5751; background: #252525; }
 .fert-alloc-goal { color: #cbcbcb; }
 .fert-alloc-list.is-front { background: #2a2a2a; border-color: #44504a; }
 .fert-alloc-list h3 { color: #adadad; }
 .fert-alloc-list h3 small { background: #232323; color: #adadad; }
 .fert-alloc-row { background: #2a2a2a; }
+.fert-tractor { border: 1px solid #4d5a53; background: #242424; color: #ace2c6; }
+.fert-tractor.is-off { border-color: #564949; background: #262626; color: #c77c7c; }
+.fert-team-row.is-off { background: #272727; }
+.fert-fill.is-math { background: #2a2a2a; }
+.fert-math th { color: #adadad; }
+.fert-math td { color: #cbcbcb; }
+.fert-card { background: #2a2a2a; }
+.fert-card h3 { color: #adadad; }
+.fert-field.is-missing select, .fert-field.is-missing input { background: #2c2020; }
+.fert-team-block.is-missing { background: #272727; }
+.fert-step.is-missing:not(.is-active) { border-color: #514545; }
+.fert-step.is-missing i { color: #ffffff; }
 .production-primary-button.pdash-action { background: linear-gradient(135deg, #3f6f7a 0%, #1b3a41 100%); }
 .production-primary-button.pdash-action:hover:not(:disabled) { background: linear-gradient(135deg, #4a7c87 0%, #22474e 100%); }

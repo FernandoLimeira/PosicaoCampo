@@ -287,8 +287,9 @@
     <div id="production-fert-views" class="fert-views">
       <div class="fert-view-bar">
         <div><h2>CVs indo e voltando</h2>
-          <p class="fert-meta">Posição estimada pelo ciclo de cada frente (sem GPS). Clique no CV para ver a ficha.</p></div>
-        <div class="fert-toolbar" aria-label="Cadastros e consultas">
+          <p class="fert-meta">Posição estimada pelo ciclo de cada frente (sem GPS). Clique na frente para ver os detalhes e no CV para ver a ficha.</p></div>
+        <div class="fert-toolbar" aria-label="Alocação, cadastros e consultas">
+          <button id="production-fert-alloc-open" class="modal-button save" type="button" data-fert-alloc-open hidden>Alocar CVs</button>
           <button class="production-secondary-button" type="button" data-fert-open="production-fert-fleet-modal">Frota</button>
           <button class="production-secondary-button" type="button" data-fert-open="production-fert-week-view-modal">Semana</button>
           <button class="production-secondary-button" type="button" data-fert-open="production-fert-fronts-modal">Dimensionamento</button>
@@ -384,8 +385,8 @@
   <section class="editor-modal fert-alloc-modal" role="dialog" aria-modal="true" aria-labelledby="production-fert-alloc-title">
     <header class="modal-header production-modal-header">
       <div>
-        <span class="modal-kicker">Alocação de CVs · fertirrigação</span>
-        <h2 id="production-fert-alloc-title">Frente</h2>
+        <span class="modal-kicker">Fertirrigação</span>
+        <h2 id="production-fert-alloc-title">Alocar CVs</h2>
         <p id="production-fert-alloc-context" class="production-order-modal-context"></p>
       </div>
       <button class="modal-close" type="button" data-close-modal="production-fert-alloc-modal" aria-label="Fechar">×</button>
@@ -398,7 +399,7 @@
       </div>
       <div class="modal-footer-actions">
         <button class="modal-button secondary" type="button" data-close-modal="production-fert-alloc-modal">Cancelar</button>
-        <button id="production-fert-alloc-save" class="modal-button save" type="button">Confirmar alocação</button>
+        <button id="production-fert-alloc-save" class="modal-button save" type="button">Enviar</button>
       </div>
     </footer>
   </section>
