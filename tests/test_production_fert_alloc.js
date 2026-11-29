@@ -28,4 +28,7 @@ assert.equal(rank(freeGas), 'FT.59,FT.56,FT.54,FT.57,FT.60');  // CV livre vai p
 const fromFt57 = { id: 9, fuel: 'diesel', gas_level_pct: null, front: { front_id: 3, front: 'FT.57' } };
 // CV diesel que está na FT.57 (receita A): não vai para a receita B; a FT.60 (atrasada 60 min) é a sugerida.
 assert.equal(rank(fromFt57), 'FT.60,FT.56,FT.54,FT.59(outra receita),FT.57(já está nesta frente)');
+// Frente sem trator em atividade não recebe CV (o servidor também recusa).
+vm.runInContext(`fertData.fronts[1].calc.tractors = 0;`, context);
+assert.equal(rank(freeGas), 'FT.59,FT.54,FT.57,FT.60,FT.56(sem trator em atividade: configure a frente)');
 console.log('OK: sugestão de frente do popup Alocar CV.');

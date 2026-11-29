@@ -275,6 +275,9 @@ alocação).
   envio mais atrasado (frente que falta CV e não recebeu nenhum hoje vem antes); depois a de maior falta.
   "Enviar" aloca (`PUT /api/production/fert/allocate`): o CV sai "indo carregado" e o popup fica pronto
   para o próximo.
+- **CV só entra em frente com trator**: a frente precisa de ao menos 1 trator na conta (Em atividade ou
+  Aguardando). Sem isso o servidor recusa o CV (popup, plano e "Mudar de frente") e o popup mostra a frente
+  apagada com "sem trator em atividade: configure a frente".
 - **Controle de envio por frente**: último CV que saiu carregado para a frente no dia (alocação, troca ou
   etapa "indo carregado") e o **próximo previsto = último envio + "saída a cada"** da frente. No card da
   frente: "último envio 14:05 · próximo às 14:37 (em 12 min)", em amarelo nos últimos 5 min e em vermelho

@@ -20,7 +20,7 @@ function fertAllocItem() {
 
 // Frentes para o CV escolhido, da mais indicada para a menos: primeiro as que podem receber, sem gás
 // curto, com falta de CV; entre elas a de envio mais atrasado (sem envio hoje conta como atrasada) e
-// depois a de maior falta. As que não podem (mesma frente, outra receita) ficam no fim com o motivo.
+// depois a de maior falta. As que não podem (mesma frente, outra receita, sem trator) ficam no fim com o motivo.
 function fertRankFronts(item, now = new Date()) {
   const nowSeconds = now.getTime() / 1000;
   const keyOf = id => fertData.fronts.find(front => front.service_front_id === id)?.orders.recommendation_key || '';
@@ -29,6 +29,7 @@ function fertRankFronts(item, now = new Date()) {
     let reason = '';
     if (item.front?.front_id === front.service_front_id) reason = 'já está nesta frente';
     else if (item.front && !(fromKey && fromKey === front.orders.recommendation_key)) reason = 'outra receita';
+    else if (front.calc.tractors === 0) reason = 'sem trator em atividade: configure a frente';
     const trips = fertTripsFor(item, front);
     const missing = front.calc.balance === null ? 0 : Math.max(0, -front.calc.balance);
     const overdue = front.next_send_at ? (nowSeconds - front.next_send_at) / 60 : (missing ? 1e6 : -1e6);

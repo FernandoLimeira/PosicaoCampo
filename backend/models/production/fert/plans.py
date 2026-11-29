@@ -99,6 +99,13 @@ def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int,
     orders[front] = stored.get("order_number", "")
     move = _Move(conn, unit, work_date, names, orders)
     previous = set(plan_equipment(plans.get(front, {})))
+    # CV só entra em frente com ao menos 1 trator na conta (Em atividade ou Aguardando): sem trator a
+    # frente não aplica e a necessidade de CVs é zero.
+    new_trucks = set(stored["trucks"]) - previous
+    if new_trucks and not any(equipment.get(item_id, {}).get("working") and equipment[item_id]["kind"] == "tractor"
+                              for item_id in stored["tractors"]):
+        raise ValueError(f"A {names.get(front, front)} não tem trator em atividade: configure ao menos 1 trator "
+                         "na frente antes de enviar CV.")
     taken_from: dict[int, set[int]] = {}
     moved: set[int] = set()
     for ids, kind in ((stored["tractors"], "tractor"), (stored["trucks"], "truck")):

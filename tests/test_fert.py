@@ -86,7 +86,16 @@ class FertTests(unittest.TestCase):
         return fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": kind, "prefix": prefix,
                                                           "work_date": DAY, **extra})["id"]
 
+    def crew(self, index):
+        """Trator da frente (CV só entra em frente com ao menos 1 trator na conta)."""
+        self._crew = getattr(self, "_crew", {})
+        if index not in self._crew:
+            self._crew[index] = self.equipment("tractor", f"T{index}")
+        return self._crew[index]
+
     def plan(self, index, **extra):
+        if extra.get("trucks") and "tractors" not in extra:
+            extra["tractors"] = [self.crew(index)]
         return fert.save_fert_plan(self.user["id"], {"unit_code": "NRD", "work_date": DAY,
                                                      "service_front_id": self.fronts[index]["id"], **extra})
 
@@ -145,7 +154,7 @@ class FertTests(unittest.TestCase):
         self.assertIn(("612", "move", "FT.54 → FT.57", "Analista"), events)
         self.assertIn(("615", "allocate", "Alocado na FT.54", "Analista"), events)
         # Situação automática: alocado vira "operando"; ao sair da frente, "disponível".
-        status = {item["prefix"]: item["status"] for item in self.overview()["equipment"]}
+        status = {item["prefix"]: item["status"] for item in self.overview()["equipment"] if item["kind"] == "truck"}
         self.assertEqual(status, {"612": self.BUSY, "615": self.BUSY})
         self.plan(0, trucks=[])
         self.assertEqual({item["prefix"]: item["status"] for item in self.overview()["equipment"]}["615"], self.FREE)
@@ -388,6 +397,11 @@ class FertTests(unittest.TestCase):
                 self.plan(0, **bad)
 
     def allocate(self, equipment_id, index=None):
+        target = index is not None and next((item for item in self.overview()["fronts"]
+                                             if item["service_front_id"] == self.fronts[index]["id"]), None)
+        if target and not target["calc"]["tractors"]:
+            fert.allocate_fert_equipment(self.user["id"], {"unit_code": "NRD", "work_date": DAY,
+                                                           "equipment_id": self.crew(index), "service_front_id": self.fronts[index]["id"]})
         return fert.allocate_fert_equipment(self.user["id"], {
             "unit_code": "NRD", "work_date": DAY, "equipment_id": equipment_id,
             "service_front_id": None if index is None else self.fronts[index]["id"]})
@@ -545,6 +559,26 @@ class FertTests(unittest.TestCase):
         self.allocate(trucks[0])
         cv = next(item for item in self.overview()["equipment"] if item["id"] == trucks[0])
         self.assertEqual((cv["cycle_stage"], cv["cycle_stage_at"]), ("", 0))
+
+    def test_cv_needs_a_working_tractor_in_the_front(self):
+        # Sem trator na conta a frente não recebe CV (pelo plano, pela alocação ou pelo popup).
+        truck = self.equipment("truck", "612")
+        with self.assertRaisesRegex(ValueError, "FT.54 não tem trator em atividade"):
+            fert.allocate_fert_equipment(self.user["id"], {"unit_code": "NRD", "work_date": DAY, "equipment_id": truck,
+                                                           "service_front_id": self.fronts[0]["id"]})
+        with self.assertRaisesRegex(ValueError, "não tem trator em atividade"):
+            self.plan(0, tractors=[], trucks=[truck])
+        # Trator parado não conta; voltando a operar, a frente recebe o CV.
+        tractor = self.equipment("tractor", "846")
+        self.plan(0, tractors=[tractor])
+        fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": "846",
+                                                   "status": self.STOPPED, "work_date": DAY}, equipment_id=tractor)
+        with self.assertRaisesRegex(ValueError, "não tem trator em atividade"):
+            self.plan(0, tractors=[tractor], trucks=[truck])
+        fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": "846",
+                                                   "status": self.BUSY, "work_date": DAY}, equipment_id=tractor)
+        self.plan(0, tractors=[tractor], trucks=[truck])
+        self.assertEqual(self.front(self.overview(), 0)["trucks"], [truck])
 
     def test_fert_module_permission(self):
         # Sem o módulo Fertirrigação, quem tem a Produção Agrícola não entra; Consultar só vê;
