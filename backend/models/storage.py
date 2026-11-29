@@ -590,7 +590,7 @@ def _create_production_tables(conn):
             kind TEXT NOT NULL CHECK (kind IN ('tractor', 'truck')),
             prefix TEXT NOT NULL COLLATE NOCASE,
             capacity_m3 REAL,
-            status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('active', 'available', 'workshop', 'no_driver', 'support', 'inactive')),
+            status TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
             notes TEXT NOT NULL DEFAULT '',
             status_changed_by INTEGER,
             status_changed_at INTEGER,
@@ -598,6 +598,8 @@ def _create_production_tables(conn):
             gas_level_pct REAL,
             gas_updated_by INTEGER,
             gas_updated_at INTEGER,
+            cycle_stage TEXT NOT NULL DEFAULT '',
+            cycle_stage_at INTEGER,
             created_by INTEGER,
             updated_by INTEGER,
             created_at INTEGER NOT NULL,
@@ -639,6 +641,7 @@ def _create_production_tables(conn):
             kind TEXT NOT NULL DEFAULT '',
             action TEXT NOT NULL,
             detail TEXT NOT NULL DEFAULT '',
+            service_front_id INTEGER,
             created_by INTEGER,
             created_at INTEGER NOT NULL
         )
@@ -742,6 +745,21 @@ def _reset_stale_fert_tables(conn):
             conn.execute(f"ALTER TABLE main.production_fert_equipment ADD COLUMN {column} {kind}")
 
 
+def _upgrade_fert_equipment_status(conn):
+    """A situação do trator/CV passou a ser o status cadastrado na aba Status (código do status).
+    A tabela antiga tinha uma lista fixa (CHECK); é recriada sem ela, com os mesmos dados. Os
+    valores antigos (active, available, ...) continuam valendo: o sistema os lê pelo grupo."""
+    row = conn.execute("SELECT sql FROM main.sqlite_master WHERE type='table' AND name='production_fert_equipment'").fetchone()
+    if not row or "CHECK (status IN" not in row[0]:
+        return
+    columns = [item[1] for item in conn.execute("PRAGMA main.table_info(production_fert_equipment)")]
+    conn.execute("ALTER TABLE main.production_fert_equipment RENAME TO production_fert_equipment_legacy")
+    _create_production_tables(conn)
+    names = ",".join(columns)
+    conn.execute(f"INSERT INTO main.production_fert_equipment ({names}) SELECT {names} FROM main.production_fert_equipment_legacy")
+    conn.execute("DROP TABLE main.production_fert_equipment_legacy")
+
+
 def _upgrade_operational_schema(conn):
     """Migrações idempotentes dos dados operacionais sem perder registros existentes."""
     # Import local: front_notes importa storage (connection) no nível superior.
@@ -751,6 +769,16 @@ def _upgrade_operational_schema(conn):
     _create_field_weighing_table(conn)
     _reset_stale_fert_tables(conn)
     _create_production_tables(conn)
+    _upgrade_fert_equipment_status(conn)
+    # Envio de CV com a frente de destino: base do "último envio / próximo envio" de cada frente.
+    fleet_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_equipment)")}
+    for column, kind in (("cycle_stage", "TEXT NOT NULL DEFAULT ''"), ("cycle_stage_at", "INTEGER")):
+        if column not in fleet_columns:
+            conn.execute(f"ALTER TABLE main.production_fert_equipment ADD COLUMN {column} {kind}")
+    event_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_events)")}
+    if "service_front_id" not in event_columns:
+        conn.execute("ALTER TABLE main.production_fert_events ADD COLUMN service_front_id INTEGER")
+    conn.execute("CREATE INDEX IF NOT EXISTS main.idx_production_fert_events_day ON production_fert_events(unit_code, work_date)")
     if not conn.execute(
         "SELECT 1 FROM main.schema_info WHERE key='production_status_labels_version'"
     ).fetchone():
@@ -1220,7 +1248,7 @@ CREATE TABLE IF NOT EXISTS production_fert_equipment (
     kind TEXT NOT NULL CHECK (kind IN ('tractor', 'truck')),
     prefix TEXT NOT NULL COLLATE NOCASE,
     capacity_m3 REAL,
-    status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('active', 'available', 'workshop', 'no_driver', 'support', 'inactive')),
+    status TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
     notes TEXT NOT NULL DEFAULT '',
     status_changed_by INTEGER,
     status_changed_at INTEGER,
@@ -1228,6 +1256,8 @@ CREATE TABLE IF NOT EXISTS production_fert_equipment (
     gas_level_pct REAL,
     gas_updated_by INTEGER,
     gas_updated_at INTEGER,
+    cycle_stage TEXT NOT NULL DEFAULT '',
+    cycle_stage_at INTEGER,
     created_by INTEGER,
     updated_by INTEGER,
     created_at INTEGER NOT NULL,
@@ -1275,6 +1305,7 @@ CREATE TABLE IF NOT EXISTS production_fert_events (
     kind TEXT NOT NULL DEFAULT '',
     action TEXT NOT NULL,
     detail TEXT NOT NULL DEFAULT '',
+    service_front_id INTEGER,
     created_by INTEGER,
     created_at INTEGER NOT NULL
 );

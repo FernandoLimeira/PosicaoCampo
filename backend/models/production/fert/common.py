@@ -16,15 +16,17 @@ FERT_UNITS = ("PPT", "NRD")
 FERT_OPERATIONS = frozenset({"509", "524"})
 EQUIPMENT_KINDS = {"tractor": "Trator", "truck": "CV"}
 FUELS = {"diesel": "Diesel", "gas": "Gás"}
-EQUIPMENT_STATUSES = {
-    "active": "Operando", "available": "Disponível", "workshop": "Oficina",
-    "no_driver": "Sem motorista", "support": "Apoio", "inactive": "Inativo",
-}
-ALLOCATABLE_STATUSES = frozenset({"active", "available"})
-# Trator da equipe que vai para oficina, sem motorista ou apoio continua na frente (como "Tratores na
-# oficina" da planilha) e só deixa de contar no rendimento; volta a contar quando volta a operar.
-# Inativo sai da frente. CV fora de operação sai da frente (volta para a alocação).
-TRACTOR_KEEPS_FRONT = frozenset({"workshop", "no_driver", "support"})
+# Situação do trator/CV = status cadastrado na aba Status da Produção Agrícola (o mesmo da frente). O
+# grupo do status decide a conta: "Em atividade" e "Aguardando atividade" contam e podem ser alocados;
+# "Solo úmido" e "Parado" ficam fora — o trator continua na frente sem contar (como "Tratores na
+# oficina" da planilha) e o CV sai da frente. Um status novo segue o grupo dele.
+ALLOCATABLE_GROUPS = frozenset({"active", "waiting"})
+# Etapa do CV no ciclo, informada pelo analista (a alocação já põe o CV "indo carregado").
+CYCLE_STAGES = {"loading": "Carregando na base", "loaded": "Indo carregado",
+                "unloading": "Descarregando na frente", "empty": "Voltando vazio"}
+# Situações da versão anterior (lista fixa), ainda gravadas em frotas antigas: valem pelo grupo.
+LEGACY_STATUS_GROUPS = {"active": "active", "available": "waiting", "workshop": "stopped",
+                        "no_driver": "stopped", "support": "stopped", "inactive": "stopped"}
 # Bases de carregamento de cada unidade (aba BASE GERAL da planilha).
 FERT_BASES = {"PPT": ("USINA", "RAPOSO"), "NRD": ("SANTA CRUZ", "BIÉ", "CASA BRANCA")}
 MAX_EQUIPMENT = 300
@@ -91,13 +93,62 @@ def front_names(conn: sqlite3.Connection) -> dict[int, str]:
 
 
 def log_event(conn: sqlite3.Connection, unit: str, work_date: str, user_id: int, equipment: dict[str, Any] | None,
-              action: str, detail: str) -> None:
+              action: str, detail: str, *, front_id: int | None = None) -> None:
+    """Histórico do dia. ``front_id``: frente de destino quando o equipamento entra numa frente."""
     conn.execute(
-        """INSERT INTO production_fert_events(unit_code,work_date,equipment_id,prefix,kind,action,detail,created_by,created_at)
-           VALUES (?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO production_fert_events(unit_code,work_date,equipment_id,prefix,kind,action,detail,service_front_id,
+               created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (unit, work_date, equipment["id"] if equipment else None, equipment["prefix"] if equipment else "",
-         equipment["kind"] if equipment else "", action, detail[:300], user_id, int(time.time())),
+         equipment["kind"] if equipment else "", action, detail[:300], front_id, user_id, int(time.time())),
     )
+
+
+class StatusCatalog:
+    """Status cadastrados (aba Status): nome e grupo pelo código, e o status padrão de cada grupo
+    (o primeiro pela ordem do cadastro). Status apagado do cadastro continua com nome e grupo."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.items: dict[str, dict[str, Any]] = {}
+        rows = conn.execute(
+            """SELECT code,name,style_key,position,1 AS active FROM production_statuses WHERE is_active=1
+               UNION ALL SELECT code,name,style_key,position,0 FROM production_status_history
+               ORDER BY active DESC, position, name COLLATE NOCASE""").fetchall()
+        for row in rows:
+            self.items.setdefault(row["code"].casefold(), {
+                "code": row["code"], "name": row["name"], "group": row["style_key"], "active": bool(row["active"])})
+
+    def options(self) -> list[dict[str, Any]]:
+        return [{"code": item["code"], "name": item["name"], "group": item["group"]}
+                for item in self.items.values() if item["active"]]
+
+    def default(self, group: str) -> dict[str, Any] | None:
+        return next((item for item in self.items.values() if item["active"] and item["group"] == group), None)
+
+    def info(self, code: Any) -> dict[str, Any]:
+        key = str(code or "").casefold()
+        if key in LEGACY_STATUS_GROUPS:
+            group = LEGACY_STATUS_GROUPS[key]
+            found = self.default(group)
+            return {"code": found["code"] if found else key, "name": found["name"] if found else key, "group": group}
+        item = self.items.get(key)
+        return item or {"code": str(code or ""), "name": str(code or "—"), "group": "waiting"}
+
+    def working(self, code: Any) -> bool:
+        return self.info(code)["group"] in ALLOCATABLE_GROUPS
+
+    def resolve(self, code: Any) -> str:
+        """Código de um status ativo do cadastro (o que a tela envia)."""
+        item = self.items.get(str(code or "").strip().casefold())
+        if not item or not item["active"]:
+            raise ValueError("Situação inválida: escolha um status do cadastro (aba Status).")
+        return item["code"]
+
+    def free_status(self) -> str:
+        """Situação de quem fica livre (cadastro novo e quem sai da frente): o primeiro "Aguardando"."""
+        found = self.default("waiting") or self.default("active")
+        if not found:
+            raise ValueError("Cadastre um status do grupo Aguardando atividade na aba Status.")
+        return found["code"]
 
 
 def equipment_payload(row: sqlite3.Row) -> dict[str, Any]:
@@ -107,17 +158,34 @@ def equipment_payload(row: sqlite3.Row) -> dict[str, Any]:
         "status_changed_at": int(row["status_changed_at"] or 0), "status_changed_by": row["changed_by_name"],
         "fuel": row["fuel"] or "diesel", "gas_level_pct": row["gas_level_pct"],
         "gas_updated_at": int(row["gas_updated_at"] or 0), "gas_updated_by": row["gas_by_name"],
+        "cycle_stage": row["cycle_stage"] or "", "cycle_stage_at": int(row["cycle_stage_at"] or 0),
     }
 
 
-def unit_equipment(conn: sqlite3.Connection, unit: str) -> list[dict[str, Any]]:
+def unit_equipment(conn: sqlite3.Connection, unit: str, catalog: StatusCatalog | None = None) -> list[dict[str, Any]]:
+    """Frota da unidade com a situação pelo cadastro: código, nome, grupo e se entra na conta."""
+    catalog = catalog or StatusCatalog(conn)
     items = [equipment_payload(row) for row in conn.execute(f"{_EQUIPMENT_SELECT} WHERE e.unit_code=?", (unit,))]
+    for item in items:
+        info = catalog.info(item["status"])
+        item.update(status=info["code"], status_name=info["name"], status_group=info["group"],
+                    working=info["group"] in ALLOCATABLE_GROUPS)
     items.sort(key=lambda item: (item["kind"], natural_key(item["prefix"])))
     return items
 
 
 def one_equipment(conn: sqlite3.Connection, equipment_id: int) -> dict[str, Any]:
-    return equipment_payload(conn.execute(f"{_EQUIPMENT_SELECT} WHERE e.id=?", (equipment_id,)).fetchone())
+    item = equipment_payload(conn.execute(f"{_EQUIPMENT_SELECT} WHERE e.id=?", (equipment_id,)).fetchone())
+    info = StatusCatalog(conn).info(item["status"])
+    item.update(status=info["code"], status_name=info["name"], status_group=info["group"],
+                working=info["group"] in ALLOCATABLE_GROUPS)
+    return item
+
+
+def set_stage(conn: sqlite3.Connection, equipment_id: int, stage: str) -> None:
+    """Etapa do CV no ciclo e a hora em que entrou nela (vazio = fora de frente)."""
+    conn.execute("UPDATE production_fert_equipment SET cycle_stage=?, cycle_stage_at=? WHERE id=?",
+                 (stage, int(time.time()) if stage else None, equipment_id))
 
 
 def set_status(conn: sqlite3.Connection, item: dict[str, Any], status: str, user_id: int) -> None:

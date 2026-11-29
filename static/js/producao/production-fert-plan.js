@@ -11,7 +11,6 @@ let fertPlanSelection = { tractor: [], truck: [] };
 let fertPlanPicker = null;
 let fertPlanNewKind = null;
 const FERT_PLAN_STEPS = [['team', 'Tratores', 'equipe de aplicação'], ['calc', 'Dados da conta', 'raio, vazão e tempos']];
-const FERT_WORKING_STATUSES = ['active', 'available'];
 
 function fertKindLabel(kind, plural = false) {
   return kind === 'truck' ? (plural ? 'CVs' : 'CV') : (plural ? 'Tratores' : 'Trator');
@@ -25,7 +24,7 @@ function fertPlanCandidates(kind, front) {
   const result = { available: [], elsewhere: [], blocked: 0 };
   for (const item of fertData.equipment.filter(entry => entry.kind === kind && !fertPlanSelection[kind].includes(entry.id))) {
     const elsewhere = item.front && item.front.front_id !== front.service_front_id ? item.front : null;
-    if (!['active', 'available'].includes(item.status)) result.blocked += 1;
+    if (!item.working) result.blocked += 1;
     else if (!elsewhere) result.available.push(item);
     else if (kind !== 'truck' || (myKey && myKey === keyOf(elsewhere.front_id))) result.elsewhere.push(item);
     else result.blocked += 1;
@@ -34,8 +33,8 @@ function fertPlanCandidates(kind, front) {
 }
 
 function fertTeamRowHtml(item, front, editable) {
-  const counts = FERT_WORKING_STATUSES.includes(item.status);
-  const info = [FERT_STATUS_LABELS[item.status]];
+  const counts = item.working;
+  const info = [item.status_name];
   if (item.front && item.front.front_id !== front.service_front_id) info.push(`vem da ${item.front.front}`);
   if (!counts) info.push('fora da conta');
   return `<li class="fert-team-row${counts ? '' : ' is-off'}">
@@ -49,7 +48,7 @@ function fertTeamHtml(front, editable) {
   const byId = new Map(fertData.equipment.map(item => [item.id, item]));
   const kind = 'tractor';
   const selected = fertPlanSelection[kind].map(id => byId.get(id)).filter(Boolean);
-  const counted = selected.filter(item => FERT_WORKING_STATUSES.includes(item.status)).length;
+  const counted = selected.filter(item => item.working).length;
   const candidates = fertPlanCandidates(kind, front);
   const pickerOpen = fertPlanPicker === kind;
   const pick = item => `<button type="button" class="fert-pick" data-fert-add="${kind}|${item.id}">
@@ -72,11 +71,11 @@ function fertTeamHtml(front, editable) {
         ${candidates.available.length ? `<p class="fert-picker-title">Disponíveis</p><div class="fert-picks">${candidates.available.map(pick).join('')}</div>` : ''}
         ${candidates.elsewhere.length ? `<p class="fert-picker-title">De outra frente</p><div class="fert-picks">${candidates.elsewhere.map(pick).join('')}</div>` : ''}
         ${!candidates.available.length && !candidates.elsewhere.length ? '<p class="fert-meta">Nenhum trator livre para esta frente.</p>' : ''}
-        ${candidates.blocked ? `<p class="fert-meta">${candidates.blocked} indisponíve${candidates.blocked === 1 ? 'l' : 'is'} (oficina, sem motorista, apoio ou inativo).</p>` : ''}
+        ${candidates.blocked ? `<p class="fert-meta">${candidates.blocked} indisponíve${candidates.blocked === 1 ? 'l' : 'is'} (fora de operação: solo úmido ou parado).</p>` : ''}
       </div>` : ''}
       ${newForm}
-      <p class="fert-meta">Só os tratores operando ou disponíveis entram no rendimento. Trator na oficina, sem motorista ou
-        de apoio fica na frente e volta a contar quando voltar a operar (mude a situação clicando no trator no painel).</p>
+      <p class="fert-meta">Entram no rendimento os tratores com status do grupo Em atividade ou Aguardando (aba Status). Trator em
+        Solo úmido ou Parado fica na frente e volta a contar quando voltar a operar (mude a situação clicando no trator no painel).</p>
     </section>`;
 }
 
@@ -149,7 +148,7 @@ function renderFertPreview() {
   const info = fertOrderOption(front, state.order);
   const flow = state.flow !== '' ? Number(state.flow) : info.flow_m3_ha ?? null;
   const radius = state.radius !== '' ? Number(state.radius) : null;
-  const active = ids => ids.filter(id => FERT_WORKING_STATUSES.includes(fertData.equipment.find(item => item.id === id)?.status)).length;
+  const active = ids => ids.filter(id => fertData.equipment.find(item => item.id === id)?.working).length;
   const calc = fertCalculate({ tractors: active(state.tractors), trucks: active(state.trucks), flow, radius,
     tratos: info.tratos || '', params: state.params }, fertData.defaults);
   const kpi = (label, value) => `<span class="fert-plan-kpi"><small>${escapeHtml(label)}</small><b>${value}</b></span>`;
@@ -292,7 +291,7 @@ async function createFertEquipmentFromPlan(kind) {
   button.disabled = true;
   try {
     const result = await apiRequest('/api/production/fert/equipment', { method: 'POST', body: JSON.stringify({
-      unit_code: fertData.unit, work_date: fertData.work_date, kind, prefix: value('prefix'), status: 'available',
+      unit_code: fertData.unit, work_date: fertData.work_date, kind, prefix: value('prefix'),
       capacity_m3: value('capacity_m3'), fuel: value('fuel') || 'diesel', gas_level_pct: value('gas_level_pct')
     }) });
     fertData.equipment.push({ ...result.equipment, front: null, gas_trips: null });

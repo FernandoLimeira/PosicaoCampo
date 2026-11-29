@@ -11,7 +11,7 @@ from ....services.front_identifiers import natural_key
 from ...storage import connection
 from ..common import _normalize_work_date
 from .common import (
-    ALLOCATABLE_STATUSES, EQUIPMENT_KINDS, EQUIPMENT_STATUSES, base_key, fert_access, fert_unit, plan_params, unit_equipment,
+    EQUIPMENT_KINDS, StatusCatalog, base_key, fert_access, fert_unit, plan_params, unit_equipment,
 )
 from .sources import OrderBook, base_options, fert_items, front_operations, read_plans, sector_place
 from .week import week_plan
@@ -33,7 +33,7 @@ def _front(conn: sqlite3.Connection, unit: str, selected_date: str, front_id: in
     typed = {key: plan.get(key) for key in DEFAULTS}  # como o analista gravou (o popup mostra estes)
     tractors = [by_id[i] for i in plan.get("tractors", []) if i in by_id and by_id[i]["kind"] == "tractor"]
     trucks = [by_id[i] for i in plan.get("trucks", []) if i in by_id and by_id[i]["kind"] == "truck"]
-    working = lambda items: sum(1 for item in items if item["status"] in ALLOCATABLE_STATUSES)  # noqa: E731
+    working = lambda items: sum(1 for item in items if item["working"])  # noqa: E731
     calc = calculate(tractors=working(tractors), trucks=working(trucks), flow_m3_ha=flow, radius_km=radius,
                      tratos=orders["tratos"], **params)
     return {
@@ -69,13 +69,28 @@ def _locate(equipment: list[dict[str, Any]], fronts: list[dict[str, Any]]) -> No
                              if item["fuel"] == "gas" and item["front"] else None)
 
 
+def _send_times(conn: sqlite3.Connection, unit: str, work_date: str, fronts: list[dict[str, Any]]) -> None:
+    """Controle de envio de CVs: último CV que saiu carregado (alocado, trocado ou "indo carregado") para cada frente no dia e a hora
+    prevista do próximo = último envio + intervalo de saída da frente ("saída a cada")."""
+    last = dict(conn.execute(
+        """SELECT service_front_id, MAX(created_at) FROM production_fert_events
+           WHERE unit_code=? AND work_date=? AND kind='truck' AND action IN ('allocate','move','dispatch')
+             AND service_front_id IS NOT NULL GROUP BY service_front_id""", (unit, work_date)).fetchall())
+    for front in fronts:
+        sent = last.get(front["service_front_id"])
+        interval = front["calc"]["interval_min"]
+        front["last_sent_at"] = int(sent) if sent else None
+        front["next_send_at"] = int(sent + interval * 60) if sent and interval else None
+
+
 def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any]:
     """Painel da fertirrigação: frentes, dimensionamento, frota, recomendações e movimentações."""
     unit = fert_unit(unit_code)
     selected_date = _normalize_work_date(work_date)
     with connection() as conn:
         access = fert_access(conn, user_id, unit)
-        equipment = unit_equipment(conn, unit)
+        catalog = StatusCatalog(conn)
+        equipment = unit_equipment(conn, unit, catalog)
         by_id = {item["id"]: item for item in equipment}
         plans = read_plans(conn, unit, selected_date)
         book = OrderBook(conn)
@@ -89,8 +104,16 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
             front["fert_operations"] = operations
             fronts.append(front)
         _locate(equipment, fronts)
-        fleet = {kind: {status: sum(1 for item in equipment if item["kind"] == kind and item["status"] == status)
-                        for status in EQUIPMENT_STATUSES} for kind in EQUIPMENT_KINDS}
+        _send_times(conn, unit, selected_date, fronts)
+        # Frota por tipo: livres (contam e estão sem frente), fora de operação e quantos em cada status.
+        fleet = {}
+        for kind in EQUIPMENT_KINDS:
+            items = [item for item in equipment if item["kind"] == kind]
+            by_status: dict[str, int] = {}
+            for item in items:
+                by_status[item["status"]] = by_status.get(item["status"], 0) + 1
+            fleet[kind] = {"total": len(items), "free": sum(1 for item in items if item["working"] and not item["front"]),
+                           "out": sum(1 for item in items if not item["working"]), "by_status": by_status}
         events = [dict(row) for row in conn.execute(
             """SELECT ev.prefix,ev.kind,ev.action,ev.detail,ev.created_at,COALESCE(u.name,'') AS user
                FROM production_fert_events ev LEFT JOIN auth.users u ON u.id=ev.created_by
@@ -100,6 +123,6 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
         week = week_plan(conn, unit, selected_date, fronts, plans, book)
     return {
         "unit": unit, "work_date": selected_date, "fronts": fronts, "totals": totals(fronts),
-        "equipment": equipment, "fleet": fleet, "events": events, "defaults": DEFAULTS, "week": week,
+        "equipment": equipment, "fleet": fleet, "statuses": catalog.options(), "events": events, "defaults": DEFAULTS, "week": week,
         "permissions": {"edit": access["edit"]},
     }

@@ -10,8 +10,8 @@ const FERT_PARAM_FIELDS = [
   ['load_h', 'Carga na base', 'h']
 ];
 const FERT_REDUCED_TRATOS = ['TRATOS RUA MAE', 'TRATOS PLANTIO', 'TRATOS MEIOSI'];
-const FERT_STATUS_LABELS = { active: 'Operando', available: 'Disponível', workshop: 'Oficina', no_driver: 'Sem motorista', support: 'Apoio', inactive: 'Inativo' };
-const FERT_EVENT_LABELS = { allocate: 'Alocado', move: 'Troca de frente', release: 'Saiu da frente', status: 'Situação', gas: 'Gás', create: 'Cadastro', delete: 'Exclusão' };
+const FERT_EVENT_LABELS = { allocate: 'Alocado', move: 'Troca de frente', release: 'Saiu da frente', status: 'Situação', gas: 'Gás',
+  create: 'Cadastro', delete: 'Exclusão', dispatch: 'Saiu carregado', stage: 'Etapa' };
 let fertData = null;
 let fertEditing = null;
 let fertLoadSeq = 0;
@@ -64,8 +64,14 @@ function fertBalanceHtml(balance) {
   return `<span class="fert-balance ${tone}">${escapeHtml(label)}</span>`;
 }
 
-function fertStatusBadge(status) {
-  return `<span class="fert-status is-${escapeHtml(status)}">${escapeHtml(FERT_STATUS_LABELS[status] || status)}</span>`;
+// Situação do equipamento = status cadastrado na aba Status (nome e grupo vêm do servidor). Em
+// atividade e Aguardando contam na conta; Solo úmido e Parado ficam fora.
+function fertStatusBadge(item) {
+  return `<span class="fert-status is-${escapeHtml(item.status_group || 'waiting')}">${escapeHtml(item.status_name || item.status || '—')}</span>`;
+}
+
+function fertStatusOptions(selected) {
+  return (fertData?.statuses || []).map(status => `<option value="${escapeHtml(status.code)}"${status.code === selected ? ' selected' : ''}>${escapeHtml(status.name)}</option>`).join('');
 }
 
 function fertEquipmentPrefixes(ids) {
@@ -103,12 +109,12 @@ function renderFertKpis() {
   const card = (label, value, detail = '', tone = '') => `<article class="fert-kpi ${tone}"><small>${escapeHtml(label)}</small>
     <strong>${value}</strong>${detail ? `<span>${escapeHtml(detail)}</span>` : ''}</article>`;
   const fleet = fertData.fleet.truck;
-  const outOfService = fleet.workshop + fleet.no_driver + fleet.support;
+  const outOfService = fleet.out;
   kpis.innerHTML = [
     card('CVs necessários', escapeHtml(totals.trucks_needed ?? '—'), totals.incomplete ? `${totals.incomplete} frente(s) sem vazão ou raio` : 'para atender as frentes'),
-    card('CVs nas frentes', escapeHtml(totals.trucks), `${fleet.available} disponíveis · ${outOfService} fora de operação`),
+    card('CVs nas frentes', escapeHtml(totals.trucks), `${fleet.free} ${fleet.free === 1 ? "livre" : "livres"} · ${outOfService} fora de operação`),
     card('Saldo de CVs', totals.balance === null ? '—' : escapeHtml(totals.balance > 0 ? `+${totals.balance}` : totals.balance),
-      short ? `faltam ${-totals.balance} CVs${fleet.available ? ` · ${fleet.available} disponíveis` : ''}` : totals.balance > 0 ? 'CVs sobrando' : 'frota ajustada',
+      short ? `faltam ${-totals.balance} CVs${fleet.free ? ` · ${fleet.free} ${fleet.free === 1 ? "livre" : "livres"}` : ''}` : totals.balance > 0 ? 'CVs sobrando' : 'frota ajustada',
       short ? 'is-short' : totals.balance > 0 ? 'is-over' : 'is-ok'),
     card('Volume do dia', `${fertNumber(totals.volume_m3, 0)} <em>m³</em>`, `vazão média ${fertNumber(totals.flow_m3_ha, 1)} m³/ha`),
     card('Área do dia', `${fertNumber(totals.yield_ha, 1)} <em>ha</em>`, `${totals.tractors} tratores · raio médio ${fertNumber(totals.radius_km, 1)} km`)
@@ -158,9 +164,10 @@ function renderFertEvents() {
 }
 
 // ---------------------------------------------------------------------------
-// Ciclo dos CVs (estimado): cada frente vira uma "estrada" base → frente. Sem GPS, a posição
-// de cada CV vem do ciclo planejado da frente: os CVs saem da base espaçados igualmente
-// (intervalo de saída) e percorrem carregamento, ida carregado, descarregamento e volta vazio.
+// Ciclo dos CVs: cada frente vira uma "estrada" base → frente. A etapa de cada CV é a que o analista
+// informa (a alocação já põe "indo carregado"; na ficha muda para descarregando, voltando vazio e
+// carregando), com a hora. O avanço na estrada é o tempo desde a mudança ÷ o tempo da etapa pelo raio
+// e velocidades da frente; passou do tempo, o CV aparece atrasado.
 // ---------------------------------------------------------------------------
 const FERT_CYCLE_STAGES = {
   loading: ['Carregando na base', 'is-loading'], loaded: ['Indo carregado', 'is-loaded'],
@@ -178,26 +185,34 @@ function fertCycleLegs(front, defaults) {
   return cycle > 0 ? { legs, cycle } : null;
 }
 
-// Onde está cada CV agora (estimativa): etapa, avanço na etapa (0–1) e minutos para terminar.
+// Onde está cada CV agora: etapa informada, avanço na etapa (0–1), minutos que faltam e atraso.
+// CV na frente sem etapa (alocado antes desta versão) fica "carregando na base".
 function fertCyclePositions(front, defaults, now = new Date()) {
   const plan = fertCycleLegs(front, defaults);
   if (!plan) return null;
-  const trucks = fertData.equipment.filter(item => front.trucks.includes(item.id) && ['active', 'available'].includes(item.status))
+  const trucks = fertData.equipment.filter(item => front.trucks.includes(item.id) && item.working)
     .sort((a, b) => a.prefix.localeCompare(b.prefix, 'pt-BR', { numeric: true }));
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    .formatToParts(now).map(part => [part.type, part.value]));
-  const hours = Number(parts.hour) + Number(parts.minute) / 60;
-  return { ...plan, trucks: trucks.map((truck, index) => {
-    let t = ((hours + index * plan.cycle / trucks.length) % plan.cycle + plan.cycle) % plan.cycle;
-    for (const stage of ['loading', 'loaded', 'unloading', 'empty']) {
-      if (t < plan.legs[stage] || stage === 'empty') {
-        const length = plan.legs[stage] || 1;
-        return { truck, stage, progress: Math.min(1, t / length), minutesLeft: Math.max(0, Math.round((length - t) * 60)) };
-      }
-      t -= plan.legs[stage];
-    }
-    return null;
-  }).filter(Boolean) };
+  const nowSeconds = now.getTime() / 1000;
+  return { ...plan, trucks: trucks.map(truck => {
+    const stage = FERT_CYCLE_STAGES[truck.cycle_stage] ? truck.cycle_stage : 'loading';
+    const elapsed = truck.cycle_stage_at ? Math.max(0, (nowSeconds - truck.cycle_stage_at) / 3600) : 0;
+    const length = plan.legs[stage] || 0;
+    const left = Math.round((length - elapsed) * 60);
+    return { truck, stage, since: truck.cycle_stage_at || 0, progress: length > 0 ? Math.min(1, elapsed / length) : 1,
+      minutesLeft: Math.max(0, left), lateMinutes: truck.cycle_stage_at ? Math.max(0, -left) : 0 };
+  }) };
+}
+
+// Controle de envio da frente: último CV que saiu carregado e o próximo previsto (último + "saída a cada").
+function fertSendInfo(front, now = new Date()) {
+  if (!front.last_sent_at) return { text: 'nenhum CV enviado hoje', tone: front.calc.balance < 0 ? 'is-late' : '' };
+  const last = fertTime(front.last_sent_at).slice(-5);
+  if (!front.next_send_at) return { text: `último envio ${last}`, tone: '' };
+  const minutes = Math.round((front.next_send_at - now.getTime() / 1000) / 60);
+  const at = fertTime(front.next_send_at).slice(-5);
+  return minutes >= 0
+    ? { text: `último envio ${last} · próximo às ${at} (em ${minutes} min)`, tone: minutes <= 5 ? 'is-soon' : '' }
+    : { text: `último envio ${last} · próximo era às ${at} (atrasado ${-minutes} min)`, tone: 'is-late' };
 }
 
 // Receita A, B, C…: uma por recomendação de produtos diferente, na ordem das frentes. Frentes com
@@ -224,12 +239,19 @@ function fertTripsFor(item, front) {
   return Math.floor(item.gas_level_pct / front.gas_pct_per_trip + 1e-9);
 }
 
-// Etapa do CV no ciclo e quanto falta: "Indo carregado · chega na frente em 12 min".
+// Etapa do CV no ciclo e quanto falta: "Indo carregado · chega na frente em 12 min" (ou atrasado).
 function fertStageText(item) {
+  const label = FERT_CYCLE_STAGES[item.stage][0];
+  if (!item.since) return `${label} · sem hora informada`;
+  if (item.lateMinutes > 0) {
+    const late = { loaded: 'devia ter chegado na frente', empty: 'devia ter chegado na base', loading: 'devia ter saído da base' }[item.stage]
+      || 'devia ter terminado';
+    return `${label} · ${late} há ${item.lateMinutes} min`;
+  }
   const left = `${item.minutesLeft} min`;
   const next = { loaded: `chega na frente em ${left}`, empty: `chega na base em ${left}`, loading: `sai da base em ${left}` }[item.stage]
     || `termina em ${left}`;
-  return `${FERT_CYCLE_STAGES[item.stage][0]} · ${next}`;
+  return `${label} · ${next}`;
 }
 
 // Tratores da equipe no card da frente: clique abre a ficha para mudar a situação. Só os que estão
@@ -238,10 +260,10 @@ function fertLaneTractorsHtml(front, editable) {
   const byId = new Map(fertData.equipment.map(item => [item.id, item]));
   const tractors = front.tractors.map(id => byId.get(id)).filter(Boolean);
   const chips = tractors.map(item => {
-    const counts = ['active', 'available'].includes(item.status);
+    const counts = item.working;
     return `<button type="button" class="fert-tractor${counts ? '' : ' is-off'}" data-fert-cv="${item.id}"
-      title="Trator ${escapeHtml(item.prefix)} · ${escapeHtml(FERT_STATUS_LABELS[item.status])}${counts ? '' : ' (fora da conta)'}${editable ? ' · clique para mudar a situação' : ''}">
-      ${escapeHtml(item.prefix)}${counts ? '' : `<small>${escapeHtml(FERT_STATUS_LABELS[item.status].toLocaleLowerCase('pt-BR'))}</small>`}</button>`;
+      title="Trator ${escapeHtml(item.prefix)} · ${escapeHtml(item.status_name)}${counts ? '' : ' (fora da conta)'}${editable ? ' · clique para mudar a situação' : ''}">
+      ${escapeHtml(item.prefix)}${counts ? '' : `<small>${escapeHtml(item.status_name.toLocaleLowerCase('pt-BR'))}</small>`}</button>`;
   }).join('');
   return `<div class="fert-lane-team"><span>Tratores <b>${front.calc.tractors}</b>${tractors.length > front.calc.tractors ? ` de ${tractors.length}` : ''}</span>
     ${chips || '<em>nenhum trator: clique na frente para escolher</em>'}</div>`;
@@ -258,7 +280,7 @@ function renderFertCycle() {
   const chip = (item, front, where) => {
     const trips = fertTripsFor(item.truck, front);
     const low = trips !== null && trips < 1;
-    return `<span class="fert-cv ${FERT_CYCLE_STAGES[item.stage][1]}${item.truck.fuel === 'gas' ? ' is-gas' : ''}${low ? ' is-gas-low' : ''}" data-fert-cv="${item.truck.id}" data-cv-progress="${where === 'road' ? item.progress : ''}"
+    return `<span class="fert-cv ${FERT_CYCLE_STAGES[item.stage][1]}${item.truck.fuel === 'gas' ? ' is-gas' : ''}${low ? ' is-gas-low' : ''}${item.lateMinutes ? ' is-late' : ''}" data-fert-cv="${item.truck.id}" data-cv-progress="${where === 'road' ? item.progress : ''}"
       data-cv-stage="${item.stage}" title="CV ${escapeHtml(item.truck.prefix)} · ${escapeHtml(fertStageText(item).toLocaleLowerCase('pt-BR'))}${low ? ' · gás não completa 1 viagem' : ''}">${escapeHtml(item.truck.prefix)}</span>`;
   };
   box.innerHTML = `<div class="fert-cycle-counts">${Object.entries(FERT_CYCLE_STAGES).map(([stage, [label, tone]]) =>
@@ -274,7 +296,8 @@ function renderFertCycle() {
           <div class="fert-lane-title">
             <span>${escapeHtml(front.base || 'sem base')} → setor ${escapeHtml(front.sector || '—')}${front.radius_km !== null ? ` · ${fertNumber(front.radius_km, 1)} km` : ''}</span>
             ${calc.cycle_h !== null ? `<span>ciclo ${fertNumber(calc.cycle_h, 2)} h · saída a cada ${calc.interval_min !== null ? `${fertNumber(calc.interval_min, 0)} min` : '—'}</span>` : ''}
-            <span class="fert-lane-need">necessidade <b>${calc.trucks_needed ?? '—'}</b> CVs · alocados <b>${calc.trucks}</b></span></div>
+            <span class="fert-lane-need">necessidade <b>${calc.trucks_needed ?? '—'}</b> CVs · alocados <b>${calc.trucks}</b></span>
+            ${(() => { const send = fertSendInfo(front); return `<span class="fert-lane-send ${send.tone}">${escapeHtml(send.text)}</span>`; })()}</div>
           ${fertLaneTractorsHtml(front, editable)}
         </header>
         ${missing.length ? `<p class="fert-col-warn">Falta ${escapeHtml(missing.join(', '))}: clique na frente para ${editable ? 'configurar' : 'ver'}.</p>` : ''}`;

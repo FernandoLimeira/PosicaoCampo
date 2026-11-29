@@ -9,8 +9,8 @@ from ....services.fert_dimensioning import clean_params
 from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import (
-    ALLOCATABLE_STATUSES, TRACTOR_KEEPS_FRONT, EQUIPMENT_KINDS, EQUIPMENT_STATUSES, FUELS, MAX_EQUIPMENT, fert_access, fert_unit,
-    front_names, log_event, one_equipment, today,
+    EQUIPMENT_KINDS, FUELS, MAX_EQUIPMENT, StatusCatalog, fert_access, fert_unit, front_names, log_event, one_equipment,
+    set_stage, today,
 )
 from .sources import plan_equipment, read_plans, without_equipment, write_plan
 
@@ -42,9 +42,8 @@ def _clean_equipment(payload: Any) -> dict[str, Any]:
     kind = payload.get("kind")
     if kind not in EQUIPMENT_KINDS:
         raise ValueError("Escolha trator ou CV.")
-    status = payload.get("status") or "available"
-    if status not in EQUIPMENT_STATUSES:
-        raise ValueError("Situação inválida.")
+    # Código do status do cadastro (aba Status); conferido com o banco ao gravar. Vazio = livre.
+    status = str(payload.get("status") or "").strip()[:80]
     fuel = payload.get("fuel")
     if fuel is not None and fuel not in FUELS:
         raise ValueError("Combustível inválido.")
@@ -65,6 +64,8 @@ def _create(conn: sqlite3.Connection, data: dict[str, Any], user_id: int, now: i
         raise ValueError("Limite de equipamentos da unidade atingido.")
     fuel = data["fuel"] or "diesel"
     gas = data["gas"] if fuel == "gas" and data["gas"] is not _UNSET else None
+    catalog = StatusCatalog(conn)
+    data["status"] = catalog.resolve(data["status"]) if data["status"] else catalog.free_status()
     equipment_id = int(conn.execute(
         """INSERT INTO production_fert_equipment(unit_code,kind,prefix,capacity_m3,status,notes,fuel,gas_level_pct,
                gas_updated_by,gas_updated_at,status_changed_by,status_changed_at,created_by,updated_by,created_at,updated_at)
@@ -74,30 +75,33 @@ def _create(conn: sqlite3.Connection, data: dict[str, Any], user_id: int, now: i
          user_id, now, user_id, user_id, now, now),
     ).lastrowid)
     log_event(conn, unit, data["work_date"], user_id, {"id": equipment_id, "prefix": data["prefix"], "kind": data["kind"]},
-              "create", f"Cadastrado ({EQUIPMENT_STATUSES[data['status']].lower()})")
+              "create", f"Cadastrado ({catalog.info(data['status'])['name'].lower()})")
     return equipment_id
 
 
-def _release_from_plans(conn: sqlite3.Connection, unit: str, work_date: str, item: dict[str, Any], status: str,
+def _release_from_plans(conn: sqlite3.Connection, unit: str, work_date: str, item: dict[str, Any], reason: str,
                         user_id: int) -> None:
-    """Equipamento que foi para oficina, sem motorista, apoio ou inativo sai da frente do dia."""
+    """CV fora de operação (grupo Solo úmido ou Parado) ou equipamento excluído sai da frente do dia."""
     names = front_names(conn)
     for front, plan in read_plans(conn, unit, work_date).items():
         if item["id"] in plan_equipment(plan):
             write_plan(conn, unit, work_date, front, without_equipment(plan, {item["id"]}), user_id)
+            set_stage(conn, item["id"], "")
             log_event(conn, unit, work_date, user_id, item, "release",
-                      f"Saiu da {names.get(front, front)} ({EQUIPMENT_STATUSES[status].lower()})")
+                      f"Saiu da {names.get(front, front)} ({reason.lower()})")
 
 
 def _update(conn: sqlite3.Connection, data: dict[str, Any], equipment_id: int, user_id: int, now: int) -> None:
-    unit, status = data["unit"], data["status"]
+    unit = data["unit"]
+    catalog = StatusCatalog(conn)
     before = conn.execute("SELECT * FROM production_fert_equipment WHERE id=? AND unit_code=?",
                           (equipment_id, unit)).fetchone()
     if not before:
         raise ValueError("Equipamento não encontrado nesta unidade.")
     if before["kind"] != data["kind"]:
         raise ValueError("O tipo (trator ou CV) não muda depois do cadastro: exclua e cadastre de novo.")
-    changed = before["status"] != status
+    status = catalog.resolve(data["status"]) if data["status"] else before["status"]
+    changed = catalog.info(before["status"])["code"].casefold() != status.casefold()
     # Sem combustível/gás no envio, mantém o que já estava gravado.
     fuel = data["fuel"] or before["fuel"] or "diesel"
     gas = before["gas_level_pct"] if data["gas"] is _UNSET else data["gas"]
@@ -121,11 +125,11 @@ def _update(conn: sqlite3.Connection, data: dict[str, Any], equipment_id: int, u
         log_event(conn, unit, data["work_date"], user_id, item, "gas",
                   f"Gás {'' if previous is None else f'{previous:g}% → '}{gas:g}%")
     if changed:
-        detail = f"{EQUIPMENT_STATUSES[before['status']]} → {EQUIPMENT_STATUSES[status]}"
+        detail = f"{catalog.info(before['status'])['name']} → {catalog.info(status)['name']}"
         log_event(conn, unit, data["work_date"], user_id, item, "status", f"{detail} · {data['notes']}" if data["notes"] else detail)
-        keeps = data["kind"] == "tractor" and status in TRACTOR_KEEPS_FRONT
-        if status not in ALLOCATABLE_STATUSES and not keeps:
-            _release_from_plans(conn, unit, data["work_date"], item, status, user_id)
+        # Fora de operação: o trator fica na frente (sem contar); o CV volta para a alocação.
+        if not catalog.working(status) and data["kind"] == "truck":
+            _release_from_plans(conn, unit, data["work_date"], item, catalog.info(status)["name"], user_id)
 
 
 def save_fert_equipment(user_id: int, payload: Any, *, equipment_id: int | None = None) -> dict[str, Any]:
@@ -158,6 +162,6 @@ def delete_fert_equipment(user_id: int, unit_code: Any, equipment_id: int) -> No
             raise ValueError("Equipamento não encontrado nesta unidade.")
         item = {"id": equipment_id, "prefix": row["prefix"], "kind": row["kind"]}
         # Sai das frentes onde estava (senão a frente guarda um equipamento que não existe mais).
-        _release_from_plans(conn, unit, today(), item, "inactive", user_id)
+        _release_from_plans(conn, unit, today(), item, "excluído da frota", user_id)
         conn.execute("DELETE FROM production_fert_equipment WHERE id=?", (equipment_id,))
         log_event(conn, unit, today(), user_id, item, "delete", "Excluído da frota")

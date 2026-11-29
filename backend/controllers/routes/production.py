@@ -15,7 +15,7 @@ from ...models.service_orders import (
 from ...services.service_order_import import MAX_SERVICE_ORDER_UPLOAD_BYTES, parse_service_order_file
 from ...models.production.fert import (
     allocate_fert_equipment,
-    save_fert_team,
+    save_fert_stage,
     delete_fert_equipment,
     fert_overview,
     save_fert_equipment,
@@ -78,10 +78,10 @@ def handle(req):
             return req.unauthorized()
         return req.guarded(lambda: req.json(HTTPStatus.OK, save_fert_plan(user["id"], req.body())))
 
-    if path == "/api/production/fert/team" and method == "PUT":
+    if path == "/api/production/fert/stage" and method == "PUT":
         if not user:
             return req.unauthorized()
-        return req.guarded(lambda: req.json(HTTPStatus.OK, save_fert_team(user["id"], req.body())))
+        return req.guarded(lambda: req.json(HTTPStatus.OK, save_fert_stage(user["id"], req.body())))
 
     if path == "/api/production/fert/allocate" and method == "PUT":
         if not user:

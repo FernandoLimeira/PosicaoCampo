@@ -80,6 +80,8 @@ class FertTests(unittest.TestCase):
         with auth_connection() as conn:
             write_module_access(conn, user_id, {"fert": {"view": view, "edit": edit}})
 
+    BUSY, FREE, WET, STOPPED = "EM ATIVIDADE", "AGUARDANDO ATIVIDADE", "SOLO ÚMIDO / TESTE", "PARADO / CRÍTICO"
+
     def equipment(self, kind, prefix, **extra):
         return fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": kind, "prefix": prefix,
                                                           "work_date": DAY, **extra})["id"]
@@ -144,30 +146,32 @@ class FertTests(unittest.TestCase):
         self.assertIn(("615", "allocate", "Alocado na FT.54", "Analista"), events)
         # Situação automática: alocado vira "operando"; ao sair da frente, "disponível".
         status = {item["prefix"]: item["status"] for item in self.overview()["equipment"]}
-        self.assertEqual(status, {"612": "active", "615": "active"})
+        self.assertEqual(status, {"612": self.BUSY, "615": self.BUSY})
         self.plan(0, trucks=[])
-        self.assertEqual({item["prefix"]: item["status"] for item in self.overview()["equipment"]}["615"], "available")
+        self.assertEqual({item["prefix"]: item["status"] for item in self.overview()["equipment"]}["615"], self.FREE)
 
     def test_status_changes_remove_from_the_front_and_carry_over(self):
         trucks = [self.equipment("truck", prefix) for prefix in ("612", "615")]
-        workshop = self.equipment("truck", "621", status="workshop", notes="PMEU")
+        workshop = self.equipment("truck", "621", status=self.STOPPED, notes="PMEU")
         self.plan(0, trucks=trucks)
-        with self.assertRaisesRegex(ValueError, "621 está em oficina"):
+        with self.assertRaisesRegex(ValueError, "621 está em parado"):
             self.plan(0, trucks=trucks + [workshop])
         # Sem plano no dia seguinte, a frente usa o último plano salvo (copiado).
         ft54 = self.front(self.overview("2026-11-28"), 0)
         self.assertEqual((ft54["trucks"], ft54["plan_carried"], ft54["plan_date"]), (trucks, True, DAY))
-        # CV que vai para "sem motorista" sai da frente no dia, com registro de quem mudou.
+        # CV que vai para "Solo úmido" (fora de operação) sai da frente no dia, com registro de quem mudou.
         fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "truck", "prefix": "615",
-                                                   "status": "no_driver", "work_date": DAY}, equipment_id=trucks[1])
+                                                   "status": self.WET, "work_date": DAY}, equipment_id=trucks[1])
         overview = self.overview()
         self.assertEqual(self.front(overview, 0)["trucks"], [trucks[0]])
         cv = next(item for item in overview["equipment"] if item["prefix"] == "615")
-        self.assertEqual((cv["status"], cv["status_changed_by"], cv["front"]), ("no_driver", "Analista", None))
-        self.assertEqual(overview["fleet"]["truck"]["no_driver"], 1)
+        self.assertEqual((cv["status"], cv["status_name"], cv["working"], cv["status_changed_by"], cv["front"]),
+                         (self.WET, "Solo úmido", False, "Analista", None))
+        self.assertEqual((overview["fleet"]["truck"]["by_status"][self.WET], overview["fleet"]["truck"]["out"]), (1, 2))  # + o 621 parado
+        self.assertIn(self.WET, [item["code"] for item in overview["statuses"]])
         details = [item["detail"] for item in overview["events"] if item["prefix"] == "615"]
-        self.assertIn("Operando → Sem motorista", details)
-        self.assertIn("Saiu da FT.54 (sem motorista)", details)
+        self.assertIn("Em atividade → Solo úmido", details)
+        self.assertIn("Saiu da FT.54 (solo úmido)", details)
 
     def test_gas_cv_level_and_trips(self):
         # CV a gás na FT.54 (raio 42 km): consumo por viagem = 42 × 0,85% = 35,7% do tanque.
@@ -182,7 +186,7 @@ class FertTests(unittest.TestCase):
         self.assertEqual((cvs["612"]["fuel"], cvs["612"]["gas_trips"]), ("diesel", None))
         # O analista atualiza o gás (e só o gás: situação e combustível ficam como estão).
         fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "truck", "prefix": "603",
-                                                   "status": "active", "gas_level_pct": "30", "work_date": DAY}, equipment_id=gas)
+                                                   "status": self.BUSY, "gas_level_pct": "30", "work_date": DAY}, equipment_id=gas)
         overview = self.overview()
         cv = next(item for item in overview["equipment"] if item["prefix"] == "603")
         self.assertEqual((cv["fuel"], cv["gas_level_pct"], cv["gas_trips"], cv["gas_updated_by"]), ("gas", 30.0, 0, "Analista"))
@@ -208,24 +212,32 @@ class FertTests(unittest.TestCase):
 
     def test_tractor_status_stays_in_front_and_drives_the_count(self):
         # Trator da equipe que vai para a oficina continua na frente, mas sai da conta (rendimento,
-        # volume e CVs necessários); volta a contar quando volta a operar. Inativo sai da frente.
+        # volume e CVs necessários); volta a contar quando volta a operar.
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
         self.plan(0, tractors=tractors)
         full = self.front(self.overview(), 0)["calc"]
         status = lambda item_id, value: fert.save_fert_equipment(  # noqa: E731
             self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": {tractors[0]: "846", tractors[2]: "1056"}[item_id],
                               "status": value, "work_date": DAY}, equipment_id=item_id)
-        status(tractors[0], "workshop")
+        status(tractors[0], self.STOPPED)
         ft54 = self.front(self.overview(), 0)
         self.assertEqual(ft54["tractors"], tractors)
         self.assertEqual(ft54["calc"]["tractors"], 2)
         self.assertAlmostEqual(ft54["calc"]["yield_ha"], full["yield_ha"] * 2 / 3, places=9)
         self.assertLessEqual(ft54["calc"]["trucks_needed"], full["trucks_needed"])
-        status(tractors[0], "active")
+        status(tractors[0], self.BUSY)
         self.assertEqual(self.front(self.overview(), 0)["calc"], full)
-        status(tractors[2], "inactive")
+        status(tractors[2], self.WET)
         ft54 = self.front(self.overview(), 0)
-        self.assertEqual((ft54["tractors"], ft54["calc"]["tractors"]), (tractors[:2], 2))
+        self.assertEqual((ft54["tractors"], ft54["calc"]["tractors"]), (tractors, 2))
+        # "Aguardando atividade" conta (grupo Aguardando); status novo segue o grupo do cadastro.
+        status(tractors[2], self.FREE)
+        self.assertEqual(self.front(self.overview(), 0)["calc"]["tractors"], 3)
+        code = production.save_status(self.admin["id"], {"name": "Oficina", "style_key": "stopped", "position": 9})["code"]
+        status(tractors[2], code)
+        overview = self.overview()
+        tractor = next(item for item in overview["equipment"] if item["id"] == tractors[2])
+        self.assertEqual((tractor["status_name"], tractor["working"], self.front(overview, 0)["calc"]["tractors"]), ("Oficina", False, 2))
 
     def test_week_plan_projects_trucks_and_radius(self):
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
@@ -395,7 +407,7 @@ class FertTests(unittest.TestCase):
         self.assertTrue(self.allocate(truck)["released"])
         overview = self.overview()
         item = next(entry for entry in overview["equipment"] if entry["id"] == truck)
-        self.assertEqual((self.front(overview, 2)["trucks"], item["front"], item["status"]), ([], None, "available"))
+        self.assertEqual((self.front(overview, 2)["trucks"], item["front"], item["status"]), ([], None, self.FREE))
         with self.assertRaisesRegex(ValueError, "já está disponível"):
             self.allocate(truck)
         with self.assertRaisesRegex(ValueError, "não está com fertirrigação"):
@@ -492,35 +504,47 @@ class FertTests(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError):
                 app.application(environ, start_response)
 
-    def team(self, index, trucks, version=None):
-        return fert.save_fert_team(self.user["id"], {"unit_code": "NRD", "work_date": DAY,
-                                                     "service_front_id": self.fronts[index]["id"], "trucks": trucks,
-                                                     **({"version": version} if version is not None else {})})
+    def stage(self, equipment_id, stage):
+        return fert.save_fert_stage(self.user["id"], {"unit_code": "NRD", "work_date": DAY,
+                                                      "equipment_id": equipment_id, "stage": stage})
 
-    def test_allocation_popup_saves_only_the_trucks(self):
-        # Popup "Alocar CVs": grava a lista final de CVs; base, tratores e parâmetros ficam como estão.
-        tractor = self.equipment("tractor", "846")
-        trucks = [self.equipment("truck", prefix) for prefix in ("612", "615", "616")]
-        self.plan(0, params={"base": "SANTA CRUZ", "hours": 5, "order_number": "332553"}, tractors=[tractor])
-        version = self.front(self.overview(), 0)["plan_version"]
-        self.team(0, trucks[:2], version)
+    def test_cv_stage_and_send_control(self):
+        # Alocar = o CV sai da base carregado para a frente: etapa "indo carregado" e conta como envio.
+        tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
+        trucks = [self.equipment("truck", prefix) for prefix in ("612", "615")]
+        self.plan(0, params={"base": "SANTA CRUZ"}, tractors=tractors)
         ft54 = self.front(self.overview(), 0)
-        self.assertEqual((ft54["trucks"], ft54["tractors"], ft54["base"], ft54["params"]["hours"], ft54["orders"]["order"]),
-                         (trucks[:2], [tractor], "SANTA CRUZ", 5, "332553"))
-        # Mesma receita (FT.57) puxa um CV da FT.54; outra receita (FT.56) não.
-        self.assertEqual(self.team(2, [trucks[0]])["moved"], 1)
-        with self.assertRaisesRegex(ValueError, "a recomendação é diferente"):
-            self.team(1, [trucks[1]])
-        # Popup aberto com versão antiga não sobrescreve quem salvou depois.
-        with self.assertRaisesRegex(ValueError, "alterada por"):
-            self.team(0, trucks, version)
-        # Tirar todos libera os CVs (situação volta para disponível).
-        self.team(2, [])
+        self.assertEqual((ft54["last_sent_at"], ft54["next_send_at"]), (None, None))
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_000):
+            self.allocate(trucks[0], 0)
         overview = self.overview()
-        item = next(entry for entry in overview["equipment"] if entry["id"] == trucks[0])
-        self.assertEqual((self.front(overview, 2)["trucks"], item["status"]), ([], "available"))
-        with self.assertRaisesRegex(ValueError, "não está com fertirrigação"):
-            self.team(3, [trucks[2]])
+        ft54 = self.front(overview, 0)
+        cv = next(item for item in overview["equipment"] if item["id"] == trucks[0])
+        self.assertEqual((cv["cycle_stage"], cv["cycle_stage_at"]), ("loaded", 1_000_000))
+        # Próximo envio = último envio + "saída a cada" da frente.
+        self.assertEqual(ft54["last_sent_at"], 1_000_000)
+        self.assertEqual(ft54["next_send_at"], int(1_000_000 + ft54["calc"]["interval_min"] * 60))
+        # O analista muda a etapa: descarregando, voltando vazio, carregando na base e sai de novo.
+        for stage in ("unloading", "empty", "loading"):
+            self.assertTrue(self.stage(trucks[0], stage)["changed"])
+        self.assertFalse(self.stage(trucks[0], "loading")["changed"])
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_900):
+            self.stage(trucks[0], "loaded")
+        self.assertEqual(self.front(self.overview(), 0)["last_sent_at"], 1_000_900)
+        details = [(item["action"], item["detail"]) for item in self.overview()["events"] if item["prefix"] == "612"]
+        self.assertIn(("dispatch", "Saiu carregado para a FT.54"), details)
+        self.assertIn(("stage", "Voltando vazio · FT.54"), details)
+        # Sem frente não tem etapa; etapa inválida e CV fora de operação são recusados.
+        with self.assertRaisesRegex(ValueError, "não está em nenhuma frente"):
+            self.stage(trucks[1], "loaded")
+        with self.assertRaisesRegex(ValueError, "Etapa inválida"):
+            self.stage(trucks[0], "voando")
+        with self.assertRaisesRegex(ValueError, "CV não encontrado"):
+            self.stage(tractors[0], "loaded")
+        # Saiu da frente: fica sem etapa.
+        self.allocate(trucks[0])
+        cv = next(item for item in self.overview()["equipment"] if item["id"] == trucks[0])
+        self.assertEqual((cv["cycle_stage"], cv["cycle_stage_at"]), ("", 0))
 
     def test_fert_module_permission(self):
         # Sem o módulo Fertirrigação, quem tem a Produção Agrícola não entra; Consultar só vê;
@@ -553,6 +577,30 @@ class FertTests(unittest.TestCase):
             columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_equipment)")}
         self.assertTrue({"status_changed_by", "fuel", "gas_level_pct", "gas_updated_at"} <= columns)
         self.equipment("truck", "612", fuel="gas", gas_level_pct=50)
+
+    def test_old_fixed_statuses_are_read_by_group(self):
+        # Frota gravada na versão anterior (lista fixa com CHECK): a tabela é recriada sem a lista e os
+        # valores antigos valem pelo grupo (available = Aguardando, workshop = Parado).
+        from backend.models import storage
+        with connection() as conn:
+            conn.execute("DROP TABLE main.production_fert_equipment")
+            conn.execute("""CREATE TABLE main.production_fert_equipment (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                unit_code TEXT NOT NULL COLLATE NOCASE, kind TEXT NOT NULL, prefix TEXT NOT NULL COLLATE NOCASE, capacity_m3 REAL,
+                status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('active', 'available', 'workshop', 'no_driver', 'support', 'inactive')),
+                notes TEXT NOT NULL DEFAULT '', status_changed_by INTEGER, status_changed_at INTEGER,
+                fuel TEXT NOT NULL DEFAULT 'diesel', gas_level_pct REAL, gas_updated_by INTEGER, gas_updated_at INTEGER,
+                created_by INTEGER, updated_by INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                UNIQUE (unit_code, kind, prefix))""")
+            conn.execute("""INSERT INTO main.production_fert_equipment (unit_code,kind,prefix,status,created_at,updated_at)
+                            VALUES ('NRD','truck','612','available',1,1), ('NRD','tractor','846','workshop',1,1)""")
+            storage._upgrade_fert_equipment_status(conn)
+            sql = conn.execute("SELECT sql FROM main.sqlite_master WHERE name='production_fert_equipment'").fetchone()[0]
+        self.assertNotIn("CHECK (status IN", sql)
+        items = {item["prefix"]: item for item in self.overview()["equipment"]}
+        self.assertEqual((items["612"]["status"], items["612"]["working"]), (self.FREE, True))
+        self.assertEqual((items["846"]["status"], items["846"]["working"]), (self.STOPPED, False))
+        fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": "846",
+                                                   "status": self.BUSY, "work_date": DAY}, equipment_id=items["846"]["id"])
 
     def test_base_names(self):
         self.assertEqual({fert.base_key(name) for name in ("BASE STA CRUZ", "Santa Cruz", "SANTA CRUZ")}, {"SANTA CRUZ"})

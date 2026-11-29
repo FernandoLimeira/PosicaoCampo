@@ -218,8 +218,11 @@ alocação).
   tanque (quadro da frota ou ficha do CV). Consumo por viagem = raio × 0,85% do tanque (bate com a
   linha "CONSUMO BIOMETANO %" da planilha: FT.56 49,8 km → 42,3%), ou o valor informado no plano da
   frente. Viagens possíveis = % no tanque ÷ consumo por viagem (viagens completas).
-- **Ciclo dos CVs agora**: posição estimada de cada CV (carregando, indo carregado, descarregando,
-  voltando vazio) pelo ciclo planejado da frente, sem GPS; redesenha a cada minuto só na tela.
+- **Ciclo dos CVs agora**: a etapa de cada CV é a informada pelo analista (carregando na base, indo
+  carregado, descarregando na frente, voltando vazio), com a hora. Ao alocar, o CV já entra "indo
+  carregado". O avanço na estrada = tempo desde a mudança ÷ tempo da etapa (raio e velocidades da frente;
+  carregamento na base, tempo auxiliar na frente); passou do tempo, o CV aparece atrasado. Redesenha a
+  cada minuto só na tela (sem consultar o servidor).
 - **Ficha do CV** (clique no CV) e **resumo da frente** (topo do popup do plano).
 
 ## 8. BASE GERAL e planejamento semanal
@@ -254,25 +257,36 @@ alocação).
   "base → setor · raio", "ciclo · saída a cada" e "necessidade X CVs · alocados Y"; depois os **tratores**
   da equipe. Clicar na frente abre a configuração (detalhes); clicar no trator ou no CV abre a ficha.
   CV a gás que não completa uma viagem no raio da frente aparece contornado em vermelho.
-- **Tratores e situação**: o clique no trator abre a ficha, onde se muda a situação. Só tratores operando
-  ou disponíveis entram no rendimento (e nos CVs necessários). Trator que vai para oficina, sem motorista
-  ou apoio **continua na frente** (como "Tratores na oficina" da planilha), aparece tracejado e volta a
-  contar quando volta a operar; inativo sai da frente. CV fora de operação sai da frente (volta para a
-  alocação).
-- **Barra do painel**: o botão único **Alocar CVs** e os popups Frota (situação e gás do dia + cadastro),
+- **Situação do trator/CV = status da aba Status** (cadastro da Produção Agrícola, o mesmo da frente). O
+  grupo do status decide a conta: **Em atividade** e **Aguardando atividade** contam e podem ser alocados;
+  **Solo úmido** e **Parado** ficam fora — o trator continua na frente (tracejado, sem contar) e volta a
+  contar quando volta a operar; o CV sai da frente. Status novo cadastrado segue o grupo dele. Ao entrar
+  numa frente, quem está "Aguardando" passa para o primeiro status "Em atividade"; ao sair, volta para o
+  primeiro "Aguardando". Frotas gravadas com a lista fixa antiga (operando, disponível, oficina…) são lidas
+  pelo grupo equivalente.
+- **Ficha do equipamento** (clique no trator ou CV): situação, frente e, no CV, gás e recomendação; o
+  histórico fica no popup Movimentações.
+- **Barra do painel**: o botão **Alocar CV** e os popups Frota (situação e gás do dia + cadastro),
   Semana, Dimensionamento (tabela das frentes) e Movimentações.
-- **Alocar CVs** (popup único, lista de transferência): no topo escolhe-se a frente de destino (abre na que
-  mais falta CV); à esquerda os CVs que podem ir para ela (livres e, de outra frente, só da mesma receita),
-  com o gás comparado com o consumo por viagem da frente e ordenados por livres e mais viagens; marcar o CV
-  já o coloca em "Na frente" como novo. Trocar a frente leva junto os marcados que servem para a nova.
-  "Sugerir" completa a meta só com CVs livres que fazem a viagem; "+ Cadastrar CV" no próprio popup. Nada é
-  gravado até "Enviar para …" (`PUT /api/production/fert/team`: muda só os CVs, confere a versão do plano,
-  a receita e a situação).
+- **Alocar CV** (primeiro o CV, depois a frente): busca pelo prefixo (a lista só aparece ao digitar; o CV
+  fora de operação aparece apagado com o motivo; prefixo não cadastrado oferece "+ Cadastrar"). Escolhido
+  o CV, as frentes vêm ordenadas e a primeira é marcada **Sugerida**: primeiro as que podem receber (mesma
+  receita se o CV vem de outra frente) e cujo gás completa a viagem; entre elas as que faltam CV, e a de
+  envio mais atrasado (frente que falta CV e não recebeu nenhum hoje vem antes); depois a de maior falta.
+  "Enviar" aloca (`PUT /api/production/fert/allocate`): o CV sai "indo carregado" e o popup fica pronto
+  para o próximo.
+- **Controle de envio por frente**: último CV que saiu carregado para a frente no dia (alocação, troca ou
+  etapa "indo carregado") e o **próximo previsto = último envio + "saída a cada"** da frente. No card da
+  frente: "último envio 14:05 · próximo às 14:37 (em 12 min)", em amarelo nos últimos 5 min e em vermelho
+  quando atrasado ou quando falta CV e nenhum foi enviado hoje.
+- **Etapa do CV** (ficha do CV): botões Carregando na base / Indo carregado / Descarregando na frente /
+  Voltando vazio (`PUT /api/production/fert/stage`); cada mudança fica no histórico e "indo carregado"
+  conta como envio da frente.
 - **Configuração da frente em 2 etapas, só com o que entra na conta**: Tratores (a equipe de aplicação, com
   quantos entram na conta) e Dados da conta (base e raio médio; O.S. em aplicação, vazão e tratos; horas,
   ha/hora, capacidade, velocidades, tempos auxiliar e de carregamento e gás por viagem). A etapa 2 mostra a conta passo a
   passo com os números da tela (rendimento, volume, CV/h, ciclo com ida e volta, CVs necessários).
-- A ficha do CV mantém "Alocar em" (um CV por vez, `PUT /api/production/fert/allocate`).
+- A ficha do CV mantém "Mudar de frente" (um CV por vez, `PUT /api/production/fert/allocate`).
 
 ## 11. O.S. em aplicação, edição simultânea e auditoria
 

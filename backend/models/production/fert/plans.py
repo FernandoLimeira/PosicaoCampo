@@ -14,8 +14,8 @@ from ....services.fert_dimensioning import clean_params
 from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import (
-    ALLOCATABLE_STATUSES, EQUIPMENT_KINDS, EQUIPMENT_STATUSES, MAX_EQUIPMENT, base_key, fert_access, fert_unit,
-    front_names, log_event, parse_front_id, require_unit_front, set_status, unit_equipment,
+    EQUIPMENT_KINDS, MAX_EQUIPMENT, StatusCatalog, base_key, fert_access, fert_unit,
+    CYCLE_STAGES, front_names, log_event, parse_front_id, require_unit_front, set_stage, set_status, unit_equipment,
 )
 from .sources import (
     OrderBook, fert_items, front_operations, plan_equipment, read_plans, save_sector_radius, sector_place,
@@ -92,7 +92,8 @@ def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int,
     """Grava o plano da frente: confere a frota, faz as trocas de frente (CV só com a mesma
     recomendação), atualiza a situação dos equipamentos e registra o histórico."""
     names = front_names(conn)
-    equipment = {item["id"]: item for item in unit_equipment(conn, unit)}
+    catalog = StatusCatalog(conn)
+    equipment = {item["id"]: item for item in unit_equipment(conn, unit, catalog)}
     plans = read_plans(conn, unit, work_date)
     orders = {front_id: plan.get("order_number", "") for front_id, plan in plans.items()}
     orders[front] = stored.get("order_number", "")
@@ -105,9 +106,9 @@ def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int,
             item = equipment.get(item_id)
             if not item or item["kind"] != kind:
                 raise ValueError("Equipamento não encontrado na frota da unidade.")
-            if item_id not in previous and item["status"] not in ALLOCATABLE_STATUSES:
+            if item_id not in previous and not item["working"]:
                 raise ValueError(f"{EQUIPMENT_KINDS[kind]} {item['prefix']} está em "
-                                 f"{EQUIPMENT_STATUSES[item['status']].lower()}: mude a situação antes.")
+                                 f"{item['status_name'].lower()}: mude a situação antes.")
             for owner, plan in plans.items():
                 if owner == front or item_id not in plan_equipment(plan):
                     continue
@@ -121,18 +122,25 @@ def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int,
         write_plan(conn, unit, work_date, owner, without_equipment(plans[owner], ids), user_id)
         for item_id in ids & moved:
             log_event(conn, unit, work_date, user_id, equipment[item_id], "move",
-                      f"{names.get(owner, owner)} → {names.get(front, front)}")
+                      f"{names.get(owner, owner)} → {names.get(front, front)}", front_id=front)
     selected = set(stored["tractors"]) | set(stored["trucks"])
     for item_id in selected - previous - moved:
-        log_event(conn, unit, work_date, user_id, equipment[item_id], "allocate", f"Alocado na {names.get(front, front)}")
+        log_event(conn, unit, work_date, user_id, equipment[item_id], "allocate", f"Alocado na {names.get(front, front)}",
+                  front_id=front)
+    for item_id in set(stored["trucks"]) - previous:
+        set_stage(conn, item_id, "loaded")  # alocado = saiu da base carregado para esta frente
     for item_id in previous - selected:
         if item_id in equipment:
+            set_stage(conn, item_id, "")
             log_event(conn, unit, work_date, user_id, equipment[item_id], "release", f"Saiu da {names.get(front, front)}")
-            if equipment[item_id]["status"] == "active":
-                set_status(conn, equipment[item_id], "available", user_id)
+            # Saiu da frente em atividade: fica "aguardando" (livre para outra frente).
+            if equipment[item_id]["status_group"] == "active":
+                set_status(conn, equipment[item_id], catalog.free_status(), user_id)
     for item_id in selected:
-        if equipment[item_id]["status"] == "available":
-            set_status(conn, equipment[item_id], "active", user_id)
+        # Entrou na frente aguardando: passa para o primeiro status "Em atividade" do cadastro.
+        busy = catalog.default("active")
+        if equipment[item_id]["status_group"] == "waiting" and busy:
+            set_status(conn, equipment[item_id], busy["code"], user_id)
     write_plan(conn, unit, work_date, front, stored, user_id)
     return moved, move
 
@@ -218,33 +226,38 @@ def allocate_fert_equipment(user_id: int, payload: Any) -> dict[str, Any]:
     return {"ok": True, "moved": len(moved)}
 
 
-def save_fert_team(user_id: int, payload: Any) -> dict[str, Any]:
-    """Popup de alocação: grava os CVs da frente de uma vez (lista final). Muda só os CVs; base,
-    O.S., tratores e parâmetros do plano ficam como estão. Confere a versão do plano (outra pessoa
-    pode ter mexido na frente com o popup aberto) e as mesmas regras do plano (receita e situação)."""
+def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
+    """Etapa do CV no ciclo da frente (ficha do CV): carregando na base, indo carregado, descarregando
+    na frente ou voltando vazio, com a hora. "Indo carregado" é uma saída da base: conta para o
+    controle de envio da frente (último envio e próximo previsto)."""
     if not isinstance(payload, dict):
-        raise ValueError("Alocação inválida.")
+        raise ValueError("Etapa inválida.")
     unit = fert_unit(payload.get("unit_code"))
     work_date = _normalize_work_date(payload.get("work_date"))
-    front = parse_front_id(payload.get("service_front_id"))
-    trucks = _ids(payload.get("trucks"), "CVs")
-    version = payload.get("version")
-    if version is not None and not isinstance(version, str):
-        raise ValueError("Versão do plano inválida.")
+    equipment_id = _ids([payload.get("equipment_id")], "equipamentos")[0]
+    stage = payload.get("stage")
+    if stage not in CYCLE_STAGES:
+        raise ValueError("Etapa inválida.")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         fert_access(conn, user_id, unit, edit=True)
         validate_actor(conn, user_id)
-        require_unit_front(conn, front, unit)
-        if front not in fert_items(conn, unit, work_date):
-            raise ValueError("A frente não está com fertirrigação no dia.")
-        current = read_plans(conn, unit, work_date).get(front)
-        if version is not None and version != (current or {}).get("version", ""):
-            who = (current or {}).get("updated_by") or "outra pessoa"
-            raise ValueError(f"A frente foi alterada por {who} enquanto o popup estava aberto. "
-                             "Feche e abra a alocação de novo para ver a versão atual.")
-        fleet_ids = {entry["id"] for entry in unit_equipment(conn, unit)}
-        stored = _raw_plan(current or {}, fleet_ids)
-        stored["trucks"] = trucks
-        moved, _ = _apply_plan(conn, unit, work_date, front, stored, user_id)
-    return {"ok": True, "moved": len(moved)}
+        item = next((entry for entry in unit_equipment(conn, unit) if entry["id"] == equipment_id), None)
+        if not item or item["kind"] != "truck":
+            raise ValueError("CV não encontrado na frota da unidade.")
+        if not item["working"]:
+            raise ValueError(f"CV {item['prefix']} está em {item['status_name'].lower()}: mude a situação antes.")
+        fronts = fert_items(conn, unit, work_date)
+        owner = next((front for front, plan in read_plans(conn, unit, work_date).items()
+                      if front in fronts and equipment_id in plan.get("trucks", [])), None)
+        if owner is None:
+            raise ValueError(f"CV {item['prefix']} não está em nenhuma frente: aloque antes.")
+        if item["cycle_stage"] == stage:
+            return {"ok": True, "changed": False}
+        set_stage(conn, equipment_id, stage)
+        name = front_names(conn).get(owner, owner)
+        if stage == "loaded":
+            log_event(conn, unit, work_date, user_id, item, "dispatch", f"Saiu carregado para a {name}", front_id=owner)
+        else:
+            log_event(conn, unit, work_date, user_id, item, "stage", f"{CYCLE_STAGES[stage]} · {name}")
+    return {"ok": True, "changed": True}
