@@ -1641,3 +1641,34 @@ button.fert-tractor:focus-visible { outline: 2px solid var(--status-ok); outline
 .fert-stage-pick button.is-current.is-unloading { background: var(--cv-unloading); }
 .fert-stage-pick button.is-current.is-empty { background: var(--cv-empty); }
 @media (max-width: 640px) { .fert-stage-pick { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Fertirrigação: configuração da frente bem dimensionada — indicadores do mesmo tamanho, mesma altura nas
+   duas etapas (o popup não pula) e colunas da conta com a mesma altura. */
+.fert-plan-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.fert-plan-kpi { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 8px 10px; }
+.fert-plan-kpi b { font-size: 16px; }
+.fert-plan-kpi-value { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fert-plan-panel { min-height: 318px; align-content: start; }
+.fert-calc-cols { align-items: stretch; }
+.fert-calc-col { grid-template-rows: auto 1fr; }
+.fert-calc-cols .fert-fill { align-content: start; }
+.fert-grid.is-base { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px 10px; }
+.fert-team-block { align-content: start; }
+.fert-team-list { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+@media (max-width: 980px) {
+  .fert-plan-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fert-plan-panel { min-height: 0; }
+}
+.fert-team-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
+@media (max-width: 980px) { .fert-team-layout { grid-template-columns: 1fr; } }
+/* Telas baixas (até 780 px de altura): topo e etapas mais compactos para o popup caber sem rolagem. */
+@media (max-height: 780px) {
+  .fert-plan-head { gap: 6px; padding-top: 10px; padding-bottom: 8px; }
+  .fert-plan-kpi { padding: 5px 8px; }
+  .fert-plan-kpi b { font-size: 14px; }
+  .fert-step { padding: 5px 10px; }
+  .fert-step small { display: none; }
+  .fert-step i { width: 22px; height: 22px; }
+  .fert-plan-panel { min-height: 0; }
+  .fert-calc-cols .fert-hint { display: none; }
+}

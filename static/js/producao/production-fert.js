@@ -4,7 +4,7 @@
 // backend/services/fert_dimensioning.py); aqui ela roda só para a prévia do popup.
 const FERT_UNITS = ['PPT', 'NRD'];
 const FERT_PARAM_FIELDS = [
-  ['hours', 'Horas', 'h'], ['ha_per_hour', 'ha/h trator', 'ha/h'],
+  ['hours', 'Horas', 'h'], ['ha_per_hour', 'Rend. trator', 'ha/h'],
   ['capacity_m3', 'Capacidade', 'm³'], ['speed_loaded', 'Vel. carregado', 'km/h'],
   ['speed_empty', 'Vel. vazio', 'km/h'], ['aux_h', 'Auxiliar', 'h'],
   ['load_h', 'Carga na base', 'h']
