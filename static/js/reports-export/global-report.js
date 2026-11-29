@@ -223,7 +223,7 @@ function globalDrawSummary(ctx, units, data) {
   const atrText = fieldIndicatorNumber(atr, 2);
   globalDrawText(ctx, atrText, x, top + 50, width - 64, bigFont);
   globalDrawText(ctx, 'kg/t', x + Math.min(width - 64, globalTextWidth(ctx, atrText, bigFont)) + 5, top + 54, 34, globalFont(15, 'bold'));
-  const atrNote = totals.atrWeighted ? 'média ponderada pela moagem' : totals.atrWithoutMilling ? 'sem moagem para ponderar' : 'sem ATR informado';
+  const atrNote = totals.atrWeighted ? 'média das 4 unidades' : totals.atrWithoutMilling ? 'sem moagem para ponderar' : 'sem ATR informado';
   globalDrawText(ctx, atrNote, x, top + 82,
     width - 28, globalFont(12, '500'), GLOBAL_COLORS.muted);
 

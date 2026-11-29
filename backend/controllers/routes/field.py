@@ -93,6 +93,7 @@ def handle(req):
                 "ok": True, **result, "sheet": parsed["sheet"],
                 "ignored_units": parsed["ignored_units"], "invalid_rows": parsed["invalid_rows"],
                 "ignored_instances": parsed["ignored_instances"],
+                "guarita_issues": parsed.get("guarita_issues") or {},
             })
 
         return req.guarded(import_file, bad_request=ValueError)

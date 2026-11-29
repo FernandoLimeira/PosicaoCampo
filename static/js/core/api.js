@@ -61,6 +61,14 @@ function weighingImportWarnings(result) {
   if (result.invalid_rows) warnings.push(`${result.invalid_rows} linha(s) sem liberação, frente ou peso válido.`);
   const empty = Object.entries(result.by_unit || {}).filter(([, loads]) => !loads).map(([code]) => code);
   if (empty.length) warnings.push(`Sem cargas no arquivo: ${empty.join(', ')}.`);
+  // DT_REG_GUARITA ausente ou copiado da entrada no pátio (SELECT antigo): os CVs da hora
+  // não batem com a planilha da NRD. Atualize o SELECT em Entrega CTT → Consultas SQL.
+  const guarita = Object.entries(result.guarita_issues || {});
+  if (guarita.length) {
+    const text = guarita.map(([code, issue]) => `${code} (${issue === 'missing' ? 'coluna não veio' : 'igual ao HR_ENTRADA_PATIO'})`);
+    warnings.push(`DT_REG_GUARITA com problema: ${text.join(', ')}. Os CVs da hora podem não bater com a planilha;`
+      + ' use o SELECT atualizado (DT_REG_GUARITA = A.DT_REG_GUARITA).');
+  }
   return warnings;
 }
 

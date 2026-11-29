@@ -113,6 +113,11 @@ Excel do SELECT ──► services/weighing_import ──► models/weighings.im
 - A moagem usa a saída da balança. A entrega multiplica os CVs por 2 e pela densidade da
   hora (3 casas). NRD conta CVs pela guarita (`DT_REG_GUARITA`), PPT pela entrada na
   balança (`HR_ENTRADA_BALANCA`) e o Polo MS conta julietas ÷ 2 pelo `HR_GUARITA`.
+  Só na NRD (instância 204) o `DT_REG_GUARITA` do SELECT é o `A.DT_REG_GUARITA` (o mesmo da
+  aba "Select chegada" da planilha da NRD); PPT, RBR e PST seguem com `HR_GUARITA`. Na
+  importação, se a NRD vier sem a coluna ou com ela igual ao `HR_ENTRADA_PATIO` em todas as
+  cargas (SELECT antigo), aparece um aviso.
+  Hora sem moagem fica sem densidade e com entrega 0.
   A projeção usa a média das horas fechadas × 24. NRD usa a média das taxas dos turnos
   com horas fechadas × 24 e inclui no estoque as cargas em aberto dos dias anteriores
   presentes no arquivo. Com `DT_EXTRACAO`, o corte é a última hora cheia da extração.

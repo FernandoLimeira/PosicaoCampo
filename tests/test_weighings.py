@@ -477,6 +477,27 @@ class WeighingTests(unittest.TestCase):
         self.assertEqual((trucks["NRD"][7], trucks["NRD"][8]), (0, 1))      # DT_REG_GUARITA
         self.assertEqual((trucks["PST"][7], trucks["PST"][8]), (0.5, 0))    # HR_GUARITA
 
+    def test_import_flags_guarita_copied_from_patio_or_missing(self):
+        # SELECT antigo: HR_GUARITA nas duas colunas (DT_REG_GUARITA == HR_ENTRADA_PATIO). Na NRD de
+        # 28/11 isso trocou a hora de 6 CVs (05:59:58 no pátio, 06:02 na guarita da planilha).
+        def nrd(release, guarita):
+            patio = f"14/11/2026 {5 + release % 10:02d}:{release:02d}:58"
+            return load("204", str(release), "20", "300", "3500", "30000", "14/11/2026 18:00:00",
+                        patio=patio) + [patio if guarita == "copy" else guarita]
+        copied = parse_weighing_file(xlsx([HEADER + ["DT_REG_GUARITA"]] + [nrd(i, "copy") for i in range(25)]), "a.xlsx")
+        self.assertEqual(copied["guarita_issues"], {"NRD": "copied"})
+        missing = parse_weighing_file(xlsx([HEADER] + [load("204", str(i), "20", "300", "3500", "30000",
+                                                            "14/11/2026 18:00:00") for i in range(25)]), "a.xlsx")
+        self.assertEqual(missing["guarita_issues"], {"NRD": "missing"})
+        right = [nrd(i, "copy") for i in range(24)] + [nrd(24, "14/11/2026 06:02:00")]
+        self.assertEqual(parse_weighing_file(xlsx([HEADER + ["DT_REG_GUARITA"]] + right), "a.xlsx")["guarita_issues"], {})
+        # As outras unidades seguem com HR_GUARITA nessa coluna: igual ao pátio é o normal delas.
+        ppt = [["201"] + row[1:] for row in (nrd(i, "copy") for i in range(25))]
+        self.assertEqual(parse_weighing_file(xlsx([HEADER + ["DT_REG_GUARITA"]] + ppt), "a.xlsx")["guarita_issues"], {})
+        # Poucas cargas: a coincidência pode ser real, sem aviso.
+        few = [nrd(i, "copy") for i in range(5)]
+        self.assertEqual(parse_weighing_file(xlsx([HEADER + ["DT_REG_GUARITA"]] + few), "a.xlsx")["guarita_issues"], {})
+
     def test_closing_at_a_chosen_time(self):
         # "Fechamento às 23:35": o dia como estava às 23:35 de Brasília, mesmo consultado depois.
         weighings.import_weighings(self.admin["id"], parse_weighing_file(xlsx([HEADER,

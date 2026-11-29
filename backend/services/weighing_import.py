@@ -193,7 +193,33 @@ def _parse_rows(rows):
             "extracted_at": _timestamp(values["extracted_at"], FIELD_TIMEZONE),
         })
     return {"records": records, "ignored_units": ignored_units, "invalid_rows": invalid_rows,
-            "ignored_instances": dict(sorted(ignored_instances.items(), key=lambda item: -item[1])[:20])}
+            "ignored_instances": dict(sorted(ignored_instances.items(), key=lambda item: -item[1])[:20]),
+            "guarita_issues": guarita_issues(records)}
+
+
+# Só a NRD conta os CVs da hora pelo registro da guarita (DT_REG_GUARITA); nas outras unidades
+# o SELECT mantém HR_GUARITA nessa coluna (igual à entrada no pátio) e isso está certo.
+GUARITA_UNITS = ("NRD",)
+# Com poucas cargas a coincidência pode ser real; a partir daqui é o SELECT repetindo a coluna.
+GUARITA_CHECK_MIN_ROWS = 20
+
+
+def guarita_issues(records) -> dict[str, str]:
+    """Unidade -> problema da coluna DT_REG_GUARITA no arquivo: ``missing`` (não veio) ou
+    ``copied`` (igual ao HR_ENTRADA_PATIO em todas as cargas: SELECT antigo, que exporta
+    HR_GUARITA nas duas colunas e muda a hora de alguns CVs). O fechamento continua com a
+    entrada no pátio, mas a importação avisa para trocar o SELECT."""
+    issues = {}
+    for unit in GUARITA_UNITS:
+        rows = [record for record in records if record["unit_code"] == unit and record["patio_at"]]
+        if len(rows) < GUARITA_CHECK_MIN_ROWS:
+            continue
+        with_guarita = [record for record in rows if record["guarita_at"]]
+        if not with_guarita:
+            issues[unit] = "missing"
+        elif len(with_guarita) == len(rows) and all(record["guarita_at"] == record["patio_at"] for record in rows):
+            issues[unit] = "copied"
+    return issues
 
 
 def parse_weighing_file(file_bytes: bytes, filename: str = "pesagem.xlsx") -> dict:
