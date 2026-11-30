@@ -1549,3 +1549,20 @@ select.eq-status { cursor: pointer; }
 .fd-fleet.is-waiting { color: #6e4595; background: #f3edfa; border-color: #d8c5eb; }
 .fd-fleet.is-maintenance { color: #ac3535; background: #fff0ee; border-color: #f0ceca; }
 .fd-fleet.is-stopped { color: #94500e; background: #fff0df; border-color: #ecc69e; }
+
+/* Detalhes da frente: blocos alinhados pelo topo (com muitas observações, "Dados da frente" não
+   estica nem espalha os campos); observações livres, sem selo de pontos. */
+.fd-cols { align-items: start; }
+.fd-section, .fd-data-form { align-content: start; }
+.fd-notes #field-front-note-history { max-height: 260px; }
+.ffc-notes-label { color: #52636c; }
+
+
+/* Tipo do equipamento na manutenção: Colhedora, Transbordo ou CH. */
+.eq-kind-tag { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0 6px; min-height: 16px; color: #fff; background: #5b6f76; border-radius: 4px; font-size: 9px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
+.eq-kind-tag.is-harvester { background: #2f6b52; }
+.eq-kind-tag.is-transshipment { background: #3b6fa8; }
+.eq-kind-tag.is-truck { background: #8a5a1c; }
+.fd-fleet .eq-kind-tag { margin-right: 6px; }
+.eq-detail-grid dd .eq-kind-tag { justify-self: start; }
+.ffc-eq .eq-kind-tag { max-width: none; overflow: visible; color: #fff; }

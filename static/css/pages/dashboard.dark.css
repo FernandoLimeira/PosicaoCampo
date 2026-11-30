@@ -283,3 +283,8 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .fd-fleet.is-waiting { color: #9a74be; background: #241f2a; border-color: #48424d; }
 .fd-fleet.is-maintenance { color: #cf6363; background: #2c2120; border-color: #4c4241; }
 .fd-fleet.is-stopped { color: #e1b286; background: #28221d; border-color: #544d47; }
+.ffc-notes-label { color: #a5a5a5; }
+.eq-kind-tag { color: #ffffff; background: #3d3d3d; }
+.eq-kind-tag.is-harvester { background: #3b8767; }
+.eq-kind-tag.is-truck { background: #96682c; }
+.ffc-eq .eq-kind-tag { color: #ffffff; }

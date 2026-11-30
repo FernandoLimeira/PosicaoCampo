@@ -45,11 +45,10 @@ function fieldNotePreview(front, view) {
   if (!highlights.length) return '';
   const points = highlights.map(fieldObservationPoint).join('');
   const remaining = Math.max(0, summary.highlight_count - highlights.length);
-  const total = summary.highlight_count || highlights.length;
-  // Na lista de frentes: título com o total de pontos, os pontos e o atalho para o resumo.
-  return `<span class="ffc-notes-label">${historical ? 'Observações' : 'Pontos em aberto'} <b>${total}</b></span>
-    <ul class="field-observation-points" aria-label="Observações${historical ? '' : ' em destaque'} da Frente ${escapeHtml(front)}">${points}</ul>
-    <small>${remaining ? `+ ${remaining} ponto${remaining === 1 ? '' : 's'}${historical ? '' : ' em aberto'} · ` : ''}${historical ? 'Ver observações até o fechamento' : 'Ver resumo dos acontecimentos'}</small>`;
+  // Na lista de frentes: as observações mais recentes e o atalho para ver todas.
+  return `<span class="ffc-notes-label">Observações</span>
+    <ul class="field-observation-points" aria-label="Observações da Frente ${escapeHtml(front)}">${points}</ul>
+    <small>${remaining ? `+ ${remaining} observaç${remaining === 1 ? 'ão' : 'ões'} · ` : ''}${historical ? 'Ver observações até o fechamento' : 'Ver todas'}</small>`;
 }
 
 async function refreshFieldFrontNotes(unitCode = units[selectedUnitIndex]?.code) {
@@ -93,7 +92,6 @@ function fieldFrontNoteForm() {
     <label for="field-front-note-text">Nova observação
       <textarea id="field-front-note-text" name="text" rows="2" maxlength="1500" required placeholder="Descreva a ocorrência, a ação necessária ou a previsão de retorno."></textarea>
     </label>
-    <label class="field-front-highlight-option"><input type="checkbox" name="highlighted" checked /> Mostrar como ponto em aberto no painel</label>
     <div class="field-front-note-actions">
       <small id="field-front-note-state" role="status" aria-live="polite"></small>
       <button class="modal-button save" type="submit">Salvar observação</button>
@@ -276,7 +274,7 @@ function fieldFrontNotesHistory(data, page = 1, summaryOnly = false, historical 
   const visibleEntries = summaryOnly ? entries : entries.slice(start, start + FIELD_FRONT_NOTES_PAGE_SIZE);
   const body = visibleEntries.map(entry => `<li class="field-front-note-event">
     <div class="field-front-note-copy">${fieldObservationText(entry.text)}</div>
-      ${!summaryOnly && !historical && canEditModule('dashboard') ? `<button type="button" class="field-note-action" data-field-note-id="${entry.id}" data-field-note-action="${entry.resolved_at ? 'reopen' : entry.highlighted ? 'resolve' : 'highlight'}">${entry.resolved_at ? 'Reabrir ponto' : entry.highlighted ? 'Concluir ponto' : 'Destacar ponto'}</button>` : ''}
+      ${!summaryOnly && !historical && canEditModule('dashboard') ? `<button type="button" class="field-note-action" data-field-note-id="${entry.id}" data-field-note-action="${entry.resolved_at ? 'reopen' : entry.highlighted ? 'resolve' : 'highlight'}">${entry.resolved_at || !entry.highlighted ? 'Mostrar no painel' : 'Tirar do painel'}</button>` : ''}
   </li>`).join('');
   const pagination = !summaryOnly && (data.total > FIELD_FRONT_NOTES_PAGE_SIZE || entries.length > FIELD_FRONT_NOTES_PAGE_SIZE || data.next_cursor)
     ? `<nav class="field-notes-pagination" aria-label="Páginas das observações">
@@ -335,8 +333,8 @@ function openFieldFrontDetails(index, summaryOnly = false) {
         <div><dt>Setor</dt><dd>${escapeHtml(sector || '—')}</dd></div>
         <div><dt>ATR</dt><dd>${escapeHtml(atr || calculated || '—')}</dd></div>
       </dl>`;
-  const notes = `<section class="fd-section fd-notes" aria-label="Pontos e observações">
-      <h3>Pontos e observações</h3>
+  const notes = `<section class="fd-section fd-notes" aria-label="Observações">
+      <h3>Observações</h3>
       ${summaryOnly || view.historical ? '' : fieldFrontNoteForm()}
       <div id="field-front-note-history"></div>
     </section>`;
@@ -349,15 +347,17 @@ function openFieldFrontDetails(index, summaryOnly = false) {
       <span id="field-front-current-status" class="field-status-chip ${statusClass}">${escapeHtml(status)}</span>
     </header>
     ${summaryOnly ? notes : `<div class="fd-cols">
-      <section class="fd-section"><h3>Dados da frente</h3>${data}</section>
+      <div class="fd-col">
+        <section class="fd-section"><h3>Dados da frente</h3>${data}</section>
+        ${fieldFrontEquipmentSection(unit.code, front)}
+      </div>
       ${notes}
-    </div>
-    ${fieldFrontEquipmentSection(unit.code, front)}`}`;
+    </div>`}`;
   const context = { unit: unit.code, front, sector, index, summaryOnly, unitSnapshot: clone(unit),
     historical: view.historical, cutoff: view.cutoff, version: view.meta?.version ?? null, calculatedAtr: calculated };
   activeFieldFrontContext = context;
   const title = document.querySelector('#field-front-detail-title');
-  if (title) title.textContent = summaryOnly ? `Pontos da Frente ${front}` : `Frente ${front}`;
+  if (title) title.textContent = summaryOnly ? `Observações da Frente ${front}` : `Frente ${front}`;
   openModal('field-front-detail-modal');
   loadFieldFrontHistory(context);
 }
@@ -413,7 +413,7 @@ function setupFieldNotesEvents() {
       await apiRequest('/api/front-notes', {
         method: 'POST',
         body: JSON.stringify({ unit: context.unit, front: context.front, sector: context.sector,
-          text: data.get('text'), highlighted: data.get('highlighted') === 'on' })
+          text: data.get('text'), highlighted: true })
       });
       if (activeFieldFrontContext !== context) return;
       form.querySelector('textarea[name="text"]').value = '';
@@ -462,10 +462,10 @@ function setupFieldNotesEvents() {
       if (activeFieldFrontContext !== context) return;
       const updates = await Promise.allSettled([loadFieldFrontHistory(context), refreshFieldFrontNotes(context.unit)]);
       const failed = updates.some(update => update.status === 'rejected');
-      showToast(failed ? 'Ponto atualizado. Atualize a tela para consultar a tabela.'
-        : action === 'resolve' ? 'Ponto concluído e mantido no histórico.' : 'Ponto destacado na tabela.', failed);
+      showToast(failed ? 'Observação atualizada. Atualize a tela para conferir o painel.'
+        : action === 'resolve' ? 'Observação tirada do painel (continua no histórico).' : 'Observação mostrada no painel.', failed);
     } catch (error) {
-      showToast(error.message || 'Não foi possível atualizar o ponto.', true);
+      showToast(error.message || 'Não foi possível atualizar a observação.', true);
     } finally {
       button.disabled = false;
     }

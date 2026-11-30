@@ -20,7 +20,7 @@ async function main() {
   vm.runInContext(`fieldFrontNotesSummary = {'1': { count: 5, highlight_count: 4,
     highlights: points.map((text, id) => ({id, text})) }};`, ctx);
   const preview = ctx.fieldNotePreview('01', 0);
-  for (const text of ['Manutenção', 'Aguardar transbordo', 'Retorno às 15h', '+ 1 ponto em aberto']) assert(preview.includes(text));
+  for (const text of ['Manutenção', 'Aguardar transbordo', 'Retorno às 15h', '+ 1 observação']) assert(preview.includes(text));
   assert(!preview.includes('<script>'));
   assert(preview.includes('&lt;script&gt;'));
   assert(preview.includes('<ul class="field-observation-points"'));
@@ -36,11 +36,11 @@ async function main() {
   assert(!ctx.fieldObservationPoint({ text: extensive }).includes(extensive));
   assert(ctx.fieldObservationText('Primeiro ponto\nSegundo ponto\nTerceiro ponto\nQuarto ponto').includes('<details'));
   assert(ctx.fieldObservationPoint({ text: 'Manutenção\r\nRetorno previsto às 15h' }).includes('Manutenção\nRetorno previsto às 15h'));
-  assert(ctx.fieldFrontNoteForm().includes('name="highlighted" checked'));
+  assert(!ctx.fieldFrontNoteForm().includes('name="highlighted"'), 'A observação é livre e sempre aparece no painel');
   const history = ctx.fieldFrontNotesHistory({ entries: [{ id: 1, text: '<b>Observação</b>\nRetorno previsto às 15h.', author: 'Nome do analista oculto',
     sector: '101', shift: 'B', highlighted: true, resolved_at: 1, created_at: 1 }], total: 1 });
   assert(!history.includes('Concluído'));
-  assert(history.includes('Reabrir ponto'));
+  assert(history.includes('Mostrar no painel'));
   assert(!history.includes('<b>Observação</b>'));
   assert(!history.includes('Nome do analista oculto'), 'O popup mostra somente o conteúdo e o contexto da observação');
   assert(history.includes('&lt;b&gt;Observação&lt;/b&gt;\nRetorno previsto às 15h.'));
@@ -71,7 +71,7 @@ async function main() {
   ctx.openFieldFrontDetails(0, true);
   assert.equal(openedContext.summaryOnly, true);
   assert(!elements.get('#field-front-detail-content').innerHTML.includes('<form'));
-  assert(elements.get('#field-front-detail-content').innerHTML.includes('<h3>Pontos e observações</h3>'));
+  assert(elements.get('#field-front-detail-content').innerHTML.includes('<h3>Observações</h3>'));
   ctx.openModal = openModal;
   ctx.loadFieldFrontHistory = loadHistory;
 

@@ -43,6 +43,19 @@ function frontEquipment(code, front) {
   return unitEquipment(code).filter(item => item.front_key && item.front_key === key);
 }
 
+// Etiqueta do tipo na manutenção: Colhedora, Transbordo ou CH (caminhão).
+const EQUIPMENT_KIND_TAGS = {
+  COLHEDORA: ['Colhedora', 'is-harvester'],
+  'TRATOR TRANSBORDO': ['Transbordo', 'is-transshipment'],
+  'CAMINHÃO': ['CH', 'is-truck'],
+  APOIO: ['Apoio', 'is-support']
+};
+
+function equipmentKindTag(kind) {
+  const [label, tone] = EQUIPMENT_KIND_TAGS[kind] || [String(kind || 'Outro'), 'is-other'];
+  return `<span class="eq-kind-tag ${tone}" title="${escapeHtml(kind || '')}">${escapeHtml(label)}</span>`;
+}
+
 function equipmentTone(group) {
   return ['active', 'waiting', 'maintenance', 'stopped'].includes(group) ? group : 'stopped';
 }
@@ -78,7 +91,7 @@ function fieldMaintenanceChips(code, front) {
   return `<span class="ffc-eq-label">Em manutenção</span>${items.map(item => {
     const late = item.bo?.forecast_at && item.bo.forecast_at < now;
     return `<button type="button" class="ffc-eq${late ? ' is-late' : ''}" data-eq-detail="${escapeHtml(item.fleet)}" title="${escapeHtml(equipmentProblemText(item, code))}" aria-label="${escapeHtml(`Equipamento ${item.fleet} em manutenção: ${item.bo?.description || 'ver detalhe'}`)}">
-      <b>${escapeHtml(item.fleet)}</b><span>${escapeHtml(item.bo?.description || item.kind)}</span></button>`;
+      ${equipmentKindTag(item.kind)}<b>${escapeHtml(item.fleet)}</b><span>${escapeHtml(item.bo?.description || 'sem descrição')}</span></button>`;
   }).join('')}`;
 }
 
@@ -153,7 +166,7 @@ function fieldFrontEquipmentSection(code, front) {
       : `<div class="fd-fleets">${items.map(item => {
         const tip = item.group === 'maintenance' ? equipmentProblemText(item, code)
           : `${item.fleet} · ${item.kind}${item.implement ? ` · implemento ${item.implement}` : ''} · ${item.status}\nClique para ver o detalhe`;
-        return `<button type="button" class="fd-fleet eq-fleet-link is-${equipmentTone(item.group)}" data-eq-detail="${escapeHtml(item.fleet)}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(`Equipamento ${item.fleet}, ${item.status}. Ver detalhe`)}">${escapeHtml(item.fleet)}</button>`;
+        return `<button type="button" class="fd-fleet eq-fleet-link is-${equipmentTone(item.group)}" data-eq-detail="${escapeHtml(item.fleet)}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(`Equipamento ${item.fleet}, ${item.kind}, ${item.status}. Ver detalhe`)}">${item.group === 'maintenance' ? equipmentKindTag(item.kind) : ''}${escapeHtml(item.fleet)}</button>`;
       }).join('')}</div>`;
   return `<section class="fd-section eq-section" aria-label="Equipamentos da frente" data-eq-front="${escapeHtml(front)}">
     <h3>Equipamentos ${items.length ? `<span class="eq-summary">${equipmentSummaryChips(items)}</span>` : ''}</h3>${body}</section>`;
@@ -182,7 +195,7 @@ function equipmentDetailHtml(code, item) {
     </section>`;
   };
   return `<dl class="eq-detail-grid is-head">
-      ${field('Tipo', escapeHtml(item.kind))}
+      ${field('Tipo', `${equipmentKindTag(item.kind)} ${escapeHtml(item.kind)}`)}
       ${field('Frente', item.front ? `Frente ${escapeHtml(item.front)}` : 'Reserva')}
       ${field('Implemento acoplado', escapeHtml(item.implement || '—'))}
       ${field('Situação', equipmentStatusControl(code, item))}

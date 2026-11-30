@@ -39,7 +39,7 @@ _KIND_ALIASES = {
     "colhedora": "COLHEDORA", "colhedeira": "COLHEDORA", "cd": "COLHEDORA", "col": "COLHEDORA",
     "trator transbordo": "TRATOR TRANSBORDO", "transbordo": "TRATOR TRANSBORDO", "trator": "TRATOR TRANSBORDO",
     "tt": "TRATOR TRANSBORDO", "tb": "TRATOR TRANSBORDO",
-    "caminhao": "CAMINHÃO", "cm": "CAMINHÃO", "cv": "CAMINHÃO", "caminhao cv": "CAMINHÃO",
+    "caminhao": "CAMINHÃO", "cm": "CAMINHÃO", "cv": "CAMINHÃO", "ch": "CAMINHÃO", "caminhao cv": "CAMINHÃO",
     "apoio": "APOIO", "outro": "OUTRO", "outros": "OUTRO",
 }
 _STATUS_ALIASES = {
