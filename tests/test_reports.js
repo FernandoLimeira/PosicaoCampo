@@ -161,7 +161,8 @@ async function main() {
   refresh.ctx.setReportUnit('NRD');
   resolvePosition({ units: [{ code: 'PPT', observation: 'PPT atualizado' }], meta: { PPT: { version: 2 } } });
   await refreshing;
-  assert.deepEqual(requests, ['/api/units?unit=PPT', '/api/weighings/summary?unit=PPT', '/api/front-notes?unit=NRD']);
+  assert.deepEqual(requests, ['/api/units?unit=PPT', '/api/weighings/summary?unit=PPT', '/api/front-notes?unit=NRD',
+    '/api/front-equipment?unit=NRD']);
   assert.equal(refresh.ctx.getReportUnit(), 'NRD');
   assert(!refreshButton.disabled);
   assert.equal(vm.runInContext('units[0].observation', refresh.ctx), 'PPT atualizado');

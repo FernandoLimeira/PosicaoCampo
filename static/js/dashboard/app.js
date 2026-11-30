@@ -44,6 +44,7 @@ function setupEvents() {
           await refreshFieldFrontNotes(code).catch(error => console.warn('Não foi possível atualizar o acompanhamento.', error));
         }
       } else renderDashboard();
+      if (getReportUnit() === code) await loadFrontEquipment(code);
       showToast(`Dados de ${code} atualizados.`);
     } catch (error) {
       console.error(error);
@@ -66,8 +67,10 @@ function setupEvents() {
       renderDashboard();
       refreshFieldFrontNotes().catch(error => console.error('Falha ao consultar observações.', error));
     }
+    loadFrontEquipment();
   });
   setupFieldNotesEvents();
+  setupFrontEquipmentEvents();
   setupEditorEvents();
   setupManagementReportEvents();
 }
@@ -84,6 +87,7 @@ async function initializeApp() {
     } catch (sectorError) {
       console.warn('Não foi possível carregar a base de setores.', sectorError);
     }
+    loadFrontEquipment();
     try {
       await refreshFieldFrontNotes();
     } catch (noteError) {

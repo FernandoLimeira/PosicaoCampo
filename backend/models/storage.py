@@ -27,7 +27,7 @@ PRODUCTION_TABLES = (
     "production_fert_equipment", "production_fert_radius", "production_fert_plans", "production_fert_events",
     "production_fert_week", "production_fert_settings",
 )
-DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_weighings", "field_sql_queries") + PRODUCTION_TABLES
+DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_weighings", "field_sql_queries") + PRODUCTION_TABLES
 USER_REFERENCES = (
     ("units", "updated_by"), ("unit_history", "user_id"),
     ("sector_base", "updated_by"), ("sacarose_positions", "updated_by"),
@@ -251,6 +251,8 @@ def initialize_databases():
             # Import local: front_notes importa storage (connection) no nível superior.
             from .front_notes import initialize_front_notes
             initialize_front_notes(conn)
+            from .front_equipment import initialize_front_equipment
+            initialize_front_equipment(conn)
             legacy_layouts = _copy_legacy(conn) if config.LEGACY_DB_PATH.is_file() else False
             _upgrade_user_profile(conn)
             _upgrade_user_access_schema(conn)
@@ -765,6 +767,8 @@ def _upgrade_operational_schema(conn):
     # Import local: front_notes importa storage (connection) no nível superior.
     from .front_notes import initialize_front_notes
     initialize_front_notes(conn)
+    from .front_equipment import initialize_front_equipment
+    initialize_front_equipment(conn)
     _create_return_soil_wet_table(conn)
     _create_field_weighing_table(conn)
     _reset_stale_fert_tables(conn)
@@ -1093,6 +1097,23 @@ CREATE TABLE IF NOT EXISTS field_weighings (
     imported_by INTEGER,
     imported_at INTEGER NOT NULL,
     PRIMARY KEY (unit_code, release_no)
+);
+
+CREATE TABLE IF NOT EXISTS field_front_equipment (
+    unit_code TEXT NOT NULL,
+    fleet TEXT NOT NULL COLLATE NOCASE,
+    kind TEXT NOT NULL,
+    front_key TEXT NOT NULL DEFAULT '',
+    front_label TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'EM ATIVIDADE',
+    bo_number TEXT NOT NULL DEFAULT '',
+    bo_description TEXT NOT NULL DEFAULT '',
+    bo_opened_at INTEGER,
+    bo_forecast_at INTEGER,
+    source TEXT NOT NULL DEFAULT 'select',
+    updated_by INTEGER,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (unit_code, fleet)
 );
 
 CREATE TABLE IF NOT EXISTS field_sql_queries (

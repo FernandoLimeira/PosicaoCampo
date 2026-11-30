@@ -368,9 +368,14 @@ function unitCard(unit, view) {
     return `<button type="button" class="field-filter-button${selected ? ' is-selected' : ''}" data-field-filter="${filter}" aria-pressed="${selected}">
       <span>${label}</span><b class="field-filter-count">${count}</b></button>`;
   }).join('');
+  // Situação editável direto na tabela (mesmo salvamento do "Ver"): só na posição atual.
+  const statusEditable = canEditModule('dashboard') && serverStateReady && !view?.historical;
   const rows = unit.rows.length
     ? unit.rows.map(([front, sector, color, status, atr = ''], index) => {
       const statusClass = fieldDashboardStatusClass(status);
+      const statusHtml = statusEditable
+        ? `<button type="button" class="field-status-chip is-editable ${statusClass}" data-field-status-index="${index}" aria-haspopup="menu" aria-expanded="false" aria-label="Situação da Frente ${escapeHtml(front)}: ${escapeHtml(status)}. Clique para alterar" title="${escapeHtml(status)} · clique para alterar"><span class="field-status-text">${escapeHtml(status)}</span><i class="field-status-caret" aria-hidden="true"></i></button>`
+        : `<span class="field-status-chip ${statusClass}" title="${escapeHtml(status)}"><span class="field-status-text">${escapeHtml(status)}</span></span>`;
       const group = getFieldStatus(status).group === 'active' ? 'active' : 'attention';
       const farm = fieldFarmFromSector(sector);
       const weighedAtr = atr ? '' : weighingFrontAtr(unit.code, front, view ? view.summary : weighingSummary);
@@ -379,8 +384,9 @@ function unitCard(unit, view) {
         <td data-label="Frente" class="field-front-id-cell"><span class="front-cell"><i class="status-dot ${escapeHtml(color)}" aria-hidden="true"></i><strong>${escapeHtml(front)}</strong></span></td>
         <td data-label="Setor" class="field-sector-cell">${escapeHtml(sector)}</td>
         <td data-label="Fazenda" class="field-farm-cell" title="${escapeHtml(farm.note || farm.name)}">${escapeHtml(farm.name)}</td>
-        <td data-label="Status" class="field-front-status-cell"><span class="field-status-chip ${statusClass}">${escapeHtml(status)}</span></td>
+        <td data-label="Status" class="field-front-status-cell">${statusHtml}</td>
         <td data-label="ATR" class="field-atr-cell"${weighedAtr ? ' title="ATR da balança (Entrega CTT)"' : ''}>${escapeHtml(atr || weighedAtr || '—')}</td>
+        <td data-label="Equipamentos" class="field-equipment-cell" data-eq-front-cell="${escapeHtml(front)}">${fieldEquipmentCell(unit.code, front)}</td>
         <td data-label="Observações" class="field-observation-cell" data-field-summary-index="${index}" tabindex="0" aria-label="Ver acontecimentos${view?.historical ? '' : ' em aberto'} da Frente ${escapeHtml(front)}">${fieldNotePreview(front, view)}</td>
         <td data-label="Detalhes" class="field-front-action-cell"><button type="button" class="field-front-details-button" data-field-front-index="${index}" aria-label="Ver detalhes da Frente ${escapeHtml(front)}" title="Ver detalhes da Frente ${escapeHtml(front)}">Ver</button></td>
       </tr>`;
@@ -396,6 +402,7 @@ function unitCard(unit, view) {
         <section class="dashboard-block unit-main-block" aria-labelledby="field-fronts-title">
           <header class="field-list-heading">
             <h3 id="field-fronts-title">Frentes de campo</h3>
+            <button type="button" class="field-equipment-open" data-eq-open title="Equipamentos das frentes: cadastro, situação, B.O. e importação do SELECT">Equipamentos</button>
             <div class="field-search" role="search" aria-label="Buscar frentes de campo">
               <label class="field-search-label" for="field-front-search">
                 <span class="field-search-icon" aria-hidden="true"></span>
@@ -413,9 +420,9 @@ function unitCard(unit, view) {
 
           <div class="table-wrap status-table-wrap">
             <table class="data-table field-data-table">
-              <thead><tr><th scope="col">Frente</th><th scope="col">Setor</th><th scope="col">Fazenda</th><th scope="col">Status</th><th scope="col">ATR</th><th scope="col">Observações</th><th scope="col">Ação</th></tr></thead>
-              <tbody>${rows || `<tr class="field-table-empty"><td colspan="7">${empty}</td></tr>`}
-                <tr class="field-filter-empty" hidden><td colspan="7">Nenhuma frente encontrada para este filtro.</td></tr>
+              <thead><tr><th scope="col">Frente</th><th scope="col">Setor</th><th scope="col">Fazenda</th><th scope="col">Status</th><th scope="col">ATR</th><th scope="col">Equip.</th><th scope="col">Observações</th><th scope="col">Ação</th></tr></thead>
+              <tbody>${rows || `<tr class="field-table-empty"><td colspan="8">${empty}</td></tr>`}
+                <tr class="field-filter-empty" hidden><td colspan="8">Nenhuma frente encontrada para este filtro.</td></tr>
               </tbody>
             </table>
           </div>
@@ -509,6 +516,11 @@ function setupFieldViewEvents() {
     applyFieldViewFilters();
   });
   fieldView?.addEventListener('click', event => {
+    const statusButton = event.target.closest('[data-field-status-index]');
+    if (statusButton && fieldView.contains(statusButton)) {
+      toggleFieldStatusMenu(statusButton);
+      return;
+    }
     const summaryCell = event.target.closest('[data-field-summary-index]');
     if (summaryCell && fieldView.contains(summaryCell) && !event.target.closest('details, button, a')) {
       openFieldFrontDetails(Number(summaryCell.dataset.fieldSummaryIndex), true);
@@ -530,9 +542,16 @@ function setupFieldViewEvents() {
       return;
     }
     const button = event.target.closest('[data-field-filter]');
-    if (!button || !fieldView.contains(button)) return;
-    fieldViewFilter = button.dataset.fieldFilter;
-    applyFieldViewFilters();
+    if (button && fieldView.contains(button)) {
+      fieldViewFilter = button.dataset.fieldFilter;
+      applyFieldViewFilters();
+      return;
+    }
+    // Clique no restante da linha (frente, setor, fazenda, ATR) abre os detalhes da frente.
+    const row = event.target.closest('.field-front-row');
+    if (row && fieldView.contains(row) && !event.target.closest('button, a, input, details')) {
+      openFieldFrontDetails(Number(row.dataset.fieldFrontIndex));
+    }
   });
   fieldView?.addEventListener('keydown', event => {
     if (!['Enter', ' '].includes(event.key) || !event.target.matches('[data-field-summary-index]')) return;

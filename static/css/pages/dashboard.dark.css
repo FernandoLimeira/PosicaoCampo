@@ -152,3 +152,75 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .uc-metric { background: #282828; }
 .uc-metric strong { color: #cccccc; }
 .uc-corrected { background: #3b3729; color: #e9d8a5; }
+.field-data-table .field-status-chip.is-editable:focus-visible { outline: 2px solid #3b9c71; }
+.field-data-table .field-front-row:hover td { background: #262626; }
+.field-status-menu { background: #2a2a2a; border: 1px solid #464646; }
+.field-status-menu-head { border-bottom: 1px solid #424242; }
+.field-status-menu-head strong { color: #d2d2d2; }
+.field-status-menu-head small { color: #999999; }
+.field-status-menu-group > small { color: #999999; }
+.field-status-option { background: #272727; color: #b5b5b5; border: 1px solid #434343; }
+.field-status-option.is-active { color: #8dddba; }
+.field-status-option.is-wet { color: #dec17a; }
+.field-status-option.is-stopped { color: #cf6363; }
+.field-status-option.is-moving { color: #76abdd; }
+.field-status-option.is-blocked { color: #e1b286; }
+.field-status-option.is-waiting { color: #9a74be; }
+.field-status-option.is-current { background: #242424; }
+.field-status-menu-state { color: #999999; }
+@media (min-width: 1051px) {
+  .field-data-table .field-front-row:hover .field-front-details-button { background: #1b251f; border-color: #4d5b55; }
+}
+.field-equipment-open { color: #9bd3bc; background: #242424; border: 1px solid #414d47; }
+.field-equipment-open:hover { background: #1a241e; border-color: #4d5b55; }
+.eq-cell { color: #c2c2c2; }
+.eq-cell.is-empty { color: #999999; }
+.eq-alert { color: #cf6363; background: #2c2120; border: 1px solid #4c4241; }
+.eq-empty { color: #999999; background: #272727; border: 1px dashed #464646; }
+.eq-chip { color: #acacac; background: #242424; border: 1px solid #444444; }
+.eq-chip.is-active { color: #8dddba; background: #1d2822; border-color: #414d46; }
+.eq-chip.is-waiting { color: #9a74be; background: #241f2a; border-color: #48424d; }
+.eq-chip.is-maintenance { color: #cf6363; background: #2c2120; border-color: #4c4241; }
+.eq-chip.is-stopped { color: #e1b286; background: #28221d; border-color: #544d47; }
+.eq-status { border: 1px solid #444444; background: #252525; color: #a0a0a0; }
+.eq-status.is-active { color: #8dddba; background: #1d2822; border-color: #414d46; }
+.eq-status.is-waiting { color: #9a74be; background: #241f2a; border-color: #48424d; }
+.eq-status.is-maintenance { color: #cf6363; background: #2c2120; border-color: #4c4241; }
+.eq-status.is-stopped { color: #e1b286; background: #28221d; border-color: #544d47; }
+.eq-icon-button { color: #a5a5a5; border: 1px solid #444444; }
+.eq-icon-button:hover { color: #d2d2d2; background: #232323; }
+.eq-icon-button.is-danger:hover { color: #cf6363; background: #2c2120; border-color: #4c4241; }
+.eq-modal-import small { color: #999999; }
+.eq-tag { color: #e1b286; background: #28221d; }
+.eq-form { background: #272727; border: 1px solid #464646; }
+.eq-form > header strong { color: #d2d2d2; }
+.eq-form > header small { color: #999999; }
+.eq-form-grid .field > span { color: #a5a5a5; }
+.eq-form-bo { border: 1px solid #4c4241; background: #292929; }
+.eq-form-bo legend { color: #d26c6c; }
+.eq-form-state { color: #cf6363; }
+.eq-filters input[type="search"] { border: 1px solid #464646; }
+.eq-only-down { color: #acacac; }
+.eq-filters small { color: #999999; }
+.eq-filter-empty { color: #999999; }
+.eq-table-wrap { border: 1px solid #454545; }
+.eq-table th { color: #a5a5a5; background: #252525; border-bottom: 1px solid #454545; }
+.eq-table td { border-top: 1px solid #404040; }
+.eq-table tr.is-first td { border-top-color: #464646; }
+.eq-table tbody tr:hover td { background: #272727; }
+.eq-row.is-maintenance td { background: #292929; }
+.eq-row.is-maintenance:hover td { background: #2d2220; }
+.eq-col-front b { color: #d2d2d2; }
+.eq-col-fleet { color: #d2d2d2; }
+.eq-col-kind { color: #a5a5a5; }
+.eq-bo-none { color: #999999; }
+.eq-bo-line b { color: #d26c6c; }
+.eq-bo-text { color: #c2c2c2; }
+.eq-bo-when { color: #999999; }
+.eq-bo-when.is-late { color: #cf6363; }
+.eq-tag { color: #e1b286; background: #28221d; }
+@media (max-width: 720px) {
+  .eq-table tr { border-top: 1px solid #404040; }
+  .eq-table tr.is-first { border-top-color: #464646; }
+  .eq-table tr.eq-row.is-maintenance { background: #292929; }
+}

@@ -130,6 +130,130 @@ async function saveFieldFrontStatus(context, status) {
   renderDashboard();
 }
 
+// Menu de situação da tabela: clique no status da frente → escolhe → salva (saveFieldFrontStatus,
+// o mesmo do "Ver"). Fica no <body> com posição fixa porque a tabela recorta o que passa dela.
+const FIELD_STATUS_MENU_GROUPS = [['active', 'Em operação'], ['wet', 'Solo úmido'], ['stopped', 'Parada']];
+let fieldStatusMenuState = null;
+
+function fieldStatusMenuElement() {
+  let menu = document.querySelector('#field-status-menu');
+  if (!menu) {
+    menu = document.createElement('div');
+    menu.id = 'field-status-menu';
+    menu.className = 'field-status-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    document.body.appendChild(menu);
+    menu.addEventListener('click', event => {
+      const option = event.target.closest('[data-field-status-option]');
+      if (option && !option.disabled) chooseFieldStatus(option.dataset.fieldStatusOption);
+    });
+    menu.addEventListener('keydown', event => {
+      const items = [...menu.querySelectorAll('[data-field-status-option]:not([disabled])')];
+      const current = items.indexOf(document.activeElement);
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const next = (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items[next]?.focus();
+      } else if (event.key === 'Escape' || event.key === 'Tab') {
+        if (event.key === 'Escape') event.preventDefault();
+        closeFieldStatusMenu(event.key === 'Escape');
+      }
+    });
+    document.addEventListener('click', event => {
+      const state = fieldStatusMenuState;
+      if (state && !state.saving && !menu.contains(event.target) && !event.target.closest('[data-field-status-index]')) closeFieldStatusMenu();
+    });
+    window.addEventListener('resize', () => closeFieldStatusMenu());
+    window.addEventListener('scroll', () => { if (!fieldStatusMenuState?.saving) closeFieldStatusMenu(); }, true);
+  }
+  return menu;
+}
+
+function fieldStatusMenuHtml(front, status) {
+  const current = normalizeStatus(status);
+  const groups = FIELD_STATUS_MENU_GROUPS.map(([group, label]) => {
+    const options = statusOptions.filter(option => option.group === group);
+    if (!options.length) return '';
+    return `<div class="field-status-menu-group" role="group" aria-label="${escapeHtml(label)}">
+      <small>${escapeHtml(label)}</small>
+      ${options.map(option => {
+        const selected = option.label === current;
+        return `<button type="button" role="menuitemradio" aria-checked="${selected}" class="field-status-option ${fieldDashboardStatusClass(option.label)}${selected ? ' is-current' : ''}" data-field-status-option="${escapeHtml(option.label)}">
+          <span>${escapeHtml(option.label)}</span>${selected ? '<b>atual</b>' : ''}</button>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+  return `<header class="field-status-menu-head"><strong>Frente ${escapeHtml(front)}</strong><small>Escolha a nova situação</small></header>
+    ${groups}<p class="field-status-menu-state" role="status" aria-live="polite"></p>`;
+}
+
+function positionFieldStatusMenu(menu, trigger) {
+  const anchor = trigger.getBoundingClientRect();
+  const panel = menu.getBoundingClientRect();
+  const gap = 6;
+  const below = anchor.bottom + gap + panel.height <= window.innerHeight - 12;
+  const top = below ? anchor.bottom + gap : Math.max(12, anchor.top - gap - panel.height);
+  const left = Math.max(12, Math.min(anchor.left, window.innerWidth - panel.width - 12));
+  menu.style.top = `${top}px`;
+  menu.style.left = `${left}px`;
+}
+
+function closeFieldStatusMenu(restoreFocus = false) {
+  const state = fieldStatusMenuState;
+  if (!state || state.saving) return;
+  fieldStatusMenuState = null;
+  const menu = document.querySelector('#field-status-menu');
+  if (menu) menu.hidden = true;
+  state.trigger?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && state.trigger?.isConnected) state.trigger.focus();
+}
+
+function toggleFieldStatusMenu(trigger) {
+  const index = Number(trigger.dataset.fieldStatusIndex);
+  if (fieldStatusMenuState?.trigger === trigger) { closeFieldStatusMenu(); return; }
+  if (fieldStatusMenuState?.saving) return;
+  closeFieldStatusMenu();
+  const view = managementReportView();
+  const unit = view.unit;
+  const row = unit?.rows?.[index];
+  if (!Array.isArray(row) || view.historical || !canEditModule('dashboard')) return;
+  const [front = '', sector = '', , status = ''] = row;
+  const menu = fieldStatusMenuElement();
+  menu.innerHTML = fieldStatusMenuHtml(front, status);
+  menu.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  fieldStatusMenuState = {
+    trigger, status: normalizeStatus(status), saving: false,
+    context: { unit: unit.code, front, sector, index, unitSnapshot: clone(unit), version: view.meta?.version ?? null }
+  };
+  positionFieldStatusMenu(menu, trigger);
+  (menu.querySelector('.field-status-option.is-current') || menu.querySelector('.field-status-option'))?.focus();
+}
+
+async function chooseFieldStatus(status) {
+  const state = fieldStatusMenuState;
+  if (!state || state.saving) return;
+  if (status === state.status) { closeFieldStatusMenu(true); return; }
+  const menu = document.querySelector('#field-status-menu');
+  const note = menu?.querySelector('.field-status-menu-state');
+  state.saving = true;
+  menu?.querySelectorAll('[data-field-status-option]').forEach(option => { option.disabled = true; });
+  if (note) note.textContent = 'Salvando situação…';
+  try {
+    await saveFieldFrontStatus(state.context, status);
+    state.saving = false;
+    closeFieldStatusMenu();
+    showToast(`Frente ${state.context.front}: ${status}.`);
+  } catch (error) {
+    state.saving = false;
+    menu?.querySelectorAll('[data-field-status-option]').forEach(option => { option.disabled = false; });
+    if (note) note.textContent = error.status === 409
+      ? 'A unidade foi atualizada por outro analista. Atualize a página e tente de novo.'
+      : error.message || 'Não foi possível salvar a situação.';
+  }
+}
+
 function fieldFrontNotesHistory(data, page = 1, summaryOnly = false, historical = false) {
   const entries = data?.entries || [];
   if (!entries.length) return `<p class="field-front-note-empty">${summaryOnly && !historical ? 'Nenhum acontecimento em aberto para esta frente.' : 'Nenhum registro de acompanhamento para esta frente.'}</p>`;
@@ -206,6 +330,7 @@ function openFieldFrontDetails(index, summaryOnly = false) {
       ${fieldFrontStatusForm(status)}
       ${fieldFrontNoteForm()}
     </div>`}
+    ${summaryOnly ? '' : fieldFrontEquipmentSection(unit.code, front)}
     <section class="field-front-detail-section" aria-label="${summaryOnly ? 'Observações' : 'Observações da frente'}">
       <h3>${summaryOnly ? 'Observações' : 'Observações da frente'}</h3>
       <div id="field-front-note-history"></div>

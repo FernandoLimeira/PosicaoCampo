@@ -19,6 +19,13 @@ from ...models.units import (
     save_unit,
     unit_position_before,
 )
+from ...models.front_equipment import (
+    delete_front_equipment,
+    import_front_equipment,
+    list_front_equipment,
+    save_front_equipment,
+    set_front_equipment_status,
+)
 from ...models.module_access import user_can
 from ...models.weighing_report import XLSX_MIME, build_weighing_report
 from ...models.weighings import (
@@ -29,6 +36,7 @@ from ...models.weighings import (
     weighing_summary,
 )
 from ...services.operational_shifts import shift_at
+from ...services.front_equipment_import import MAX_EQUIPMENT_UPLOAD_BYTES, parse_equipment_file
 from ...services.weighing_import import MAX_WEIGHING_UPLOAD_BYTES, parse_weighing_file
 from ..http import _multipart_file, _respond
 from ..auth import _is_admin
@@ -79,6 +87,32 @@ def handle(req):
         if not user:
             return req.unauthorized()
         return _front_notes(req)
+
+    # Equipamentos das frentes do CTT: Excel do SELECT (substitui as unidades do arquivo),
+    # lista por unidade e troca da situação com um clique.
+    if path.startswith("/api/front-equipment"):
+        if not user:
+            return req.unauthorized()
+        if path == "/api/front-equipment" and method == "GET":
+            return req.guarded(lambda: req.json(HTTPStatus.OK, list_front_equipment(req.param("unit"))))
+        if path == "/api/front-equipment" and method in {"POST", "PUT"}:
+            return req.guarded(lambda: req.json(HTTPStatus.CREATED if method == "POST" else HTTPStatus.OK,
+                                                {"ok": True, **save_front_equipment(user, req.body())}))
+        if path == "/api/front-equipment" and method == "DELETE":
+            return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **delete_front_equipment(
+                user, req.param("unit"), req.param("fleet"))}))
+        if path == "/api/front-equipment/status" and method == "PUT":
+            return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **set_front_equipment_status(user, req.body())}))
+        if path == "/api/front-equipment/import" and method == "POST":
+            def import_equipment():
+                filename, file_bytes = _multipart_file(req.environ, max_file_bytes=MAX_EQUIPMENT_UPLOAD_BYTES)
+                parsed = parse_equipment_file(file_bytes, filename)
+                result = import_front_equipment(user, parsed["records"], filename=filename)
+                return req.json(HTTPStatus.OK, {"ok": True, **result, "sheet": parsed["sheet"],
+                                                "ignored_instances": parsed["ignored_instances"],
+                                                "columns": parsed["columns"]})
+            return req.guarded(import_equipment)
+        return req.error(HTTPStatus.METHOD_NOT_ALLOWED, "Método não permitido.")
 
     # Pesagem de cana (balança) do CTT: importação do Excel e resumo calculado.
     if path == "/api/weighings/import" and method == "POST":

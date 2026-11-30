@@ -239,6 +239,11 @@ def required_permission(path: str, method: str):
         return (("dashboard",), "view" if method == "GET" else "edit")
     if path.startswith("/api/delivery/queries/") and method in {"PUT", "DELETE"}:
         return (("dashboard",), "edit")
+    # Equipamentos das frentes do CTT (Excel do SELECT; situação editável com um clique).
+    if path == "/api/front-equipment" and method in {"GET", "POST", "PUT", "DELETE"}:
+        return (("dashboard",), "view" if method == "GET" else "edit")
+    if path in {"/api/front-equipment/import", "/api/front-equipment/status"} and method in {"POST", "PUT"}:
+        return (("dashboard",), "edit")
     if path == "/api/units/meta" and method == "GET":
         return (("sacarose",), "view")
     if path == "/api/units/sync" and method == "POST":

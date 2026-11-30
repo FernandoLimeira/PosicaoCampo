@@ -123,6 +123,16 @@ Excel do SELECT ──► services/weighing_import ──► models/weighings.im
   presentes no arquivo. Com `DT_EXTRACAO`, o corte é a última hora cheia da extração.
   Na troca de cana, o ATR entra na média da unidade que recebeu a cana.
   ATR da unidade: ATR de cada frente (cargas com ATR) ponderado pelo total processado da frente.
+- Equipamentos das frentes do CTT (`backend/models/front_equipment.py`, tabela
+  `field_front_equipment`; tela em `static/js/dashboard/front-equipment.js`): frota, tipo, frente,
+  situação e B.O. da manutenção. Entram pelo cadastro na tela (botão "Equipamentos" no bloco das
+  frentes) e/ou pelo Excel do SELECT (`services/front_equipment_import.py`: `INSTANCIA` e
+  `CD_EQUIPTO`/`FROTA` obrigatórias; tipo, `CD_FREN_TRAN`, situação, `NO_BO`, descrição, abertura
+  e previsão opcionais). Cada importação substitui só os equipamentos de SELECT das unidades do
+  arquivo; o cadastro da tela fica (se a frota vier no SELECT, passa a valer o SELECT). Com B.O. e
+  sem situação, o equipamento fica em manutenção. A situação muda com um clique; ao sair da
+  manutenção, o B.O. deixa de aparecer. Permissões: consultar com "ver" e alterar com "editar" da
+  Posição de Campo.
 
 ## Compatibilidade mantida
 
