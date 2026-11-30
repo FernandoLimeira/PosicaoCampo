@@ -110,6 +110,12 @@ function fieldFrontStatusForm(status) {
 }
 
 async function saveFieldFrontStatus(context, status) {
+  return saveFieldFrontRow(context, { status });
+}
+
+// Salva uma frente da posição (situação e, pelo "Editar" do cartão, setor e ATR) pelo mesmo
+// caminho do Preencher: a unidade inteira com a versão conhecida (conflito = outro analista salvou).
+async function saveFieldFrontRow(context, { status, sector, atr } = {}) {
   if (!canEditModule('dashboard')) throw new Error('Você não possui permissão para alterar a situação.');
   if (!statusOptions.some(option => option.label === status)) throw new Error('Situação inválida.');
   const index = units.findIndex(unit => unit.code === context.unit);
@@ -118,6 +124,8 @@ async function saveFieldFrontStatus(context, status) {
   if (index < 0 || !row || row[0] !== context.front || row[1] !== context.sector) {
     throw new Error('A frente foi alterada. Feche e abra os detalhes novamente.');
   }
+  if (sector !== undefined) row[1] = String(sector).trim();
+  if (atr !== undefined) row[4] = String(atr).trim();
   row[2] = getStatusColor(status);
   row[3] = status;
   updatedUnit.border = calculateUnitBorder(updatedUnit.rows);
@@ -127,7 +135,61 @@ async function saveFieldFrontStatus(context, status) {
   await refreshUnitsAfterSave();
   context.unitSnapshot = clone(units[index]);
   context.version = unitMeta[context.unit]?.version ?? null;
+  if (sector !== undefined) context.sector = row[1];
   renderDashboard();
+}
+
+// "Editar" do cartão da frente: setor, situação e ATR (as mesmas regras do Preencher: o ATR igual
+// ao da balança não é gravado, para seguir as próximas importações).
+let fieldFrontEditContext = null;
+
+function openFieldFrontEdit(index) {
+  const view = managementReportView();
+  const unit = view.unit;
+  const row = unit?.rows?.[index];
+  if (!Array.isArray(row) || view.historical || !canEditModule('dashboard')) return;
+  const [front = '', sector = '', , status = '', atr = ''] = row;
+  const calculated = weighingFrontAtr(unit.code, front, view.summary);
+  fieldFrontEditContext = { unit: unit.code, front, sector, index, unitSnapshot: clone(unit),
+    version: view.meta?.version ?? null, calculated };
+  document.querySelector('#field-front-edit-title').textContent = `Editar Frente ${front}`;
+  document.querySelector('#field-front-edit-content').innerHTML = `
+    <p class="ffe-unit">${escapeHtml(unit.code)} · ${escapeHtml(unit.name)}</p>
+    <div class="ffe-grid">
+      <label class="field"><span>Setor</span><input name="sector" type="text" maxlength="24" value="${escapeHtml(sector)}" placeholder="Ex.: 67620" /></label>
+      <label class="field"><span>ATR</span><input name="atr" type="text" inputmode="decimal" maxlength="12" value="${escapeHtml(atr || calculated)}" placeholder="Ex.: 135,5" title="${escapeHtml(calculated ? `ATR da balança: ${calculated}` : 'ATR da frente')}" /></label>
+      <label class="field ffe-wide"><span>Situação</span><select name="status">${statusOptionsHtml(status, true)}</select></label>
+    </div>
+    ${calculated ? `<small class="ffe-hint">ATR da balança: ${escapeHtml(calculated)}. Mantido igual, segue as próximas importações.</small>` : ''}
+    <small class="ffe-state" role="status" aria-live="polite"></small>`;
+  openModal('field-front-edit-modal');
+}
+
+async function submitFieldFrontEdit(form) {
+  const context = fieldFrontEditContext;
+  if (!context) return;
+  const button = form.querySelector('[type="submit"]');
+  const state = form.querySelector('.ffe-state');
+  const data = new FormData(form);
+  const atr = String(data.get('atr') || '').trim();
+  const sector = String(data.get('sector') || '').trim();
+  if (!sector) { state.textContent = 'Informe o setor da frente.'; return; }
+  button.disabled = true;
+  state.textContent = 'Salvando…';
+  try {
+    await saveFieldFrontRow(context, {
+      status: String(data.get('status') || ''), sector, atr: atr && atr === context.calculated ? '' : atr
+    });
+    closeModal('field-front-edit-modal');
+    fieldFrontEditContext = null;
+    showToast(`Frente ${context.front} atualizada.`);
+  } catch (error) {
+    state.textContent = error.status === 409
+      ? 'A unidade foi atualizada por outro analista. Atualize a página e tente de novo.'
+      : error.message || 'Não foi possível salvar a frente.';
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // Menu de situação da tabela: clique no status da frente → escolhe → salva (saveFieldFrontStatus,
@@ -346,6 +408,10 @@ function openFieldFrontDetails(index, summaryOnly = false) {
 
 // Formulários do modal de detalhes da frente (situação, observações e paginação).
 function setupFieldNotesEvents() {
+  document.querySelector('#field-front-edit-form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    submitFieldFrontEdit(event.currentTarget);
+  });
   document.querySelector('#field-front-detail-modal')?.addEventListener('submit', async event => {
     if (event.target?.id === 'field-front-status-form') {
       event.preventDefault();

@@ -38,15 +38,71 @@ function equipmentTone(group) {
   return ['active', 'waiting', 'maintenance', 'stopped'].includes(group) ? group : 'stopped';
 }
 
-// Coluna "Equip." da tabela: total da frente e quantos estão em manutenção/parados.
-function fieldEquipmentCell(code, front) {
-  if (!frontEquipmentData[code]) return '<span class="eq-cell is-empty">…</span>';
-  const items = frontEquipment(code, front);
-  if (!items.length) return '<span class="eq-cell is-empty" title="Nenhum equipamento no último SELECT">—</span>';
-  const down = items.filter(item => item.group === 'maintenance' || item.group === 'stopped').length;
-  const title = `${items.length} equipamento(s)${down ? `, ${down} fora de operação` : ''}`;
-  return `<span class="eq-cell" title="${escapeHtml(title)}"><b>${items.length}</b>${down
-    ? `<span class="eq-alert">${down} ${items.some(item => item.group === 'maintenance') ? 'manut.' : 'parado'}</span>` : ''}</span>`;
+// Cartão da frente: só os equipamentos em manutenção. Passar o mouse mostra o problema (B.O.);
+// clicar abre o detalhe do equipamento.
+function equipmentProblemText(item, code) {
+  const bo = item.bo;
+  const timeZone = ['RBR', 'PST'].includes(code) ? 'America/Campo_Grande' : 'America/Sao_Paulo';
+  const now = Date.now() / 1000;
+  return [`${item.fleet} · ${item.kind} · ${item.status}`,
+    bo ? `B.O. ${bo.number || 's/ número'}${bo.description ? ` — ${bo.description}` : ''}` : 'Sem B.O. informado',
+    bo?.forecast_at ? `Previsão ${formatServerTimestamp(bo.forecast_at, timeZone)}${bo.forecast_at < now ? ' (atrasado)' : ''}` : '',
+    'Clique para ver o detalhe'].filter(Boolean).join('\n');
+}
+
+function fieldMaintenanceChips(code, front) {
+  const items = frontEquipment(code, front).filter(item => item.group === 'maintenance');
+  if (!items.length) return '';
+  const now = Date.now() / 1000;
+  return `<span class="ffc-eq-label">Em manutenção</span>${items.map(item => {
+    const late = item.bo?.forecast_at && item.bo.forecast_at < now;
+    return `<button type="button" class="ffc-eq${late ? ' is-late' : ''}" data-eq-detail="${escapeHtml(item.fleet)}" title="${escapeHtml(equipmentProblemText(item, code))}" aria-label="${escapeHtml(`Equipamento ${item.fleet} em manutenção: ${item.bo?.description || 'ver detalhe'}`)}">
+      <b>${escapeHtml(item.fleet)}</b><span>${escapeHtml(item.bo?.description || item.kind)}</span></button>`;
+  }).join('')}`;
+}
+
+// Detalhe de um equipamento (clique no equipamento em manutenção do cartão).
+let equipmentDetailFleet = '';
+
+function equipmentDetailHtml(code, item) {
+  if (!item) return '<p class="eq-empty">Equipamento não encontrado. Atualize a lista.</p>';
+  const timeZone = ['RBR', 'PST'].includes(code) ? 'America/Campo_Grande' : 'America/Sao_Paulo';
+  const now = Date.now() / 1000;
+  const bo = item.bo;
+  const late = bo?.forecast_at && bo.forecast_at < now;
+  const field = (label, value) => `<div><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`;
+  return `<dl class="eq-detail-grid">
+      ${field('Frota', `<b>${escapeHtml(item.fleet)}</b>`)}
+      ${field('Tipo', escapeHtml(item.kind))}
+      ${field('Frente', item.front ? `Frente ${escapeHtml(item.front)}` : 'Reserva')}
+      ${field('Situação', equipmentStatusControl(code, item))}
+    </dl>
+    ${bo || item.group === 'maintenance' ? `<section class="eq-detail-bo${late ? ' is-late' : ''}">
+      <header><strong>B.O. ${escapeHtml(bo?.number || 'sem número')}</strong>
+        ${late ? `<span class="eq-detail-late">Atrasado ${escapeHtml(equipmentDuration(now - bo.forecast_at))}</span>` : ''}</header>
+      <p>${escapeHtml(bo?.description || 'Problema não informado.')}</p>
+      <dl class="eq-detail-grid">
+        ${field('Abertura', bo?.opened_at ? `${escapeHtml(formatServerTimestamp(bo.opened_at, timeZone))}<small>há ${escapeHtml(equipmentDuration(now - bo.opened_at))}</small>` : '—')}
+        ${field('Previsão de liberação', bo?.forecast_at ? escapeHtml(formatServerTimestamp(bo.forecast_at, timeZone)) : '—')}
+      </dl>
+    </section>` : ''}
+    <p class="eq-detail-source">${item.source === 'select' ? 'Veio do SELECT' : 'Cadastrado na tela'} · atualizado ${escapeHtml(formatServerTimestamp(item.updated_at, 'America/Sao_Paulo'))} por ${escapeHtml(item.updated_by)}</p>`;
+}
+
+function renderEquipmentDetail() {
+  const modal = document.querySelector('#front-equipment-detail-modal');
+  if (!modal || modal.hidden || !equipmentDetailFleet) return;
+  const code = units[selectedUnitIndex]?.code;
+  const item = unitEquipment(code).find(entry => entry.fleet === equipmentDetailFleet);
+  const title = document.querySelector('#front-equipment-detail-title');
+  if (title) title.textContent = `Equipamento ${equipmentDetailFleet}`;
+  document.querySelector('#front-equipment-detail-content').innerHTML = equipmentDetailHtml(code, item);
+}
+
+function openEquipmentDetail(fleet) {
+  equipmentDetailFleet = fleet;
+  openModal('front-equipment-detail-modal');
+  renderEquipmentDetail();
 }
 
 function equipmentDuration(seconds) {
@@ -298,8 +354,9 @@ function renderFrontEquipmentModal() {
 
 function refreshEquipmentViews() {
   document.querySelectorAll('[data-eq-front-cell]').forEach(cell => {
-    cell.innerHTML = fieldEquipmentCell(units[selectedUnitIndex]?.code, cell.dataset.eqFrontCell);
+    cell.innerHTML = fieldMaintenanceChips(units[selectedUnitIndex]?.code, cell.dataset.eqFrontCell);
   });
+  renderEquipmentDetail();
   const section = document.querySelector('#field-front-detail-modal:not([hidden]) [data-eq-front]');
   if (section && activeFieldFrontContext) section.outerHTML = fieldFrontEquipmentSection(activeFieldFrontContext.unit, section.dataset.eqFront);
   renderFrontEquipmentModal();

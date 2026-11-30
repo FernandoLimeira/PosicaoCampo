@@ -224,3 +224,39 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
   .eq-table tr.is-first { border-top-color: #464646; }
   .eq-table tr.eq-row.is-maintenance { background: #292929; }
 }
+.field-front-cards > .field-table-empty, .field-front-cards > .field-filter-empty { color: #999999; background: #272727; border: 1px dashed #464646; }
+.field-front-card { background: #2a2a2a; border: 1px solid #454545; border-left: 5px solid #35a278; }
+.field-front-card:hover { border-color: #47534d; }
+.field-front-card:focus-visible { outline: 2px solid #3b9c71; }
+.field-front-card.is-wet { border-left-color: #c39b38; }
+.field-front-card.is-stopped { border-left-color: #cf5d59; background: linear-gradient(180deg, #282828, #2a2a2a 60%); }
+.field-front-card.is-blocked { border-left-color: #c7823d; }
+.ffc-head .front-cell strong { color: #d2d2d2; }
+.field-front-card .field-status-chip.is-moving { color: #76abdd; background: #1e242a; border-color: #42484e; }
+.field-front-card .field-status-chip.is-blocked { color: #e1b286; background: #28221d; border-color: #544d47; }
+.field-front-card .field-status-chip.is-waiting { color: #9a74be; background: #241f2a; border-color: #48424d; }
+.ffc-meta dt { color: #999999; }
+.ffc-meta dd { color: #c2c2c2; }
+.ffc-eq-label { color: #cf6363; }
+.ffc-eq { color: #d26c6c; background: #2c2120; border: 1px solid #4c4241; }
+.ffc-eq span { color: #adadad; }
+.ffc-eq:hover, .ffc-eq:focus-visible { border-color: #5a4e4d; background: #281f1d; }
+.ffc-eq.is-late { border-color: #5a4e4d; }
+.ffc-eq.is-late::after { color: #ffffff; background: #b64135; }
+.ffc-notes { border-top: 1px dashed #434343; color: #b5b5b5; }
+.ffc-notes:focus-visible { outline: 2px solid #3b9c71; }
+.ffc-foot { border-top: 1px solid #414141; }
+.ffc-edit { color: #c2c2c2; }
+.ffe-unit { color: #999999; }
+.ffe-grid .field > span { color: #a5a5a5; }
+.ffe-hint { color: #999999; }
+.ffe-state { color: #cf6363; }
+.eq-detail-grid dt { color: #999999; }
+.eq-detail-grid dd { color: #d2d2d2; }
+.eq-detail-grid dd small { color: #999999; }
+.eq-detail-bo { background: #272727; border: 1px solid #4b4140; }
+.eq-detail-bo.is-late { border-color: #554a49; }
+.eq-detail-bo strong { color: #d26c6c; }
+.eq-detail-bo p { color: #c2c2c2; }
+.eq-detail-late { color: #ffffff; background: #b64135; }
+.eq-detail-source { color: #999999; }

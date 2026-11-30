@@ -1393,3 +1393,100 @@ select.eq-status { cursor: pointer; }
   .eq-table .eq-col-kind { display: none; }
   .eq-table .eq-col-bo:has(.eq-bo-none) { display: none; }
 }
+
+/* Frentes de campo em cartões (como a Produção Agrícola): o cartão abre os detalhes, o selo muda a
+   situação, "Editar" abre setor/situação/ATR e só os equipamentos em manutenção aparecem. */
+.field-front-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; align-items: stretch; }
+.field-front-cards > .field-table-empty, .field-front-cards > .field-filter-empty { grid-column: 1 / -1; margin: 0; padding: 18px; color: #6b7d84; text-align: center; background: #f7f9f8; border: 1px dashed #d6e2dc; border-radius: 10px; }
+.field-front-cards > [hidden] { display: none !important; }
+.field-front-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 14px; background: #fff; border: 1px solid #dce7e1; border-left: 5px solid #2c8764; border-radius: 10px; box-shadow: 0 1px 2px rgba(14, 29, 33, .04); cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease; }
+.field-front-card:hover { border-color: #b9d3c6; box-shadow: 0 6px 16px rgba(24, 48, 40, .08); }
+.field-front-card:focus-visible { outline: 2px solid #2f7d5b; outline-offset: 2px; }
+.field-front-card.is-wet { border-left-color: #d5a326; }
+.field-front-card.is-stopped { border-left-color: #d9534f; background: linear-gradient(180deg, #fff8f6, #fff 60%); }
+.field-front-card.is-moving { border-left-color: #3b7fc4; }
+.field-front-card.is-blocked { border-left-color: #d9822b; }
+.field-front-card.is-waiting { border-left-color: #8a5cc0; }
+.ffc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.ffc-head .front-cell { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.ffc-head .front-cell strong { color: #263f38; font-size: 16px; font-weight: 800; white-space: nowrap; }
+.field-front-card .field-status-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 62%; min-height: 26px; padding: 3px 8px; font-size: 11px; white-space: nowrap; overflow: hidden; }
+.field-front-card .field-status-chip::before { content: ''; width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: currentColor; }
+.field-front-card .field-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.field-front-card .field-status-chip.is-editable { cursor: pointer; font: inherit; font-size: 11px; font-weight: 750; }
+.field-front-card .field-status-chip.is-editable:hover, .field-front-card .field-status-chip.is-editable[aria-expanded="true"] { box-shadow: 0 0 0 2px currentColor inset; }
+.field-front-card .field-status-chip.is-moving { color: #245c91; background: #eaf3fc; border-color: #bfd6ee; }
+.field-front-card .field-status-chip.is-blocked { color: #94500e; background: #fff0df; border-color: #ecc69e; }
+.field-front-card .field-status-chip.is-waiting { color: #6e4595; background: #f3edfa; border-color: #d8c5eb; }
+.ffc-meta { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; margin: 0; }
+.ffc-meta div { min-width: 0; }
+.ffc-meta dt { color: #7a8a90; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.ffc-meta dd { margin: 2px 0 0; color: #304d55; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ffc-maintenance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ffc-maintenance:empty { display: none; }
+.ffc-eq-label { flex-basis: 100%; color: #ac3535; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.ffc-eq { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 26px; padding: 2px 8px; color: #9b2f2f; background: #fff0ee; border: 1px solid #f0ceca; border-radius: 999px; font: inherit; font-size: 11px; cursor: pointer; }
+.ffc-eq b { font-weight: 800; }
+.ffc-eq span { min-width: 0; max-width: 150px; overflow: hidden; color: #6a4444; text-overflow: ellipsis; white-space: nowrap; }
+.ffc-eq:hover, .ffc-eq:focus-visible { border-color: #d98c86; background: #ffe6e2; outline: none; }
+.ffc-eq.is-late { border-color: #d98c86; }
+.ffc-eq.is-late::after { content: 'atrasado'; padding: 0 5px; color: #fff; background: #c0392b; border-radius: 999px; font-size: 9px; font-weight: 800; text-transform: uppercase; }
+.ffc-notes { padding-top: 8px; border-top: 1px dashed #e3e8eb; color: #3f5860; font-size: 12px; }
+.ffc-notes:focus-visible { outline: 2px solid #2f7d5b; outline-offset: 2px; border-radius: 4px; }
+.ffc-foot { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 6px; border-top: 1px solid #edf0f2; }
+.ffc-edit { min-height: 28px; padding: 0; color: #304d55; background: transparent; border: 0; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; }
+.ffc-edit:hover, .ffc-edit:focus-visible { text-decoration: underline; outline: none; }
+
+.field-front-edit-modal { width: min(460px, calc(100vw - 32px)); }
+.field-front-edit-content { display: grid; gap: 10px; padding: 14px 22px; }
+.ffe-unit { margin: 0; color: #6b7d84; font-size: 12px; }
+.ffe-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ffe-grid .field { display: grid; gap: 4px; margin: 0; }
+.ffe-grid .field > span { color: #52636c; font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
+.ffe-grid :is(input, select) { min-height: 36px; }
+.ffe-wide { grid-column: 1 / -1; }
+.ffe-hint { color: #6b7d84; font-size: 12px; }
+.ffe-state { color: #ac3535; font-size: 12px; }
+.ffe-state:empty { display: none; }
+
+.front-equipment-detail-modal { width: min(520px, calc(100vw - 32px)); }
+.front-equipment-detail-content { display: grid; gap: 12px; padding: 14px 22px; }
+.eq-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0; }
+.eq-detail-grid dt { color: #7a8a90; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.eq-detail-grid dd { display: grid; gap: 2px; margin: 3px 0 0; color: #263f38; font-size: 13px; }
+.eq-detail-grid dd small { color: #7d6a6a; font-size: 11px; }
+.eq-detail-grid .eq-status { width: 100%; }
+.eq-detail-bo { display: grid; gap: 8px; padding: 10px 12px; background: #fff6f4; border: 1px solid #f3d3ce; border-radius: 9px; }
+.eq-detail-bo.is-late { border-color: #e5a29b; }
+.eq-detail-bo header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.eq-detail-bo strong { color: #9b2f2f; font-size: 14px; }
+.eq-detail-bo p { margin: 0; color: #4a3a3a; font-size: 13px; line-height: 1.45; }
+.eq-detail-late { padding: 1px 8px; color: #fff; background: #c0392b; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.eq-detail-source { margin: 0; color: #7a8a90; font-size: 11px; }
+@media (max-width: 520px) {
+  .ffe-grid, .eq-detail-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.ffc-notes:empty { display: none; }
+
+/* CTT em lista: uma frente por linha (largura toda); no celular a linha empilha. */
+.field-front-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+@media (min-width: 721px) {
+  .field-front-card { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 9px 14px; }
+  .field-front-card .ffc-head { flex: 0 0 300px; }
+  .field-front-card .ffc-meta { flex: 0 1 340px; grid-template-columns: 70px minmax(0, 1fr) 60px; }
+  .field-front-card .ffc-maintenance { flex: 1 1 200px; }
+  .field-front-card .ffc-maintenance:empty { display: block; }
+  .field-front-card .ffc-eq-label { display: none; }
+  .field-front-card .ffc-foot { flex: 0 0 auto; margin: 0 0 0 auto; padding: 0; border: 0; }
+  .field-front-card .ffc-notes { flex: 1 1 100%; order: 9; padding-top: 6px; }
+}
+@media (min-width: 721px) {
+  .field-front-card { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; }
+  .field-front-card .ffc-head, .field-front-card .ffc-meta { flex: none; }
+  .field-front-card .ffc-meta { grid-template-columns: 64px minmax(0, 1fr) 56px; }
+  .field-front-card .ffc-foot { grid-column: 3; grid-row: 1; }
+  .field-front-card .ffc-maintenance { grid-column: 1 / -1; flex: none; }
+  .field-front-card .ffc-maintenance:empty { display: none; }
+  .field-front-card .ffc-notes { grid-column: 1 / -1; }
+}

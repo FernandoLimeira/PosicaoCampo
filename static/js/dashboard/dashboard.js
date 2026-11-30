@@ -368,7 +368,8 @@ function unitCard(unit, view) {
     return `<button type="button" class="field-filter-button${selected ? ' is-selected' : ''}" data-field-filter="${filter}" aria-pressed="${selected}">
       <span>${label}</span><b class="field-filter-count">${count}</b></button>`;
   }).join('');
-  // Situação editável direto na tabela (mesmo salvamento do "Ver"): só na posição atual.
+  // Cartão por frente (como a Produção Agrícola): o cartão inteiro abre os detalhes; a situação
+  // muda no selo (menu) e "Editar" abre setor, situação e ATR. Só na posição atual.
   const statusEditable = canEditModule('dashboard') && serverStateReady && !view?.historical;
   const rows = unit.rows.length
     ? unit.rows.map(([front, sector, color, status, atr = ''], index) => {
@@ -379,17 +380,24 @@ function unitCard(unit, view) {
       const group = getFieldStatus(status).group === 'active' ? 'active' : 'attention';
       const farm = fieldFarmFromSector(sector);
       const weighedAtr = atr ? '' : weighingFrontAtr(unit.code, front, view ? view.summary : weighingSummary);
+      const label = `Ver detalhes da Frente ${front}`;
       return `
-      <tr class="field-front-row" data-field-front-index="${index}" data-field-group="${group}">
-        <td data-label="Frente" class="field-front-id-cell"><span class="front-cell"><i class="status-dot ${escapeHtml(color)}" aria-hidden="true"></i><strong>${escapeHtml(front)}</strong></span></td>
-        <td data-label="Setor" class="field-sector-cell">${escapeHtml(sector)}</td>
-        <td data-label="Fazenda" class="field-farm-cell" title="${escapeHtml(farm.note || farm.name)}">${escapeHtml(farm.name)}</td>
-        <td data-label="Status" class="field-front-status-cell">${statusHtml}</td>
-        <td data-label="ATR" class="field-atr-cell"${weighedAtr ? ' title="ATR da balança (Entrega CTT)"' : ''}>${escapeHtml(atr || weighedAtr || '—')}</td>
-        <td data-label="Equipamentos" class="field-equipment-cell" data-eq-front-cell="${escapeHtml(front)}">${fieldEquipmentCell(unit.code, front)}</td>
-        <td data-label="Observações" class="field-observation-cell" data-field-summary-index="${index}" tabindex="0" aria-label="Ver acontecimentos${view?.historical ? '' : ' em aberto'} da Frente ${escapeHtml(front)}">${fieldNotePreview(front, view)}</td>
-        <td data-label="Detalhes" class="field-front-action-cell"><button type="button" class="field-front-details-button" data-field-front-index="${index}" aria-label="Ver detalhes da Frente ${escapeHtml(front)}" title="Ver detalhes da Frente ${escapeHtml(front)}">Ver</button></td>
-      </tr>`;
+      <article class="field-front-row field-front-card ${statusClass}" data-field-front-index="${index}" data-field-group="${group}" tabindex="0" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
+        <header class="ffc-head">
+          <span class="front-cell"><strong>Frente ${escapeHtml(front)}</strong></span>
+          ${statusHtml}
+        </header>
+        <dl class="ffc-meta">
+          <div><dt>Setor</dt><dd class="field-sector-cell">${escapeHtml(sector || '—')}</dd></div>
+          <div class="ffc-farm"><dt>Fazenda</dt><dd class="field-farm-cell" title="${escapeHtml(farm.note || farm.name)}">${escapeHtml(farm.name)}</dd></div>
+          <div><dt>ATR</dt><dd class="field-atr-cell"${weighedAtr ? ' title="ATR da balança (Entrega CTT)"' : ''}>${escapeHtml(atr || weighedAtr || '—')}</dd></div>
+        </dl>
+        <div class="ffc-maintenance" data-eq-front-cell="${escapeHtml(front)}">${fieldMaintenanceChips(unit.code, front)}</div>
+        <div class="field-observation-cell ffc-notes" data-field-summary-index="${index}" tabindex="0" aria-label="Ver acontecimentos${view?.historical ? '' : ' em aberto'} da Frente ${escapeHtml(front)}">${fieldNotePreview(front, view)}</div>
+        ${statusEditable ? `<footer class="ffc-foot">
+          <button type="button" class="ffc-edit" data-field-front-edit="${index}" aria-label="Editar Frente ${escapeHtml(front)}">Editar</button>
+        </footer>` : ''}
+      </article>`;
     }).join('')
     : '';
 
@@ -418,13 +426,9 @@ function unitCard(unit, view) {
             </div>
           </div>
 
-          <div class="table-wrap status-table-wrap">
-            <table class="data-table field-data-table">
-              <thead><tr><th scope="col">Frente</th><th scope="col">Setor</th><th scope="col">Fazenda</th><th scope="col">Status</th><th scope="col">ATR</th><th scope="col">Equip.</th><th scope="col">Observações</th><th scope="col">Ação</th></tr></thead>
-              <tbody>${rows || `<tr class="field-table-empty"><td colspan="8">${empty}</td></tr>`}
-                <tr class="field-filter-empty" hidden><td colspan="8">Nenhuma frente encontrada para este filtro.</td></tr>
-              </tbody>
-            </table>
+          <div class="field-front-cards">
+            ${rows || `<p class="field-table-empty">${empty}</p>`}
+            <p class="field-filter-empty" hidden>Nenhuma frente encontrada para este filtro.</p>
           </div>
 
         </section>
@@ -521,6 +525,16 @@ function setupFieldViewEvents() {
       toggleFieldStatusMenu(statusButton);
       return;
     }
+    const editButton = event.target.closest('[data-field-front-edit]');
+    if (editButton && fieldView.contains(editButton)) {
+      openFieldFrontEdit(Number(editButton.dataset.fieldFrontEdit));
+      return;
+    }
+    const equipmentChip = event.target.closest('[data-eq-detail]');
+    if (equipmentChip && fieldView.contains(equipmentChip)) {
+      openEquipmentDetail(equipmentChip.dataset.eqDetail);
+      return;
+    }
     const summaryCell = event.target.closest('[data-field-summary-index]');
     if (summaryCell && fieldView.contains(summaryCell) && !event.target.closest('details, button, a')) {
       openFieldFrontDetails(Number(summaryCell.dataset.fieldSummaryIndex), true);
@@ -554,8 +568,13 @@ function setupFieldViewEvents() {
     }
   });
   fieldView?.addEventListener('keydown', event => {
-    if (!['Enter', ' '].includes(event.key) || !event.target.matches('[data-field-summary-index]')) return;
-    event.preventDefault();
-    openFieldFrontDetails(Number(event.target.dataset.fieldSummaryIndex), true);
+    if (!['Enter', ' '].includes(event.key)) return;
+    if (event.target.matches('[data-field-summary-index]')) {
+      event.preventDefault();
+      openFieldFrontDetails(Number(event.target.dataset.fieldSummaryIndex), true);
+    } else if (event.target.matches('.field-front-card')) {
+      event.preventDefault();
+      openFieldFrontDetails(Number(event.target.dataset.fieldFrontIndex));
+    }
   });
 }
