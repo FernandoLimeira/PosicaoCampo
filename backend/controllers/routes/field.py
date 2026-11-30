@@ -21,7 +21,7 @@ from ...models.units import (
 )
 from ...models.front_equipment import (
     delete_front_equipment,
-    import_front_equipment,
+    import_equipment_orders,
     list_front_equipment,
     save_front_equipment,
     set_front_equipment_status,
@@ -107,7 +107,7 @@ def handle(req):
             def import_equipment():
                 filename, file_bytes = _multipart_file(req.environ, max_file_bytes=MAX_EQUIPMENT_UPLOAD_BYTES)
                 parsed = parse_equipment_file(file_bytes, filename)
-                result = import_front_equipment(user, parsed["records"], filename=filename)
+                result = import_equipment_orders(user, parsed["records"], filename=filename)
                 return req.json(HTTPStatus.OK, {"ok": True, **result, "sheet": parsed["sheet"],
                                                 "ignored_instances": parsed["ignored_instances"],
                                                 "columns": parsed["columns"]})

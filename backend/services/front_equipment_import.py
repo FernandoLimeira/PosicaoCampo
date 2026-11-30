@@ -1,10 +1,9 @@
-"""Leitura do Excel do SELECT de equipamentos das frentes do CTT.
+"""Leitura do Excel do SELECT de abertura de O.S. de manutenção dos equipamentos do CTT.
 
-Uma linha por equipamento (ou por B.O. aberto: vale o mais recente). Cabeçalhos comparados sem
-acento/maiúsculas/pontuação e em qualquer ordem. Obrigatórias: unidade (``INSTANCIA``: 201 PPT,
-204 NRD, 402 RBR, 401 PST, ou a sigla) e frota (``CD_EQUIPTO``/``FROTA``). Opcionais: tipo,
-frente (``CD_FREN_TRAN``), situação e o B.O. da manutenção (número, descrição, abertura e
-previsão). Sem situação e com B.O., o equipamento fica "MANUTENÇÃO".
+Uma linha por O.S. aberta. Cabeçalhos comparados sem acento/maiúsculas/pontuação e em qualquer
+ordem. Obrigatórias: unidade (``INSTANCIA``: 201 PPT, 204 NRD, 402 RBR, 401 PST, ou a sigla) e
+frota (``CD_EQUIPTO``/``FROTA``). Da O.S.: número (``NO_OS``/``NO_BO``), descrição, abertura e
+previsão. Linha sem número e sem descrição é ignorada (equipamento sem O.S. aberta).
 """
 from __future__ import annotations
 

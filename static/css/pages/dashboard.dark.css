@@ -247,10 +247,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .ffc-notes:focus-visible { outline: 2px solid #3b9c71; }
 .ffc-foot { border-top: 1px solid #414141; }
 .ffc-edit { color: #c2c2c2; }
-.ffe-unit { color: #999999; }
-.ffe-grid .field > span { color: #a5a5a5; }
-.ffe-hint { color: #999999; }
-.ffe-state { color: #cf6363; }
 .eq-detail-grid dt { color: #999999; }
 .eq-detail-grid dd { color: #d2d2d2; }
 .eq-detail-grid dd small { color: #999999; }
@@ -260,3 +256,30 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .eq-detail-bo p { color: #c2c2c2; }
 .eq-detail-late { color: #ffffff; background: #b64135; }
 .eq-detail-source { color: #999999; }
+.field-front-detail-content { background: #272727; }
+.fd-hero { background: #2a2a2a; border: 1px solid #444444; }
+.fd-kicker { color: #999999; }
+.fd-farm { color: #d2d2d2; }
+.fd-farm small { color: #dcb77f; }
+.fd-section { background: #2a2a2a; border: 1px solid #444444; }
+.fd-section > h3 { color: #d2d2d2; }
+.fd-field > span { color: #a5a5a5; }
+.fd-form-foot small { color: #999999; }
+.fd-data-list dt { color: #999999; }
+.fd-data-list dd { color: #d2d2d2; }
+.fd-notes .field-front-note-form { border-bottom: 1px solid #414141; }
+.ffc-notes-label { color: #dec17a; }
+.ffc-notes-label b { color: #ffffff; background: #c39b38; }
+.ffc-notes small { color: #999999; }
+.eq-col-implement { color: #a5a5a5; }
+.eq-fleet-link { color: #d2d2d2; }
+.eq-fleet-link:hover, .eq-fleet-link:focus-visible { color: #89d3b3; }
+.eq-loose { color: #e1b286; background: #2b261f; border: 1px solid #514c45; }
+.eq-loose small { color: #c4a67c; }
+.eq-loose-item { color: #e1b286; background: #2a2a2a; border: 1px solid #514c45; }
+.eq-loose-item:hover { background: #24201a; }
+.eq-detail-origin { color: #999999; }
+.fd-fleet.eq-fleet-link { color: #8dddba; background: #1d2822; border: 1px solid #414d46; }
+.fd-fleet.is-waiting { color: #9a74be; background: #241f2a; border-color: #48424d; }
+.fd-fleet.is-maintenance { color: #cf6363; background: #2c2120; border-color: #4c4241; }
+.fd-fleet.is-stopped { color: #e1b286; background: #28221d; border-color: #544d47; }

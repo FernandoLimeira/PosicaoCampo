@@ -1437,18 +1437,6 @@ select.eq-status { cursor: pointer; }
 .ffc-edit { min-height: 28px; padding: 0; color: #304d55; background: transparent; border: 0; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; }
 .ffc-edit:hover, .ffc-edit:focus-visible { text-decoration: underline; outline: none; }
 
-.field-front-edit-modal { width: min(460px, calc(100vw - 32px)); }
-.field-front-edit-content { display: grid; gap: 10px; padding: 14px 22px; }
-.ffe-unit { margin: 0; color: #6b7d84; font-size: 12px; }
-.ffe-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.ffe-grid .field { display: grid; gap: 4px; margin: 0; }
-.ffe-grid .field > span { color: #52636c; font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
-.ffe-grid :is(input, select) { min-height: 36px; }
-.ffe-wide { grid-column: 1 / -1; }
-.ffe-hint { color: #6b7d84; font-size: 12px; }
-.ffe-state { color: #ac3535; font-size: 12px; }
-.ffe-state:empty { display: none; }
-
 .front-equipment-detail-modal { width: min(520px, calc(100vw - 32px)); }
 .front-equipment-detail-content { display: grid; gap: 12px; padding: 14px 22px; }
 .eq-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0; }
@@ -1464,7 +1452,7 @@ select.eq-status { cursor: pointer; }
 .eq-detail-late { padding: 1px 8px; color: #fff; background: #c0392b; border-radius: 999px; font-size: 11px; font-weight: 800; }
 .eq-detail-source { margin: 0; color: #7a8a90; font-size: 11px; }
 @media (max-width: 520px) {
-  .ffe-grid, .eq-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .eq-detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .ffc-notes:empty { display: none; }
@@ -1490,3 +1478,74 @@ select.eq-status { cursor: pointer; }
   .field-front-card .ffc-maintenance:empty { display: none; }
   .field-front-card .ffc-notes { grid-column: 1 / -1; }
 }
+
+/* Detalhes da frente: tudo num popup limpo — cabeçalho com a situação e duas colunas
+   (dados + equipamentos | pontos e observações). */
+.field-front-detail-modal { width: min(1120px, calc(100vw - 32px)); }
+.field-front-detail-content { display: grid; gap: 14px; padding: 16px 22px 20px; background: #f7f9f8; }
+.fd-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #fff; border: 1px solid #e1e9e5; border-radius: 10px; }
+.fd-hero-text { display: grid; gap: 2px; min-width: 0; }
+.fd-kicker { color: #7a8a90; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.fd-farm { color: #263f38; font-size: 15px; font-weight: 750; overflow-wrap: anywhere; }
+.fd-farm small { color: #886025; font-size: 12px; font-weight: 500; }
+.fd-hero .field-status-chip { flex: 0 0 auto; font-size: 12px; }
+.fd-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.fd-col { display: grid; gap: 14px; min-width: 0; }
+.fd-section { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; background: #fff; border: 1px solid #e1e9e5; border-radius: 10px; }
+.fd-section > h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: #263f38; font-size: 14px; font-weight: 800; }
+.fd-section > h3 .eq-summary { margin: 0; }
+.fd-data-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; margin: 0; }
+.fd-field { display: grid; gap: 4px; min-width: 0; margin: 0; }
+.fd-field > span { color: #52636c; font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
+.fd-field :is(input, select) { width: 100%; min-height: 36px; }
+.fd-field-wide { grid-column: 1 / -1; }
+.fd-form-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fd-form-foot small { color: #6b7d84; font-size: 12px; line-height: 1.4; }
+.fd-data-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.fd-data-list dt { color: #7a8a90; font-size: 11px; font-weight: 800; text-transform: uppercase; }
+.fd-data-list dd { margin: 3px 0 0; color: #263f38; font-size: 14px; font-weight: 700; }
+.fd-notes .field-front-note-form { padding-bottom: 12px; border-bottom: 1px solid #edf2ef; }
+.fd-notes .field-front-note-form textarea { min-height: 64px; }
+.fd-notes #field-front-note-history { max-height: 220px; overflow-y: auto; }
+.fd-section .eq-table-wrap { max-height: 300px; }
+.fd-section .eq-empty { font-size: 12px; }
+@media (max-width: 900px) {
+  .fd-cols { grid-template-columns: minmax(0, 1fr); }
+  .field-front-detail-content { padding: 12px 14px 16px; }
+}
+@media (max-width: 520px) {
+  .fd-data-form { grid-template-columns: minmax(0, 1fr); }
+  .fd-hero { flex-wrap: wrap; }
+}
+
+/* Pontos em aberto na lista de frentes. */
+.ffc-notes-label { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 4px; color: #94711c; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.ffc-notes-label b { min-width: 18px; padding: 0 6px; color: #fff; background: #d5a326; border-radius: 999px; font-size: 10px; text-align: center; }
+.ffc-notes .field-observation-points { display: grid; gap: 2px; margin: 0; padding-left: 16px; }
+.ffc-notes small { display: block; margin-top: 3px; color: #6b7d84; font-size: 11px; }
+
+/* Equipamentos: implemento, frota clicável, O.S. sem cadastro. */
+.eq-col-implement { width: 110px; color: #52636c; font-size: 12px; white-space: nowrap; }
+.eq-fleet-link { padding: 0; color: #263f38; background: none; border: 0; font: inherit; font-weight: 800; cursor: pointer; }
+.eq-fleet-link:hover, .eq-fleet-link:focus-visible { color: #2f7d5b; text-decoration: underline; outline: none; }
+.eq-loose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; color: #94500e; background: #fff7ec; border: 1px solid #f1d2a6; border-radius: 9px; font-size: 12px; }
+.eq-loose small { flex-basis: 100%; color: #8a6a3e; }
+.eq-loose span { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.eq-loose-item { padding: 1px 8px; color: #94500e; background: #fff; border: 1px solid #f1d2a6; border-radius: 999px; font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
+.eq-loose-item:hover { background: #ffecd2; }
+.eq-detail-origin { color: #7d6a6a; font-size: 11px; font-weight: 700; }
+.eq-detail-grid.is-head { padding-bottom: 4px; }
+.eq-form-grid.is-5 { grid-template-columns: minmax(0, .8fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 720px) {
+  .eq-form-grid.is-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .eq-table .eq-col-implement { display: none; }
+}
+
+
+/* Detalhes da frente: equipamentos só como frotas (cor da situação); o clique abre o detalhe. */
+.fd-fleets { display: flex; flex-wrap: wrap; gap: 6px; }
+.fd-fleet.eq-fleet-link { min-width: 58px; min-height: 30px; padding: 3px 10px; color: #247a54; background: #e9f7ef; border: 1px solid #cce7d7; border-radius: 8px; font-size: 13px; font-weight: 800; text-align: center; text-decoration: none; }
+.fd-fleet.eq-fleet-link:hover, .fd-fleet.eq-fleet-link:focus-visible { border-color: currentColor; text-decoration: none; }
+.fd-fleet.is-waiting { color: #6e4595; background: #f3edfa; border-color: #d8c5eb; }
+.fd-fleet.is-maintenance { color: #ac3535; background: #fff0ee; border-color: #f0ceca; }
+.fd-fleet.is-stopped { color: #94500e; background: #fff0df; border-color: #ecc69e; }

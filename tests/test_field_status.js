@@ -27,9 +27,10 @@ async function main() {
   }
   assert.equal(ctx.collectPrimaryFieldStatus({ value: 'SOLO ÚMIDO', dataset: { originalStatus: 'AGUARDANDO PIPA' } }), 'SOLO ÚMIDO');
   assert.equal(ctx.collectPrimaryFieldStatus({ value: 'EM ATIVIDADE', dataset: { originalStatus: 'PARADA' } }), 'EM ATIVIDADE');
-  assert.equal(ctx.fieldFrontStatusForm('EM ATIVIDADE'), '', 'Sem permissão, Ver deve continuar apenas para consulta');
+  // "Dados da frente" nos detalhes: setor, ATR e todas as situações detalhadas.
   vm.runInContext('moduleAccess.dashboard = { edit: true };', ctx);
-  assert(ctx.fieldFrontStatusForm('EM ATIVIDADE').includes('value="AGUARDANDO PIPA"'));
+  const dataForm = ctx.fieldFrontDataForm('101', 'EM ATIVIDADE', '', '');
+  assert(dataForm.includes('value="AGUARDANDO PIPA"') && dataForm.includes('name="sector"') && dataForm.includes('name="atr"'));
   for (const [raw, expected] of [[' mudanca de patio ', 'MUDANÇA DE PÁTIO'],
     ['trajeto   travado vazio', 'TRAJETO TRAVADO VAZIO'], ['solo umido', 'SOLO ÚMIDO'], ['parado', 'PARADA']]) {
     assert.equal(ctx.normalizeStatus(raw), expected);
@@ -134,11 +135,13 @@ async function main() {
   const button = { disabled: false };
   const state = { textContent: '' };
   const form = { id: 'field-front-status-form', querySelector(selector) {
+    if (selector === '[name="sector"]') return { value: detailContext.sector };
+    if (selector === '[name="atr"]') return { value: '' };
     return selector === '[type="submit"]' ? button : selector === '[name="status"]' ? { value: 'PARADA' } : state;
   } };
   await ctx.document.querySelector('#field-front-detail-modal').listeners.submit({ target: form, preventDefault() {} });
   assert.equal(ctx.document.querySelector('#field-front-current-status').textContent, 'PARADA');
-  assert.match(state.textContent, /Situação salva/);
+  assert.match(state.textContent, /Salvo e atualizado/);
   assert.equal(button.disabled, false);
   console.log('OK: situações detalhadas, contadores, filtros, cores e emissão individual/global sem alterar a origem.');
 }

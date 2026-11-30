@@ -27,7 +27,7 @@ PRODUCTION_TABLES = (
     "production_fert_equipment", "production_fert_radius", "production_fert_plans", "production_fert_events",
     "production_fert_week", "production_fert_settings",
 )
-DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_weighings", "field_sql_queries") + PRODUCTION_TABLES
+DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_orders", "field_weighings", "field_sql_queries") + PRODUCTION_TABLES
 USER_REFERENCES = (
     ("units", "updated_by"), ("unit_history", "user_id"),
     ("sector_base", "updated_by"), ("sacarose_positions", "updated_by"),
@@ -1110,10 +1110,23 @@ CREATE TABLE IF NOT EXISTS field_front_equipment (
     bo_description TEXT NOT NULL DEFAULT '',
     bo_opened_at INTEGER,
     bo_forecast_at INTEGER,
-    source TEXT NOT NULL DEFAULT 'select',
+    source TEXT NOT NULL DEFAULT 'cadastro',
     updated_by INTEGER,
     updated_at INTEGER NOT NULL,
+    implement TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (unit_code, fleet)
+);
+
+CREATE TABLE IF NOT EXISTS field_equipment_orders (
+    unit_code TEXT NOT NULL,
+    fleet TEXT NOT NULL COLLATE NOCASE,
+    os_number TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    opened_at INTEGER,
+    forecast_at INTEGER,
+    imported_by INTEGER,
+    imported_at INTEGER NOT NULL,
+    PRIMARY KEY (unit_code, fleet, os_number)
 );
 
 CREATE TABLE IF NOT EXISTS field_sql_queries (

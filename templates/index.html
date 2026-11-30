@@ -41,33 +41,6 @@
     </footer>
   </section>
 </div>
-<div id="field-front-edit-modal" class="modal-backdrop" hidden>
-  <section class="editor-modal field-front-edit-modal" role="dialog" aria-modal="true" aria-labelledby="field-front-edit-title">
-    <header class="modal-header">
-      <h2 id="field-front-edit-title">Editar frente</h2>
-      <button class="modal-close" type="button" data-close-modal="field-front-edit-modal" aria-label="Fechar">×</button>
-    </header>
-    <form id="field-front-edit-form" class="field-front-edit-form" autocomplete="off">
-      <div id="field-front-edit-content" class="field-front-edit-content"></div>
-      <footer class="modal-footer">
-        <button class="modal-button secondary" type="button" data-close-modal="field-front-edit-modal">Cancelar</button>
-        <button class="modal-button save" type="submit">Salvar</button>
-      </footer>
-    </form>
-  </section>
-</div>
-<div id="front-equipment-detail-modal" class="modal-backdrop" hidden>
-  <section class="editor-modal front-equipment-detail-modal" role="dialog" aria-modal="true" aria-labelledby="front-equipment-detail-title">
-    <header class="modal-header">
-      <h2 id="front-equipment-detail-title">Equipamento</h2>
-      <button class="modal-close" type="button" data-close-modal="front-equipment-detail-modal" aria-label="Fechar">×</button>
-    </header>
-    <div id="front-equipment-detail-content" class="front-equipment-detail-content"></div>
-    <footer class="modal-footer">
-      <button class="modal-button secondary" type="button" data-close-modal="front-equipment-detail-modal">Fechar</button>
-    </footer>
-  </section>
-</div>
 <div id="front-equipment-modal" class="modal-backdrop" hidden>
   <section class="editor-modal front-equipment-modal" role="dialog" aria-modal="true" aria-labelledby="front-equipment-title">
     <header class="modal-header">
@@ -187,6 +160,18 @@
       </form>
     </section>
   </div>
+<div id="front-equipment-detail-modal" class="modal-backdrop" hidden>
+  <section class="editor-modal front-equipment-detail-modal" role="dialog" aria-modal="true" aria-labelledby="front-equipment-detail-title">
+    <header class="modal-header">
+      <h2 id="front-equipment-detail-title">Equipamento</h2>
+      <button class="modal-close" type="button" data-close-modal="front-equipment-detail-modal" aria-label="Fechar">×</button>
+    </header>
+    <div id="front-equipment-detail-content" class="front-equipment-detail-content"></div>
+    <footer class="modal-footer">
+      <button class="modal-button secondary" type="button" data-close-modal="front-equipment-detail-modal">Fechar</button>
+    </footer>
+  </section>
+</div>
 {% endblock %}
 {% block scripts %}
   <script src="/js/core/field-fronts.js?v={{ asset_version }}"></script>

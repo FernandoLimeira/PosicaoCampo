@@ -71,7 +71,7 @@ async function main() {
   ctx.openFieldFrontDetails(0, true);
   assert.equal(openedContext.summaryOnly, true);
   assert(!elements.get('#field-front-detail-content').innerHTML.includes('<form'));
-  assert(elements.get('#field-front-detail-content').innerHTML.includes('<h3>Observações</h3>'));
+  assert(elements.get('#field-front-detail-content').innerHTML.includes('<h3>Pontos e observações</h3>'));
   ctx.openModal = openModal;
   ctx.loadFieldFrontHistory = loadHistory;
 

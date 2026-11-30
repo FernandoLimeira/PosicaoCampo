@@ -1,14 +1,15 @@
-"""Equipamentos das frentes do CTT (colheita): cadastro na tela e/ou Excel do SELECT.
+"""Equipamentos das frentes do CTT (colheita): cadastro na tela + O.S. de manutenção do SELECT.
 
-Duas origens (``source``): ``cadastro`` (incluído na tela) e ``select`` (Excel do SELECT do
-sistema de origem, como a pesagem). Cada importação substitui os equipamentos de SELECT das
-unidades que vieram no arquivo; o cadastro da tela fica e, se a frota vier no SELECT, passa a
-valer o SELECT para ela. Por equipamento: frota, tipo, frente, situação e, em manutenção, o
-B.O. (número, descrição, abertura e previsão).
-
-A frente é guardada pela chave da posição de campo (``validated_position_front_key``):
-"13", "FT 13" e "013" são a mesma frente. Equipamento sem frente fica como reserva da unidade.
-A situação na tela pode ser trocada com um clique; a próxima importação traz a do sistema.
+- Cadastro (tela): frota, tipo, frente, implemento acoplado e situação. A frota é única na
+  unidade. A frente é guardada pela chave da posição de campo (``validated_position_front_key``):
+  "13", "FT 13" e "013" são a mesma frente; sem frente = reserva da unidade.
+- O.S. de manutenção (Excel do SELECT de abertura de O.S.): tabela própria
+  (``field_equipment_orders``). Cada importação substitui as O.S. das unidades que vieram no
+  arquivo; o cadastro não muda. Equipamento com O.S. aberta aparece em manutenção com a O.S.
+  (número, descrição, abertura e previsão); quando a O.S. sai do SELECT, volta à situação do
+  cadastro. O.S. de frota não cadastrada aparece à parte, para cadastrar.
+- Sem O.S. no SELECT, a manutenção também pode ser informada na tela (situação Manutenção e os
+  dados da O.S. no cadastro).
 """
 from __future__ import annotations
 
@@ -21,9 +22,7 @@ from .storage import connection
 from ..services.front_identifiers import natural_key, normalize_label, validated_position_front_key
 
 UNIT_CODES = ("PPT", "NRD", "RBR", "PST")
-# Ordem dos tipos na tela; tipos que o SELECT trouxer fora desta lista aparecem depois, como vieram.
 EQUIPMENT_KINDS = ("COLHEDORA", "TRATOR TRANSBORDO", "CAMINHÃO", "APOIO", "OUTRO")
-# Situações da tela e o grupo (cor); situação do SELECT fora da lista ganha o grupo pelo texto.
 EQUIPMENT_STATUSES = {
     "EM ATIVIDADE": "active",
     "AGUARDANDO": "waiting",
@@ -33,7 +32,8 @@ EQUIPMENT_STATUSES = {
 DEFAULT_STATUS = "EM ATIVIDADE"
 MAINTENANCE_STATUS = "MANUTENÇÃO"
 MAX_EQUIPMENT = 8000
-MAX_TEXT = {"fleet": 20, "kind": 30, "status": 30, "bo_number": 30, "bo_description": 300}
+MAX_ORDERS = 20000
+MAX_TEXT = {"fleet": 20, "kind": 30, "status": 30, "implement": 40, "bo_number": 30, "bo_description": 300}
 
 _KIND_ALIASES = {
     "colhedora": "COLHEDORA", "colhedeira": "COLHEDORA", "cd": "COLHEDORA", "col": "COLHEDORA",
@@ -44,9 +44,8 @@ _KIND_ALIASES = {
 }
 _STATUS_ALIASES = {
     "em atividade": "EM ATIVIDADE", "ativo": "EM ATIVIDADE", "atividade": "EM ATIVIDADE", "operando": "EM ATIVIDADE",
-    "trabalhando": "EM ATIVIDADE",
     "aguardando": "AGUARDANDO", "disponivel": "AGUARDANDO", "reserva": "AGUARDANDO",
-    "manutencao": "MANUTENÇÃO", "em manutencao": "MANUTENÇÃO", "oficina": "MANUTENÇÃO", "quebrado": "MANUTENÇÃO",
+    "manutencao": "MANUTENÇÃO", "em manutencao": "MANUTENÇÃO", "oficina": "MANUTENÇÃO",
     "parado": "PARADO", "parada": "PARADO",
 }
 
@@ -64,13 +63,29 @@ def initialize_front_equipment(conn) -> None:
             bo_description TEXT NOT NULL DEFAULT '',
             bo_opened_at INTEGER,
             bo_forecast_at INTEGER,
-            source TEXT NOT NULL DEFAULT 'select',
+            source TEXT NOT NULL DEFAULT 'cadastro',
             updated_by INTEGER,
             updated_at INTEGER NOT NULL,
+            implement TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (unit_code, fleet)
         )""")
+    columns = {row[1] for row in conn.execute("PRAGMA main.table_info(field_front_equipment)")}
+    if "implement" not in columns:
+        conn.execute("ALTER TABLE main.field_front_equipment ADD COLUMN implement TEXT NOT NULL DEFAULT ''")
     conn.execute("""CREATE INDEX IF NOT EXISTS main.ix_field_front_equipment_front
                     ON field_front_equipment(unit_code, front_key)""")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS main.field_equipment_orders (
+            unit_code TEXT NOT NULL,
+            fleet TEXT NOT NULL COLLATE NOCASE,
+            os_number TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            opened_at INTEGER,
+            forecast_at INTEGER,
+            imported_by INTEGER,
+            imported_at INTEGER NOT NULL,
+            PRIMARY KEY (unit_code, fleet, os_number)
+        )""")
 
 
 def _unit(value: Any) -> str:
@@ -106,24 +121,14 @@ def equipment_kind(value: Any) -> str:
     return text if text in EQUIPMENT_KINDS else _KIND_ALIASES.get(normalize_label(text), text)
 
 
-def equipment_status(value: Any, *, bo_number: str = "") -> str:
+def equipment_status(value: Any) -> str:
     text = _text(value, "status").upper()
     if not text:
-        return MAINTENANCE_STATUS if bo_number else DEFAULT_STATUS
-    return text if text in EQUIPMENT_STATUSES else _STATUS_ALIASES.get(normalize_label(text), text)
-
-
-def status_group(status: str) -> str:
-    if status in EQUIPMENT_STATUSES:
-        return EQUIPMENT_STATUSES[status]
-    key = normalize_label(status)
-    if "manut" in key or "oficina" in key or "quebr" in key:
-        return "maintenance"
-    if "parad" in key:
-        return "stopped"
-    if "aguard" in key or "reserva" in key or "dispon" in key:
-        return "waiting"
-    return "active"
+        return DEFAULT_STATUS
+    status = text if text in EQUIPMENT_STATUSES else _STATUS_ALIASES.get(normalize_label(text))
+    if status not in EQUIPMENT_STATUSES:
+        raise ValueError("Situação inválida.")
+    return status
 
 
 def _front(value: Any) -> tuple[str, str]:
@@ -144,6 +149,18 @@ def _front(value: Any) -> tuple[str, str]:
     except ValueError as exc:
         raise ValueError(f"Frente inválida: {str(value)[:20]}.") from exc
     return key, str(int(label)) if label.isdecimal() else label
+
+
+def _timestamp_or_none(value: Any) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Data da O.S. inválida.") from exc
+    if not 946684800 <= number <= 4102444800:
+        raise ValueError("Data da O.S. inválida.")
+    return number
 
 
 def _authorize(conn, actor: dict, action: str) -> None:
@@ -170,32 +187,57 @@ def _position_fronts(conn, unit: str) -> dict[str, str]:
     return fronts
 
 
-def _item(row, fronts: dict[str, str]) -> dict[str, Any]:
-    group = status_group(row["status"])
-    in_maintenance = group == "maintenance" or bool(row["bo_number"])
+def _order(row) -> dict[str, Any]:
+    return {"number": row["os_number"], "description": row["description"], "opened_at": row["opened_at"],
+            "forecast_at": row["forecast_at"], "source": "select"}
+
+
+def _orders_by_fleet(conn, unit: str) -> dict[str, list[dict[str, Any]]]:
+    orders: dict[str, list[dict[str, Any]]] = {}
+    for row in conn.execute("""SELECT * FROM field_equipment_orders WHERE unit_code=?
+                               ORDER BY COALESCE(opened_at, 0) DESC, os_number""", (unit,)):
+        orders.setdefault(row["fleet"].casefold(), []).append(_order(row))
+    return orders
+
+
+def _item(row, fronts: dict[str, str], orders: list[dict[str, Any]]) -> dict[str, Any]:
+    manual_group = EQUIPMENT_STATUSES.get(row["status"], "active")
+    manual_bo = {"number": row["bo_number"], "description": row["bo_description"], "opened_at": row["bo_opened_at"],
+                 "forecast_at": row["bo_forecast_at"], "source": "cadastro"} if manual_group == "maintenance" and (
+        row["bo_number"] or row["bo_description"] or row["bo_opened_at"]) else None
+    # O.S. aberta no SELECT manda: o equipamento está em manutenção enquanto ela vier.
+    in_orders = bool(orders)
     return {
-        "fleet": row["fleet"], "kind": row["kind"], "status": row["status"], "group": group,
+        "fleet": row["fleet"], "kind": row["kind"], "implement": row["implement"],
+        "status": MAINTENANCE_STATUS if in_orders else row["status"],
+        "registered_status": row["status"],
+        "group": "maintenance" if in_orders else manual_group,
         "front": fronts.get(row["front_key"], row["front_label"]), "front_key": row["front_key"],
-        # Frente que não está na posição de campo de hoje (ex.: desmobilizada).
         "front_in_position": not row["front_key"] or row["front_key"] in fronts,
-        "bo": {"number": row["bo_number"], "description": row["bo_description"],
-               "opened_at": row["bo_opened_at"], "forecast_at": row["bo_forecast_at"]} if in_maintenance and (
-            row["bo_number"] or row["bo_description"]) else None,
-        "source": row["source"],
+        "bo": orders[0] if in_orders else manual_bo,
+        "orders": orders,
         "updated_at": row["updated_at"], "updated_by": row["updated_by_name"] or "-",
     }
 
 
-def _list(conn, unit: str) -> list[dict[str, Any]]:
+def _list(conn, unit: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(equipamentos do cadastro, O.S. do SELECT de frotas não cadastradas)."""
     fronts = _position_fronts(conn, unit)
+    orders = _orders_by_fleet(conn, unit)
     rows = conn.execute(
         """SELECT e.*, u.name AS updated_by_name FROM field_front_equipment e
            LEFT JOIN auth.users u ON u.id=e.updated_by WHERE e.unit_code=?""", (unit,)).fetchall()
     kinds = {kind: index for index, kind in enumerate(EQUIPMENT_KINDS)}
-    items = [_item(row, fronts) for row in rows]
+    items = [_item(row, fronts, orders.get(row["fleet"].casefold(), [])) for row in rows]
     items.sort(key=lambda item: (not item["front_key"], natural_key(item["front"] or ""),
                                  kinds.get(item["kind"], 50), item["kind"], natural_key(item["fleet"])))
-    return items
+    registered = {item["fleet"].casefold() for item in items}
+    unregistered = [{"fleet": entries[0].get("fleet") or fleet, **entries[0], "count": len(entries)}
+                    for fleet, entries in orders.items() if fleet not in registered]
+    for entry in unregistered:
+        entry["fleet"] = entry["fleet"].upper()
+    unregistered.sort(key=lambda entry: natural_key(entry["fleet"]))
+    return items, unregistered
 
 
 def options() -> dict[str, Any]:
@@ -203,107 +245,48 @@ def options() -> dict[str, Any]:
             "statuses": [{"label": label, "group": group} for label, group in EQUIPMENT_STATUSES.items()]}
 
 
+def _payload(conn, unit: str) -> dict[str, Any]:
+    items, unregistered = _list(conn, unit)
+    last = conn.execute(
+        """SELECT o.imported_at, u.name FROM field_equipment_orders o LEFT JOIN auth.users u ON u.id=o.imported_by
+           WHERE o.unit_code=? ORDER BY o.imported_at DESC LIMIT 1""", (unit,)).fetchone()
+    return {"unit": unit, "equipment": items, "orders_unregistered": unregistered, **options(),
+            "last_import": {"at": last[0], "by": last[1] or "-"} if last else None}
+
+
 def list_front_equipment(unit: Any) -> dict[str, Any]:
     code = _unit(unit)
     with connection() as conn:
-        last = conn.execute(
-            """SELECT e.updated_at, u.name FROM field_front_equipment e LEFT JOIN auth.users u ON u.id=e.updated_by
-               WHERE e.unit_code=? AND e.source='select' ORDER BY e.updated_at DESC LIMIT 1""", (code,)).fetchone()
-        return {"unit": code, "equipment": _list(conn, code), **options(),
-                "last_import": {"at": last[0], "by": last[1] or "-"} if last else None}
+        return _payload(conn, code)
 
 
 def set_front_equipment_status(actor: dict, payload: Any) -> dict[str, Any]:
-    """Troca só a situação (clique na tela). Saindo da manutenção, o B.O. deixa de aparecer."""
+    """Troca a situação do cadastro (clique na tela). Saindo da manutenção, a O.S. digitada na
+    tela deixa de aparecer; a do SELECT continua até sair do SELECT."""
     if not isinstance(payload, dict):
         raise ValueError("Dados do equipamento inválidos.")
     code = _unit(payload.get("unit"))
     fleet = _fleet(payload.get("fleet"))
     status = equipment_status(payload.get("status"))
-    if status not in EQUIPMENT_STATUSES:
-        raise ValueError("Situação inválida.")
+    keep = EQUIPMENT_STATUSES[status] == "maintenance"
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         _authorize(conn, actor, "edit")
         if not conn.execute(
                 """UPDATE field_front_equipment SET status=?, updated_by=?, updated_at=?,
-                       bo_number=CASE WHEN ?='maintenance' THEN bo_number ELSE '' END,
-                       bo_description=CASE WHEN ?='maintenance' THEN bo_description ELSE '' END
+                       bo_number=CASE WHEN ? THEN bo_number ELSE '' END,
+                       bo_description=CASE WHEN ? THEN bo_description ELSE '' END,
+                       bo_opened_at=CASE WHEN ? THEN bo_opened_at END,
+                       bo_forecast_at=CASE WHEN ? THEN bo_forecast_at END
                    WHERE unit_code=? AND fleet=?""",
-                (status, actor["id"], int(time.time()), EQUIPMENT_STATUSES[status], EQUIPMENT_STATUSES[status],
-                 code, fleet)).rowcount:
+                (status, actor["id"], int(time.time()), keep, keep, keep, keep, code, fleet)).rowcount:
             raise ValueError("Equipamento não encontrado. Atualize a lista.")
-        return {"unit": code, "equipment": _list(conn, code)}
-
-
-def import_front_equipment(actor: dict, records: Any, *, filename: str = "") -> dict[str, Any]:
-    """Excel do SELECT: substitui os equipamentos de cada unidade que veio no arquivo."""
-    if not isinstance(records, list) or not records:
-        raise ValueError("Nenhum equipamento encontrado na planilha.")
-    if len(records) > MAX_EQUIPMENT:
-        raise ValueError(f"A planilha excede o limite de {MAX_EQUIPMENT} equipamentos.")
-    prepared: dict[str, dict[str, tuple]] = {}
-    for record in records:
-        line = record.get("line", "?")
-        try:
-            code = _unit(record.get("unit_code"))
-            fleet = _fleet(record.get("fleet"))
-            bo_number = _text(record.get("bo_number"), "bo_number")
-            front_key, front_label = _front(record.get("front"))
-            row = (fleet, equipment_kind(record.get("kind")), front_key, front_label,
-                   equipment_status(record.get("status"), bo_number=bo_number), bo_number,
-                   _text(record.get("bo_description"), "bo_description"),
-                   record.get("bo_opened_at"), record.get("bo_forecast_at"))
-        except ValueError as exc:
-            raise ValueError(f"Linha {line}: {exc}") from exc
-        # Frota repetida (ex.: um B.O. por linha): vale a linha com B.O. mais recente.
-        units = prepared.setdefault(code, {})
-        previous = units.get(fleet.casefold())
-        if previous is None or (row[5] and (not previous[5] or (row[7] or 0) >= (previous[7] or 0))):
-            units[fleet.casefold()] = row
-    now = int(time.time())
-    by_unit = {}
-    with connection() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        _authorize(conn, actor, "edit")
-        outside: dict[str, list[str]] = {}
-        for code, rows in prepared.items():
-            # Só o que veio de SELECT sai; o cadastro da tela fica (e é atualizado se a frota vier).
-            removed = conn.execute("DELETE FROM field_front_equipment WHERE unit_code=? AND source='select'",
-                                   (code,)).rowcount
-            conn.executemany(
-                """INSERT INTO field_front_equipment(unit_code,fleet,kind,front_key,front_label,status,bo_number,
-                       bo_description,bo_opened_at,bo_forecast_at,source,updated_by,updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,'select',?,?)
-                   ON CONFLICT(unit_code, fleet) DO UPDATE SET kind=excluded.kind, front_key=excluded.front_key,
-                       front_label=excluded.front_label, status=excluded.status, bo_number=excluded.bo_number,
-                       bo_description=excluded.bo_description, bo_opened_at=excluded.bo_opened_at,
-                       bo_forecast_at=excluded.bo_forecast_at, source='select',
-                       updated_by=excluded.updated_by, updated_at=excluded.updated_at""",
-                [(code, *row, actor["id"], now) for row in rows.values()])
-            items = _list(conn, code)
-            by_unit[code] = {"equipment": len(rows), "previous": removed,
-                             "maintenance": sum(1 for item in items if item["group"] == "maintenance")}
-            outside[code] = sorted({item["front"] for item in items if not item["front_in_position"]}, key=natural_key)
-    return {"units": by_unit, "outside_position": {code: fronts for code, fronts in outside.items() if fronts},
-            "filename": str(filename or "")[:200]}
-
-
-def _timestamp_or_none(value: Any) -> int | None:
-    if value in (None, ""):
-        return None
-    try:
-        number = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Data do B.O. inválida.") from exc
-    if not 946684800 <= number <= 4102444800:
-        raise ValueError("Data do B.O. inválida.")
-    return number
+        return _payload(conn, code)
 
 
 def save_front_equipment(actor: dict, payload: Any) -> dict[str, Any]:
-    """Cadastro na tela: inclui (sem ``original_fleet``) ou altera um equipamento. O B.O. só é
-    guardado com a situação em manutenção."""
+    """Cadastro na tela: inclui (sem ``original_fleet``) ou altera um equipamento. A O.S. digitada
+    só é guardada com a situação em manutenção."""
     if not isinstance(payload, dict):
         raise ValueError("Dados do equipamento inválidos.")
     code = _unit(payload.get("unit"))
@@ -311,8 +294,7 @@ def save_front_equipment(actor: dict, payload: Any) -> dict[str, Any]:
     original = _fleet(payload["original_fleet"]) if payload.get("original_fleet") else None
     kind = equipment_kind(payload.get("kind"))
     status = equipment_status(payload.get("status"))
-    if status not in EQUIPMENT_STATUSES:
-        raise ValueError("Situação inválida.")
+    implement = _text(payload.get("implement"), "implement").upper()
     front_key, front_label = _front(payload.get("front"))
     maintenance = EQUIPMENT_STATUSES[status] == "maintenance"
     bo_number = _text(payload.get("bo_number"), "bo_number") if maintenance else ""
@@ -325,7 +307,6 @@ def save_front_equipment(actor: dict, payload: Any) -> dict[str, Any]:
         _authorize(conn, actor, "edit")
         taken = conn.execute("SELECT 1 FROM field_front_equipment WHERE unit_code=? AND fleet=?",
                              (code, fleet)).fetchone()
-        source = "cadastro"
         if original is None:
             if taken:
                 raise ValueError(f"A frota {fleet} já está cadastrada na {code}.")
@@ -333,28 +314,25 @@ def save_front_equipment(actor: dict, payload: Any) -> dict[str, Any]:
                             (code,)).fetchone()[0] >= MAX_EQUIPMENT:
                 raise ValueError("Limite de equipamentos da unidade atingido.")
         else:
-            current = conn.execute("SELECT source FROM field_front_equipment WHERE unit_code=? AND fleet=?",
-                                   (code, original)).fetchone()
-            if not current:
+            if not conn.execute("SELECT 1 FROM field_front_equipment WHERE unit_code=? AND fleet=?",
+                                (code, original)).fetchone():
                 raise ValueError("Equipamento não encontrado. Atualize a lista.")
             if original.casefold() != fleet.casefold():
                 if taken:
                     raise ValueError(f"A frota {fleet} já está cadastrada na {code}.")
                 conn.execute("DELETE FROM field_front_equipment WHERE unit_code=? AND fleet=?", (code, original))
-            # Equipamento do SELECT editado na tela continua do SELECT: a próxima importação manda.
-            source = current["source"]
         conn.execute(
             """INSERT INTO field_front_equipment(unit_code,fleet,kind,front_key,front_label,status,bo_number,
-                   bo_description,bo_opened_at,bo_forecast_at,source,updated_by,updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   bo_description,bo_opened_at,bo_forecast_at,source,updated_by,updated_at,implement)
+               VALUES (?,?,?,?,?,?,?,?,?,?,'cadastro',?,?,?)
                ON CONFLICT(unit_code, fleet) DO UPDATE SET kind=excluded.kind, front_key=excluded.front_key,
                    front_label=excluded.front_label, status=excluded.status, bo_number=excluded.bo_number,
                    bo_description=excluded.bo_description, bo_opened_at=excluded.bo_opened_at,
                    bo_forecast_at=excluded.bo_forecast_at, updated_by=excluded.updated_by,
-                   updated_at=excluded.updated_at""",
+                   updated_at=excluded.updated_at, implement=excluded.implement""",
             (code, fleet, kind, front_key, front_label, status, bo_number, bo_description, bo_opened_at,
-             bo_forecast_at, source, actor["id"], now))
-        return {"unit": code, "fleet": fleet, "equipment": _list(conn, code)}
+             bo_forecast_at, actor["id"], now, implement))
+        return {"fleet": fleet, **_payload(conn, code)}
 
 
 def delete_front_equipment(actor: dict, unit: Any, fleet: Any) -> dict[str, Any]:
@@ -365,4 +343,45 @@ def delete_front_equipment(actor: dict, unit: Any, fleet: Any) -> dict[str, Any]
         _authorize(conn, actor, "edit")
         if not conn.execute("DELETE FROM field_front_equipment WHERE unit_code=? AND fleet=?", (code, value)).rowcount:
             raise ValueError("Equipamento não encontrado. Atualize a lista.")
-        return {"unit": code, "equipment": _list(conn, code)}
+        return _payload(conn, code)
+
+
+def import_equipment_orders(actor: dict, records: Any, *, filename: str = "") -> dict[str, Any]:
+    """Excel do SELECT de abertura de O.S.: substitui as O.S. de cada unidade do arquivo."""
+    if not isinstance(records, list) or not records:
+        raise ValueError("Nenhuma O.S. encontrada na planilha.")
+    if len(records) > MAX_ORDERS:
+        raise ValueError(f"A planilha excede o limite de {MAX_ORDERS} O.S.")
+    prepared: dict[str, dict[tuple[str, str], tuple]] = {}
+    for record in records:
+        line = record.get("line", "?")
+        try:
+            code = _unit(record.get("unit_code"))
+            fleet = _fleet(record.get("fleet"))
+            number = _text(record.get("bo_number"), "bo_number")
+            description = _text(record.get("bo_description"), "bo_description")
+            if not number and not description:
+                continue  # linha sem O.S. (equipamento sem manutenção aberta)
+            row = (fleet, number or f"sem número (linha {line})", description,
+                   _timestamp_or_none(record.get("bo_opened_at")), _timestamp_or_none(record.get("bo_forecast_at")))
+        except ValueError as exc:
+            raise ValueError(f"Linha {line}: {exc}") from exc
+        prepared.setdefault(code, {})[(fleet.casefold(), row[1])] = row
+    units_in_file = {_unit(record.get("unit_code")) for record in records if record.get("unit_code")}
+    now = int(time.time())
+    by_unit = {}
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _authorize(conn, actor, "edit")
+        for code in sorted(units_in_file):
+            rows = prepared.get(code, {})
+            removed = conn.execute("DELETE FROM field_equipment_orders WHERE unit_code=?", (code,)).rowcount
+            conn.executemany(
+                """INSERT INTO field_equipment_orders(unit_code,fleet,os_number,description,opened_at,forecast_at,
+                       imported_by,imported_at) VALUES (?,?,?,?,?,?,?,?)""",
+                [(code, *row, actor["id"], now) for row in rows.values()])
+            items, unregistered = _list(conn, code)
+            by_unit[code] = {"orders": len(rows), "previous": removed,
+                             "maintenance": sum(1 for item in items if item["orders"]),
+                             "unregistered": [entry["fleet"] for entry in unregistered]}
+    return {"units": by_unit, "filename": str(filename or "")[:200]}

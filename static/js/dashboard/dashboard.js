@@ -368,8 +368,8 @@ function unitCard(unit, view) {
     return `<button type="button" class="field-filter-button${selected ? ' is-selected' : ''}" data-field-filter="${filter}" aria-pressed="${selected}">
       <span>${label}</span><b class="field-filter-count">${count}</b></button>`;
   }).join('');
-  // Cartão por frente (como a Produção Agrícola): o cartão inteiro abre os detalhes; a situação
-  // muda no selo (menu) e "Editar" abre setor, situação e ATR. Só na posição atual.
+  // Uma linha por frente: o clique abre os detalhes (onde ficam setor, ATR, situação, pontos e
+  // equipamentos); a situação também muda no selo (menu). Só na posição atual.
   const statusEditable = canEditModule('dashboard') && serverStateReady && !view?.historical;
   const rows = unit.rows.length
     ? unit.rows.map(([front, sector, color, status, atr = ''], index) => {
@@ -394,9 +394,6 @@ function unitCard(unit, view) {
         </dl>
         <div class="ffc-maintenance" data-eq-front-cell="${escapeHtml(front)}">${fieldMaintenanceChips(unit.code, front)}</div>
         <div class="field-observation-cell ffc-notes" data-field-summary-index="${index}" tabindex="0" aria-label="Ver acontecimentos${view?.historical ? '' : ' em aberto'} da Frente ${escapeHtml(front)}">${fieldNotePreview(front, view)}</div>
-        ${statusEditable ? `<footer class="ffc-foot">
-          <button type="button" class="ffc-edit" data-field-front-edit="${index}" aria-label="Editar Frente ${escapeHtml(front)}">Editar</button>
-        </footer>` : ''}
       </article>`;
     }).join('')
     : '';
@@ -523,11 +520,6 @@ function setupFieldViewEvents() {
     const statusButton = event.target.closest('[data-field-status-index]');
     if (statusButton && fieldView.contains(statusButton)) {
       toggleFieldStatusMenu(statusButton);
-      return;
-    }
-    const editButton = event.target.closest('[data-field-front-edit]');
-    if (editButton && fieldView.contains(editButton)) {
-      openFieldFrontEdit(Number(editButton.dataset.fieldFrontEdit));
       return;
     }
     const equipmentChip = event.target.closest('[data-eq-detail]');

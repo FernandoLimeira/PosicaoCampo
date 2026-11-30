@@ -45,7 +45,10 @@ function fieldNotePreview(front, view) {
   if (!highlights.length) return '';
   const points = highlights.map(fieldObservationPoint).join('');
   const remaining = Math.max(0, summary.highlight_count - highlights.length);
-  return `<ul class="field-observation-points" aria-label="Observações${historical ? '' : ' em destaque'} da Frente ${escapeHtml(front)}">${points}</ul>
+  const total = summary.highlight_count || highlights.length;
+  // Na lista de frentes: título com o total de pontos, os pontos e o atalho para o resumo.
+  return `<span class="ffc-notes-label">${historical ? 'Observações' : 'Pontos em aberto'} <b>${total}</b></span>
+    <ul class="field-observation-points" aria-label="Observações${historical ? '' : ' em destaque'} da Frente ${escapeHtml(front)}">${points}</ul>
     <small>${remaining ? `+ ${remaining} ponto${remaining === 1 ? '' : 's'}${historical ? '' : ' em aberto'} · ` : ''}${historical ? 'Ver observações até o fechamento' : 'Ver resumo dos acontecimentos'}</small>`;
 }
 
@@ -90,7 +93,7 @@ function fieldFrontNoteForm() {
     <label for="field-front-note-text">Nova observação
       <textarea id="field-front-note-text" name="text" rows="2" maxlength="1500" required placeholder="Descreva a ocorrência, a ação necessária ou a previsão de retorno."></textarea>
     </label>
-    <label class="field-front-highlight-option"><input type="checkbox" name="highlighted" checked /> Destacar na coluna Observações</label>
+    <label class="field-front-highlight-option"><input type="checkbox" name="highlighted" checked /> Mostrar como ponto em aberto no painel</label>
     <div class="field-front-note-actions">
       <small id="field-front-note-state" role="status" aria-live="polite"></small>
       <button class="modal-button save" type="submit">Salvar observação</button>
@@ -98,14 +101,15 @@ function fieldFrontNoteForm() {
   </form>`;
 }
 
-function fieldFrontStatusForm(status) {
-  if (!canEditModule('dashboard')) return '';
-  return `<form id="field-front-status-form" class="field-front-status-form">
-    <label for="field-front-status">Situação da frente
-      <select id="field-front-status" name="status">${statusOptionsHtml(status, true)}</select>
-    </label>
-    <button class="modal-button save" type="submit">Salvar situação</button>
-    <small id="field-front-status-state" role="status" aria-live="polite"></small>
+function fieldFrontDataForm(sector, status, atr, calculated) {
+  return `<form id="field-front-status-form" class="fd-data-form" autocomplete="off">
+    <label class="fd-field"><span>Setor</span><input name="sector" type="text" maxlength="24" value="${escapeHtml(sector)}" required /></label>
+    <label class="fd-field"><span>ATR</span><input name="atr" type="text" inputmode="decimal" maxlength="12" value="${escapeHtml(atr || calculated)}" placeholder="Ex.: 135,5" title="${escapeHtml(calculated ? `ATR da balança: ${calculated}` : 'ATR da frente')}" /></label>
+    <label class="fd-field fd-field-wide"><span>Situação</span><select id="field-front-status" name="status">${statusOptionsHtml(status, true)}</select></label>
+    <div class="fd-form-foot">
+      <small id="field-front-status-state" role="status" aria-live="polite">${calculated ? `ATR da balança ${escapeHtml(calculated)}: mantido igual, segue as importações.` : ''}</small>
+      <button class="modal-button save" type="submit">Salvar</button>
+    </div>
   </form>`;
 }
 
@@ -137,59 +141,6 @@ async function saveFieldFrontRow(context, { status, sector, atr } = {}) {
   context.version = unitMeta[context.unit]?.version ?? null;
   if (sector !== undefined) context.sector = row[1];
   renderDashboard();
-}
-
-// "Editar" do cartão da frente: setor, situação e ATR (as mesmas regras do Preencher: o ATR igual
-// ao da balança não é gravado, para seguir as próximas importações).
-let fieldFrontEditContext = null;
-
-function openFieldFrontEdit(index) {
-  const view = managementReportView();
-  const unit = view.unit;
-  const row = unit?.rows?.[index];
-  if (!Array.isArray(row) || view.historical || !canEditModule('dashboard')) return;
-  const [front = '', sector = '', , status = '', atr = ''] = row;
-  const calculated = weighingFrontAtr(unit.code, front, view.summary);
-  fieldFrontEditContext = { unit: unit.code, front, sector, index, unitSnapshot: clone(unit),
-    version: view.meta?.version ?? null, calculated };
-  document.querySelector('#field-front-edit-title').textContent = `Editar Frente ${front}`;
-  document.querySelector('#field-front-edit-content').innerHTML = `
-    <p class="ffe-unit">${escapeHtml(unit.code)} · ${escapeHtml(unit.name)}</p>
-    <div class="ffe-grid">
-      <label class="field"><span>Setor</span><input name="sector" type="text" maxlength="24" value="${escapeHtml(sector)}" placeholder="Ex.: 67620" /></label>
-      <label class="field"><span>ATR</span><input name="atr" type="text" inputmode="decimal" maxlength="12" value="${escapeHtml(atr || calculated)}" placeholder="Ex.: 135,5" title="${escapeHtml(calculated ? `ATR da balança: ${calculated}` : 'ATR da frente')}" /></label>
-      <label class="field ffe-wide"><span>Situação</span><select name="status">${statusOptionsHtml(status, true)}</select></label>
-    </div>
-    ${calculated ? `<small class="ffe-hint">ATR da balança: ${escapeHtml(calculated)}. Mantido igual, segue as próximas importações.</small>` : ''}
-    <small class="ffe-state" role="status" aria-live="polite"></small>`;
-  openModal('field-front-edit-modal');
-}
-
-async function submitFieldFrontEdit(form) {
-  const context = fieldFrontEditContext;
-  if (!context) return;
-  const button = form.querySelector('[type="submit"]');
-  const state = form.querySelector('.ffe-state');
-  const data = new FormData(form);
-  const atr = String(data.get('atr') || '').trim();
-  const sector = String(data.get('sector') || '').trim();
-  if (!sector) { state.textContent = 'Informe o setor da frente.'; return; }
-  button.disabled = true;
-  state.textContent = 'Salvando…';
-  try {
-    await saveFieldFrontRow(context, {
-      status: String(data.get('status') || ''), sector, atr: atr && atr === context.calculated ? '' : atr
-    });
-    closeModal('field-front-edit-modal');
-    fieldFrontEditContext = null;
-    showToast(`Frente ${context.front} atualizada.`);
-  } catch (error) {
-    state.textContent = error.status === 409
-      ? 'A unidade foi atualizada por outro analista. Atualize a página e tente de novo.'
-      : error.message || 'Não foi possível salvar a frente.';
-  } finally {
-    button.disabled = false;
-  }
 }
 
 // Menu de situação da tabela: clique no status da frente → escolhe → salva (saveFieldFrontStatus,
@@ -377,41 +328,42 @@ function openFieldFrontDetails(index, summaryOnly = false) {
   const [front = '', sector = '', , status = '', atr = ''] = row;
   const farm = fieldFarmFromSector(sector);
   const statusClass = fieldStatusClass(status);
-  content.innerHTML = `
-    <div class="field-front-detail-unit">
-      <span>${escapeHtml(unit.code)} · ${escapeHtml(unit.name)}</span>
-      <span id="field-front-current-status" class="field-status-chip ${statusClass}">${escapeHtml(status)}</span>
-    </div>
-    <dl class="field-front-detail-grid">
-      <div><dt>Setor</dt><dd>${escapeHtml(sector)}</dd></div>
-      <div><dt>Fazenda</dt><dd>${escapeHtml(farm.name)}
-        ${farm.note ? `<small>${escapeHtml(farm.note)}</small>` : ''}</dd></div>
-      <div><dt>ATR</dt><dd>${escapeHtml(atr || weighingFrontAtr(unit.code, front, view.summary) || '—')}</dd></div>
-    </dl>
-    ${summaryOnly || view.historical ? '' : `<div class="field-front-edit-row">
-      ${fieldFrontStatusForm(status)}
-      ${fieldFrontNoteForm()}
-    </div>`}
-    ${summaryOnly ? '' : fieldFrontEquipmentSection(unit.code, front)}
-    <section class="field-front-detail-section" aria-label="${summaryOnly ? 'Observações' : 'Observações da frente'}">
-      <h3>${summaryOnly ? 'Observações' : 'Observações da frente'}</h3>
+  const calculated = weighingFrontAtr(unit.code, front, view.summary);
+  const editable = !summaryOnly && !view.historical && canEditModule('dashboard');
+  const data = editable ? fieldFrontDataForm(sector, status, atr, calculated)
+    : `<dl class="fd-data-list">
+        <div><dt>Setor</dt><dd>${escapeHtml(sector || '—')}</dd></div>
+        <div><dt>ATR</dt><dd>${escapeHtml(atr || calculated || '—')}</dd></div>
+      </dl>`;
+  const notes = `<section class="fd-section fd-notes" aria-label="Pontos e observações">
+      <h3>Pontos e observações</h3>
+      ${summaryOnly || view.historical ? '' : fieldFrontNoteForm()}
       <div id="field-front-note-history"></div>
     </section>`;
+  content.innerHTML = `
+    <header class="fd-hero">
+      <div class="fd-hero-text">
+        <span class="fd-kicker">${escapeHtml(unit.code)} · ${escapeHtml(unit.name)}</span>
+        <span class="fd-farm"><span id="field-front-farm">${escapeHtml(farm.name)}</span>${farm.note ? ` <small title="${escapeHtml(farm.note)}">· ${escapeHtml(farm.note)}</small>` : ''}</span>
+      </div>
+      <span id="field-front-current-status" class="field-status-chip ${statusClass}">${escapeHtml(status)}</span>
+    </header>
+    ${summaryOnly ? notes : `<div class="fd-cols">
+      <section class="fd-section"><h3>Dados da frente</h3>${data}</section>
+      ${notes}
+    </div>
+    ${fieldFrontEquipmentSection(unit.code, front)}`}`;
   const context = { unit: unit.code, front, sector, index, summaryOnly, unitSnapshot: clone(unit),
-    historical: view.historical, cutoff: view.cutoff, version: view.meta?.version ?? null };
+    historical: view.historical, cutoff: view.cutoff, version: view.meta?.version ?? null, calculatedAtr: calculated };
   activeFieldFrontContext = context;
   const title = document.querySelector('#field-front-detail-title');
-  if (title) title.textContent = `${summaryOnly ? 'Resumo' : 'Detalhes'} da Frente ${front}`;
+  if (title) title.textContent = summaryOnly ? `Pontos da Frente ${front}` : `Frente ${front}`;
   openModal('field-front-detail-modal');
   loadFieldFrontHistory(context);
 }
 
 // Formulários do modal de detalhes da frente (situação, observações e paginação).
 function setupFieldNotesEvents() {
-  document.querySelector('#field-front-edit-form')?.addEventListener('submit', event => {
-    event.preventDefault();
-    submitFieldFrontEdit(event.currentTarget);
-  });
   document.querySelector('#field-front-detail-modal')?.addEventListener('submit', async event => {
     if (event.target?.id === 'field-front-status-form') {
       event.preventDefault();
@@ -420,17 +372,23 @@ function setupFieldNotesEvents() {
       const button = form.querySelector('[type="submit"]');
       const state = form.querySelector('#field-front-status-state');
       const status = form.querySelector('[name="status"]').value;
+      const sector = form.querySelector('[name="sector"]').value.trim();
+      const atr = form.querySelector('[name="atr"]').value.trim();
       if (!context || button.disabled) return;
+      if (!sector) { state.textContent = 'Informe o setor da frente.'; return; }
       button.disabled = true;
-      state.textContent = 'Salvando situação…';
+      state.textContent = 'Salvando…';
       try {
-        await saveFieldFrontStatus(context, status);
+        // ATR igual ao da balança não é gravado (segue as próximas importações), como no Preencher.
+        await saveFieldFrontRow(context, { status, sector, atr: atr && atr === context.calculatedAtr ? '' : atr });
         if (activeFieldFrontContext !== context) return;
         const chip = document.querySelector('#field-front-current-status');
         chip.textContent = status;
         chip.className = `field-status-chip ${fieldStatusClass(status)}`;
-        state.textContent = 'Situação salva e atualizada para a emissão da imagem.';
-        showToast('Situação da frente atualizada.');
+        const farm = document.querySelector('#field-front-farm');
+        if (farm) farm.textContent = fieldFarmFromSector(sector).name;
+        state.textContent = 'Salvo e atualizado para a emissão da imagem.';
+        showToast(`Frente ${context.front} atualizada.`);
       } catch (error) {
         state.textContent = error.status === 409
           ? 'A unidade foi atualizada por outro analista. Atualize a página e revise a situação antes de salvar novamente.'
