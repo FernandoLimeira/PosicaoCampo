@@ -19,8 +19,10 @@ async function main() {
   const extensive = 'Acompanhar manutenção. '.repeat(35) + '\nRetorno após liberação da equipe.';
   ctx.texts = ['Manutenção <script>alert(1)</script>', 'Aguardar transbordo', 'Retorno às 15h', 'Registro antigo', extensive];
   const panel = vm.runInContext("unitCard(units[0], { notes: { '2': { texts } } })", ctx);
-  assert.match(panel, /<button type="button" class="ffc-notes"[^>]*>Observações<\/button>/);
-  assert.doesNotMatch(panel, /Aguardar transbordo|Retorno às 15h|Registro antigo/);
+  assert.match(panel, /class="field-observation-cell ffc-notes"[^>]*><span class="ffc-notes-label">Observações<\/span>/);
+  assert.equal((panel.match(/class="field-observation-text"/g) || []).length, ctx.texts.length);
+  for (const text of [...ctx.texts.slice(1), '&lt;script&gt;']) assert(panel.includes(text));
+  assert.doesNotMatch(panel, /<script>/);
   assert.match(ctx.fieldFrontNoteForm(true), /value="clear" disabled>Apagar observação/);
   assert.doesNotMatch(ctx.fieldFrontNoteForm(true), /required|Mostrar no painel|Tirar do painel/);
   vm.runInContext('moduleAccess.dashboard.edit = false;', ctx);
@@ -42,23 +44,31 @@ async function main() {
   ctx.openModal = openModal;
   ctx.loadFieldFrontObservation = loadNote;
 
-  // Um retorno atrasado não pode sobrescrever o turno mais recente.
+  // Um retorno atrasado não pode sobrescrever as observações ou o turno mais recentes.
+  vm.runInContext("units[0].rows = [['01', '101', 'green', 'EM ATIVIDADE']];", ctx);
+  const cell = { innerHTML: '' };
+  const row = { dataset: { fieldFrontIndex: '0', fieldGroup: 'active' },
+    querySelector: selector => selector === '.field-observation-cell' ? cell : null };
   const grid = elements.get('#units-grid');
   grid.innerHTML = 'Tabela preservada';
+  grid.querySelectorAll = selector => selector === '.field-front-row' ? [row] : [];
   const pending = [];
   ctx.apiRequest = () => new Promise(resolve => pending.push(resolve));
-  const first = ctx.refreshFieldPeriod('PPT');
-  const second = ctx.refreshFieldPeriod('PPT');
+  const first = ctx.refreshFieldFrontNotes('PPT');
+  const second = ctx.refreshFieldFrontNotes('PPT');
+  const summaries = { '1': { texts: ['Observação atual'] } };
   const period = { work_date: '2026-10-22', shift: 'B', start_at: Date.parse('2026-10-22T07:20:00-03:00') / 1000,
     end_at: Date.parse('2026-10-22T15:40:00-03:00') / 1000 };
-  pending[1]({ period });
+  pending[1]({ period, summaries });
   await second;
-  pending[0]({ period: { ...period, shift: 'A' } });
+  pending[0]({ period: { ...period, shift: 'A' }, summaries: { '1': { texts: ['Antiga'] } } });
   await first;
   assert.equal(grid.innerHTML, 'Tabela preservada');
+  assert.match(cell.innerHTML, /Observação atual/);
+  assert.doesNotMatch(cell.innerHTML, /Antiga/);
   assert.equal(elements.get('#preview-unit-shift').textContent, 'Turno B · 22/10/2026');
-  const nextShift = ctx.refreshFieldPeriod('PPT');
-  pending[2]({ period: { ...period, shift: 'C', start_at: period.end_at, end_at: period.end_at + 30000 } });
+  const nextShift = ctx.refreshFieldFrontNotes('PPT');
+  pending[2]({ period: { ...period, shift: 'C', start_at: period.end_at, end_at: period.end_at + 30000 }, summaries });
   await nextShift;
   assert.equal(elements.get('#preview-unit-shift').textContent, 'Turno C · 22/10/2026', 'O cabeçalho atualiza o turno mesmo sem novos apontamentos');
 
@@ -77,6 +87,7 @@ async function main() {
   let revision = 8;
   ctx.apiRequest = async (path, options) => {
     requests.push({ path, options });
+    if (path === '/api/front-notes?unit=PPT') return { summaries: savedText ? { '1': { texts: [savedText] } } : {} };
     if (options?.method === 'PUT') {
       savedText = JSON.parse(options.body).text;
       revision += 1;
@@ -103,6 +114,8 @@ async function main() {
   textarea.value = 'Aguardar liberação\nRetorno às 15h.';
   await submit();
   assert.equal(textarea.value, savedText);
+  assert(cell.innerHTML.includes(savedText));
+  assert.doesNotMatch(cell.innerHTML, /Observação atual/);
   await submit(clear);
   const writes = requests.filter(request => request.options?.method === 'PUT');
   assert.equal(writes.length, 2);
@@ -116,6 +129,8 @@ async function main() {
   assert.equal(save.disabled, false);
   assert.equal(clear.disabled, true);
   assert.equal(grid.innerHTML, 'Tabela preservada');
+  assert.match(cell.innerHTML, /Adicionar observação/);
+  assert.doesNotMatch(cell.innerHTML, /Aguardar liberação/);
   await ctx.loadFieldFrontObservation(vm.runInContext('activeFieldFrontContext', ctx));
   assert.equal(textarea.value, '');
   assert.equal(clear.disabled, true);

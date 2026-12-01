@@ -1,28 +1,56 @@
 // Painel: observações e detalhes de cada frente (acompanhamento compartilhado entre analistas).
 // Ocorrências independentes da posição oficial e da exportação.
-let fieldPeriodRequest = 0;
+let fieldFrontNotesSummary = {};
+let fieldNotesRequest = 0;
 let fieldCurrentPeriod = null;
 let activeFieldFrontContext = null;
 
-async function refreshFieldPeriod(unitCode = units[selectedUnitIndex]?.code) {
+function fieldFrontNoteKey(front) {
+  const raw = String(front ?? '').trim();
+  return /^\d+$/.test(raw) ? String(Number(raw)) : raw.toLocaleLowerCase('pt-BR');
+}
+
+function fieldNotesPanelHtml(front, view) {
+  const summaries = view?.notes ?? fieldFrontNotesSummary;
+  const texts = summaries[fieldFrontNoteKey(front)]?.texts || [];
+  if (!texts.length) return !view?.historical && canEditModule('dashboard')
+    ? '<small class="field-observation-add">Adicionar observação</small>' : '';
+  const paragraphs = texts.map(text => `<p class="field-observation-text">${escapeHtml(text)}</p>`).join('');
+  return `<span class="ffc-notes-label">Observações</span>
+    <div class="field-observation-copy">${paragraphs}</div>`;
+}
+
+async function refreshFieldFrontNotes(unitCode = units[selectedUnitIndex]?.code) {
   if (!unitCode) return;
-  const request = ++fieldPeriodRequest;
+  const request = ++fieldNotesRequest;
   let data;
   try {
     data = await apiRequest(`/api/front-notes?unit=${encodeURIComponent(unitCode)}`, { cache: 'no-store' });
   } catch (error) {
-    if (request === fieldPeriodRequest && units[selectedUnitIndex]?.code === unitCode) {
+    if (request === fieldNotesRequest && units[selectedUnitIndex]?.code === unitCode) {
       fieldCurrentPeriod = null;
       const label = document.querySelector('#preview-unit-shift');
       if (label && !managementReportHistorical()) label.textContent = 'Turno indisponível';
     }
     throw error;
   }
-  if (request !== fieldPeriodRequest || units[selectedUnitIndex]?.code !== unitCode) return;
+  if (request !== fieldNotesRequest || units[selectedUnitIndex]?.code !== unitCode) return;
   if (data?.period) {
     fieldCurrentPeriod = data.period;
     renderUnitSelection();
   }
+  const summaries = data?.summaries || {};
+  if (JSON.stringify(summaries) === JSON.stringify(fieldFrontNotesSummary)) return;
+  fieldFrontNotesSummary = summaries;
+  if (managementReportHistorical()) return;
+  // Atualiza apenas o texto dos cartões para preservar o foco e a posição da lista.
+  const grid = document.querySelector('#units-grid');
+  grid?.querySelectorAll('.field-front-row').forEach(row => {
+    const cell = row.querySelector('.field-observation-cell');
+    const front = units[selectedUnitIndex]?.rows[row.dataset.fieldFrontIndex]?.[0];
+    if (cell && front !== undefined) cell.innerHTML = fieldNotesPanelHtml(front);
+  });
+  applyFieldViewFilters();
 }
 
 function fieldFrontNoteForm(editable) {
@@ -343,6 +371,12 @@ function setupFieldNotesEvents() {
       hasSavedText = Boolean(saved.text);
       state.textContent = saved.text ? 'Observação salva.' : 'Observação apagada.';
       if (clearing && activeFieldFrontContext === context && !document.querySelector('#field-front-detail-modal').hidden) input.focus();
+      if (units[selectedUnitIndex]?.code === context.unit && !managementReportHistorical()) {
+        await refreshFieldFrontNotes(context.unit).catch(error => {
+          console.warn('Não foi possível atualizar as observações do painel.', error);
+          state.textContent += ' Atualize a tela para conferir o painel.';
+        });
+      }
     } catch (error) {
       state.textContent = error?.payload?.error || error.message || 'Falha ao salvar a observação.';
     } finally {

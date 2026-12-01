@@ -226,6 +226,10 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .ffc-eq:hover, .ffc-eq:focus-visible { border-color: #5a4e4d; background: #281f1d; }
 .ffc-eq.is-late { border-color: #5a4e4d; }
 .ffc-eq.is-late::after { color: #ffffff; background: #b64135; }
+.ffc-notes { border-top: 1px dashed #434343; }
+.ffc-notes:focus-visible { outline: 2px solid #3b9c71; }
+.ffc-notes-label { color: #a5a5a5; }
+.field-observation-text { color: #bbbbbb; }
 .ffc-foot { border-top: 1px solid #414141; }
 .ffc-edit { color: #c2c2c2; }
 .eq-detail-grid dt { color: #999999; }

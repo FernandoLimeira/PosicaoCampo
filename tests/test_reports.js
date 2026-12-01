@@ -236,10 +236,10 @@ async function main() {
   assert.match(refresh.ctx.managementReportHtml(), /value="17:00"/);
   refresh.ctx.renderDashboard();
   const closingGrid = refresh.elements.get('#units-grid').innerHTML;
-  for (const text of ['FT 05', 'PARADA', '5010', '119,50', '275', 'Observação do fechamento']) {
+  for (const text of ['FT 05', 'PARADA', '5010', '119,50', '275', 'Observação do fechamento', 'Acontecimento do corte']) {
     assert(closingGrid.includes(text), text);
   }
-  assert.doesNotMatch(closingGrid, /FT 99|Observação atual|Acontecimento do corte/);
+  assert.doesNotMatch(closingGrid, /FT 99|Observação atual/);
   assert.equal(refresh.elements.get('#open-data-modal').hidden, true);
   refresh.ctx.openModal = () => {};
   refresh.ctx.apiRequest = async path => {

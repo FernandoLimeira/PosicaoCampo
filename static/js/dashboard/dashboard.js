@@ -406,7 +406,7 @@ function unitCard(unit, view) {
           <div><dt>ATR</dt><dd class="field-atr-cell"${weighedAtr ? ' title="ATR da balança (Entrega CTT)"' : ''}>${escapeHtml(atr || weighedAtr || '—')}</dd></div>
         </dl>
         <div class="ffc-maintenance" data-eq-front-cell="${escapeHtml(front)}">${fieldMaintenanceChips(unit.code, front)}</div>
-        <button type="button" class="ffc-notes" data-field-summary-index="${index}" aria-label="Observações da Frente ${escapeHtml(front)}">Observações</button>
+        <div class="field-observation-cell ffc-notes" data-field-summary-index="${index}" role="button" tabindex="0" aria-label="Observações da Frente ${escapeHtml(front)}">${fieldNotesPanelHtml(front, view)}</div>
       </article>`;
     }).join('')
     : '';
@@ -414,6 +414,8 @@ function unitCard(unit, view) {
   const indicators = unitIndicatorsHtml(unit, view);
   const empty = view?.historical && !view.unit ? 'Sem posição registrada antes deste fechamento.' : 'Aguardando preenchimento do turno';
   const searchPlaceholder = view?.historical ? 'Buscar frente, setor ou fazenda' : 'Buscar frente, frota, setor ou fazenda';
+  const searchLabel = view?.historical ? 'Buscar por frente, setor, fazenda ou observação'
+    : 'Buscar por frente, frota, setor, fazenda ou observação';
 
   return `
     <article class="unit-card ${escapeHtml(unit.border)}">
@@ -425,7 +427,7 @@ function unitCard(unit, view) {
             <div class="field-search" role="search">
               <label class="field-search-label" for="field-front-search">
                 <span class="field-search-icon" aria-hidden="true"></span>
-                <input id="field-front-search" type="search" aria-label="${searchPlaceholder}" placeholder="${searchPlaceholder}" autocomplete="off" value="${escapeHtml(fieldSearchQuery)}" />
+                <input id="field-front-search" type="search" aria-label="${searchLabel}" placeholder="${searchPlaceholder}" autocomplete="off" value="${escapeHtml(fieldSearchQuery)}" />
               </label>
             </div>
           </header>
@@ -480,7 +482,8 @@ function applyFieldViewFilters() {
     const front = row.querySelector('.front-cell')?.textContent || '';
     const sector = row.querySelector('.field-sector-cell')?.textContent || '';
     const farm = row.querySelector('.field-farm-cell')?.textContent || '';
-    const matchesText = !search || `${front} ${sector} ${farm}`.toLocaleLowerCase('pt-BR').includes(search);
+    const note = row.querySelector('.field-observation-cell')?.textContent || '';
+    const matchesText = !search || `${front} ${sector} ${farm} ${note}`.toLocaleLowerCase('pt-BR').includes(search);
     const matchesStatus = fieldViewFilter === 'all' || row.dataset.fieldGroup === fieldViewFilter;
     row.hidden = !(matchesText && matchesStatus);
     if (!row.hidden) visible += 1;
@@ -563,9 +566,9 @@ function setupFieldViewEvents() {
       openEquipmentDetail(equipmentChip.dataset.eqDetail);
       return;
     }
-    const observationButton = event.target.closest('[data-field-summary-index]');
-    if (observationButton && fieldView.contains(observationButton)) {
-      openFieldFrontDetails(Number(observationButton.dataset.fieldSummaryIndex), true);
+    const summaryCell = event.target.closest('[data-field-summary-index]');
+    if (summaryCell && fieldView.contains(summaryCell)) {
+      openFieldFrontDetails(Number(summaryCell.dataset.fieldSummaryIndex), true);
       return;
     }
     const detailButton = event.target.closest('button[data-field-front-index]');
@@ -597,7 +600,10 @@ function setupFieldViewEvents() {
   });
   fieldView?.addEventListener('keydown', event => {
     if (!['Enter', ' '].includes(event.key)) return;
-    if (event.target.matches('.field-front-card')) {
+    if (event.target.matches('[data-field-summary-index]')) {
+      event.preventDefault();
+      openFieldFrontDetails(Number(event.target.dataset.fieldSummaryIndex), true);
+    } else if (event.target.matches('.field-front-card')) {
       event.preventDefault();
       openFieldFrontDetails(Number(event.target.dataset.fieldFrontIndex));
     }

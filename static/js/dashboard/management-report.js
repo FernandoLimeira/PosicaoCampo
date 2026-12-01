@@ -31,13 +31,13 @@ function managementReportView(base = units[selectedUnitIndex]) {
   if (!base) return {};
   if (!managementReportHistorical()) return {
     unit: base, summary: weighingSummary, meta: unitMeta[base.code], period: fieldCurrentPeriod,
-    ready: true, historical: false
+    notes: fieldFrontNotesSummary, ready: true, historical: false
   };
   const closing = managementClosing?.key === managementClosingKey(base.code) ? managementClosing : null;
   const data = closing?.data;
   return {
     unit: data?.position?.unit || null, summary: data, meta: data?.position?.meta,
-    period: data?.period, cutoff: data?.units?.[0]?.position_until,
+    period: data?.period, notes: data?.note_summaries || {}, cutoff: data?.units?.[0]?.position_until,
     ready: Boolean(data), error: closing?.error, historical: true
   };
 }
@@ -144,7 +144,7 @@ function setupManagementReportEvents() {
     managementReportTime = document.querySelector('#management-report-time')?.value || '';
     try {
       await renderManagementClosing();
-      if (!managementReportHistorical()) await refreshFieldPeriod();
+      if (!managementReportHistorical()) await refreshFieldFrontNotes();
     } catch (error) {
       console.error(error);
       showToast(error.message || 'Não foi possível carregar o fechamento.', true);

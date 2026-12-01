@@ -1120,7 +1120,7 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
   .field-front-note-buttons button { flex: 1 1 auto; }
 }
 @media print {
-  .field-front-note-form, .ffc-notes { display: none; }
+  .field-front-note-form { display: none; }
   .field-front-status-form { display: none; }
 }
 
@@ -1439,9 +1439,13 @@ select.eq-status { cursor: pointer; }
 .ffc-eq:hover, .ffc-eq:focus-visible { border-color: #d98c86; background: #ffe6e2; outline: none; }
 .ffc-eq.is-late { border-color: #d98c86; }
 .ffc-eq.is-late::after { content: 'atrasado'; padding: 0 5px; color: #fff; background: #c0392b; border-radius: 999px; font-size: 9px; font-weight: 800; text-transform: uppercase; }
-.ffc-notes { align-self: flex-start; min-height: 30px; padding: 4px 8px; color: var(--control-text); background: var(--control-surface); border: 1px solid var(--control-border); border-radius: 6px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
-.ffc-notes:hover { background: var(--control-hover); }
-.ffc-notes:focus-visible { outline: 2px solid var(--control-text); outline-offset: 2px; }
+.ffc-notes { min-width: 0; padding-top: 8px; border-top: 1px dashed #e3e8eb; cursor: pointer; }
+.ffc-notes:empty { display: none; }
+.ffc-notes:focus-visible { outline: 2px solid #2f7d5b; outline-offset: 2px; border-radius: 4px; }
+.ffc-notes-label { display: inline-block; margin-bottom: 4px; color: #52636c; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.field-observation-copy { display: grid; gap: 6px; }
+.field-observation-text { margin: 0; color: #3c5056; font-size: 13px; font-weight: 500; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.field-observation-add { display: block; margin-top: 3px; color: var(--control-text); font-size: 11px; font-weight: 700; }
 .ffc-foot { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 6px; border-top: 1px solid #edf0f2; }
 .ffc-edit { min-height: 28px; padding: 0; color: #304d55; background: transparent; border: 0; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; }
 .ffc-edit:hover, .ffc-edit:focus-visible { text-decoration: underline; outline: none; }
@@ -1482,7 +1486,7 @@ select.eq-status { cursor: pointer; }
   .field-front-card .ffc-foot { grid-column: 3; grid-row: 1; }
   .field-front-card .ffc-maintenance { grid-column: 1 / -1; flex: none; }
   .field-front-card .ffc-maintenance:empty { display: none; }
-  .field-front-card .ffc-notes { grid-column: 3; grid-row: 1; justify-self: end; align-self: center; }
+  .field-front-card .ffc-notes { grid-column: 1 / -1; padding-top: 6px; }
 }
 
 /* Detalhes da frente: tudo num popup limpo — cabeçalho com a situação e duas colunas
