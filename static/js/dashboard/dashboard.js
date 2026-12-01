@@ -407,7 +407,7 @@ function unitCard(unit, view) {
         <section class="dashboard-block unit-main-block" aria-labelledby="field-fronts-title">
           <header class="field-list-heading">
             <h3 id="field-fronts-title">Frentes de campo</h3>
-            <button type="button" class="field-equipment-open" data-eq-open title="Equipamentos das frentes: cadastro, situação, B.O. e importação do SELECT">Equipamentos</button>
+            <a class="field-equipment-open" href="/ctt/equipamentos?unit=${encodeURIComponent(unit.code)}">Equipamentos</a>
             <div class="field-search" role="search" aria-label="Buscar frentes de campo">
               <label class="field-search-label" for="field-front-search">
                 <span class="field-search-icon" aria-hidden="true"></span>

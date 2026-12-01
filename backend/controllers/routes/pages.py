@@ -11,6 +11,7 @@ PAGE_ROUTES = {
     "/usuarios/cadastro": ("usuarios.html", "users"),
     "/emitir-posicao-global": ("emissao.html", "emission"),
     "/": ("index.html", "dashboard"),
+    "/ctt/equipamentos": ("equipamentos.html", "equipment"),
     "/sacarose": ("sacarose.html", "sacarose"),
     "/entrega-ctt/consultas": ("entrega.html", "delivery_queries"),
     "/producao": ("producao.html", "production"),
@@ -66,7 +67,9 @@ def handle(req):
         # Consultas SQL da Entrega CTT fazem parte do módulo Posição de Campo (CTT).
         if page_key == "delivery_queries" and not user_can(user, "dashboard"):
             return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso à Entrega CTT.")
-        if page_key != "delivery_queries" and page_key not in {"production", "service_orders", "production_queries", "production_catalog", "production_fert", "users"} and not user_can(user, page_key):
+        if page_key == "equipment" and not (user_can(user, "equipment") or user_can(user, "dashboard")):
+            return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso aos Equipamentos do CTT.")
+        if page_key not in {"delivery_queries", "equipment", "production", "service_orders", "production_queries", "production_catalog", "production_fert", "users"} and not user_can(user, page_key):
             return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso a este módulo.")
         if path == "/usuarios/cadastro":
             return _redirect(start_response, "/usuarios?novo=1")

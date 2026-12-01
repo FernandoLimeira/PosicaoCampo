@@ -41,15 +41,6 @@
     </footer>
   </section>
 </div>
-<div id="front-equipment-modal" class="modal-backdrop" hidden>
-  <section class="editor-modal front-equipment-modal" role="dialog" aria-modal="true" aria-labelledby="front-equipment-title">
-    <header class="modal-header">
-      <h2 id="front-equipment-title">Equipamentos das frentes</h2>
-      <button class="modal-close" type="button" data-close-modal="front-equipment-modal" aria-label="Fechar">×</button>
-    </header>
-    <div id="front-equipment-content" class="front-equipment-content"></div>
-  </section>
-</div>
 <div id="data-modal" class="modal-backdrop" hidden>
     <section class="editor-modal operation-editor-modal" role="dialog" aria-modal="true" aria-labelledby="data-modal-title">
       <header class="modal-header operation-modal-header">
@@ -160,18 +151,7 @@
       </form>
     </section>
   </div>
-<div id="front-equipment-detail-modal" class="modal-backdrop" hidden>
-  <section class="editor-modal front-equipment-detail-modal" role="dialog" aria-modal="true" aria-labelledby="front-equipment-detail-title">
-    <header class="modal-header">
-      <h2 id="front-equipment-detail-title">Equipamento</h2>
-      <button class="modal-close" type="button" data-close-modal="front-equipment-detail-modal" aria-label="Fechar">×</button>
-    </header>
-    <div id="front-equipment-detail-content" class="front-equipment-detail-content"></div>
-    <footer class="modal-footer">
-      <button class="modal-button secondary" type="button" data-close-modal="front-equipment-detail-modal">Fechar</button>
-    </footer>
-  </section>
-</div>
+{% include "partials/front-equipment-detail.html" %}
 {% endblock %}
 {% block scripts %}
   <script src="/js/core/field-fronts.js?v={{ asset_version }}"></script>

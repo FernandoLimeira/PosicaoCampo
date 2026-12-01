@@ -43,13 +43,14 @@ class FrontEquipmentTests(unittest.TestCase):
 
     def test_registration_with_implement_front_and_order(self):
         self.save(fleet="5010", kind="Colhedora", front="FT 13", implement="tb 6020")
-        self.save(fleet="6030", kind="Transbordo", front="015", status="PARADO")
+        self.save(fleet="6030", kind="Transbordo", front="015", status="PARADO", implement="tb 6020")
         self.save(fleet="7001", kind="APOIO", front="")
         self.save(fleet="5012", kind="Colhedora", front="99")
         items = self.items()
         self.assertEqual((items["5010"]["front"], items["5010"]["implement"], items["5010"]["kind"]),
-                         ("13", "TB 6020", "COLHEDORA"))
-        self.assertEqual((items["6030"]["kind"], items["6030"]["group"]), ("TRATOR TRANSBORDO", "stopped"))
+                         ("13", "", "COLHEDORA"))
+        self.assertEqual((items["6030"]["kind"], items["6030"]["group"], items["6030"]["implement"]),
+                         ("TRATOR TRANSBORDO", "stopped", "TB 6020"))
         self.assertEqual(items["7001"]["front_key"], "")
         self.assertFalse(items["5012"]["front_in_position"])
         self.assertEqual(list(items), ["5010", "6030", "5012", "7001"])  # frentes da posição, depois reserva
@@ -118,17 +119,60 @@ class FrontEquipmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Linha 2"):
             self.orders([["204", "50@1", "OS-1", "x", "", ""]])
 
+    def test_fleet_prefixes_classify_legacy_and_new_records(self):
+        self.save(fleet="4301", kind="CAMINHÃO", implement="TB 1", front="13")
+        self.save(fleet="4201", implement="TB 2", front="13")
+        self.save(fleet="4101", kind="APOIO", implement="JULIETA", front="15")
+        self.assertEqual([(item["kind"], item["implement"]) for item in self.items().values()],
+                         [("COLHEDORA", ""), ("TRATOR TRANSBORDO", "TB 2"), ("CAMINHÃO", "JULIETA")])
+        with storage.connection() as conn:
+            conn.execute("UPDATE field_front_equipment SET kind='APOIO', implement='TB ANTIGO' WHERE fleet='4301'")
+        self.assertEqual((self.items()["4301"]["kind"], self.items()["4301"]["implement"]), ("COLHEDORA", ""))
+
+    def test_transfer_preserves_equipment_and_orders_and_checks_expected_front(self):
+        self.save(fleet="4201", front="13", implement="TB 2", status="MANUTENÇÃO", bo_number="OS MANUAL")
+        self.save(unit="PPT", fleet="4201", front="02", status="PARADO")
+        self.orders([["204", "4201", "OS-881", "Mangueira", "", ""]])
+        before = self.items()["4201"]
+        self.assertEqual(fe.list_front_equipment("NRD")["fronts"], [{"key": "13", "label": "13"}, {"key": "15", "label": "15"}])
+        transfer = {"unit": "NRD", "fleet": "4201", "expected_front_key": "13", "front": "15"}
+        with self.assertRaisesRegex(ValueError, "da unidade selecionada"):
+            fe.transfer_front_equipment(self.admin, {**transfer, "front": "02"})
+        fe.transfer_front_equipment(self.admin, transfer)
+        fe.transfer_front_equipment(self.admin, transfer)
+        after = self.items()["4201"]
+        self.assertEqual((after["front"], after["front_key"]), ("15", "15"))
+        for field in ("kind", "implement", "registered_status", "registered_bo", "orders", "bo"):
+            self.assertEqual(after[field], before[field])
+        self.assertEqual(self.items("PPT")["4201"]["front"], "02")
+        with self.assertRaisesRegex(ValueError, "frente deste equipamento mudou"):
+            fe.transfer_front_equipment(self.admin, {**transfer, "front": "0"})
+        with self.assertRaisesRegex(ValueError, "frente deste equipamento mudou"):
+            self.save(fleet="4201", original_fleet="4201", front="13", expected_front_key="13")
+        fe.transfer_front_equipment(self.admin, {**transfer, "expected_front_key": "15", "front": "0"})
+        self.assertEqual(self.items()["4201"]["front_key"], "")
+
     def test_needs_edit_permission(self):
         reader = db.create_user("Leitor", "Leitor-pass-42")
         with storage.auth_connection() as conn:
             conn.execute("INSERT INTO user_module_permissions(user_id,module_key,can_view,can_fill,updated_at) VALUES (?,?,?,?,?) "
                          "ON CONFLICT(user_id,module_key) DO UPDATE SET can_view=excluded.can_view,can_fill=excluded.can_fill",
-                         (reader["id"], "dashboard", 1, 0, 1))
+                         (reader["id"], "dashboard", 1, 1, 1))
         with self.assertRaises(PermissionError):
             fe.save_front_equipment(reader, {"unit": "NRD", "fleet": "1", "kind": "CD"})
         with self.assertRaises(PermissionError):
             fe.import_equipment_orders(reader, [{"unit_code": "NRD", "fleet": "1", "bo_number": "OS-1"}])
         self.assertEqual(fe.list_front_equipment("NRD")["equipment"], [])
+        with storage.auth_connection() as conn:
+            conn.execute("UPDATE user_module_permissions SET can_view=0,can_fill=0 WHERE user_id=? AND module_key='dashboard'",
+                         (reader["id"],))
+            conn.execute("INSERT INTO user_module_permissions(user_id,module_key,can_view,can_fill,updated_at) VALUES (?,?,?,?,?)",
+                         (reader["id"], "equipment", 1, 1, 1))
+        fe.save_front_equipment(reader, {"unit": "NRD", "fleet": "4201", "front": "13"})
+        fe.transfer_front_equipment(reader, {"unit": "NRD", "fleet": "4201", "expected_front_key": "13", "front": "15"})
+        self.assertEqual(self.items()["4201"]["front"], "15")
+        with self.assertRaises(PermissionError):
+            fe.import_equipment_orders(reader, [{"unit_code": "NRD", "fleet": "4201", "bo_number": "OS-1"}])
 
 
 if __name__ == "__main__":

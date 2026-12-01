@@ -325,15 +325,16 @@ function resetCreateUserForm(form) {
   // Recria somente a unidade base; evita herdar unidades de outro cadastro.
   initializeProductionUnits(form, form.querySelector('#quick-user-base-unit')?.value || 'PPT');
   syncProductionAccessDisabled(form);
-  // Nunca conceder gerenciamento de usuários como padrão; gestores delegados
+  // Usuários e equipamentos exigem liberação explícita; gestores delegados
   // iniciam com os próprios limites, sem possibilidade de escalada.
   form.querySelectorAll('[data-module-view]').forEach(view => {
     const key = view.dataset.moduleView;
-    if (key === 'users' || key in DEPENDENT_MODULE_PERMISSIONS) view.checked = false;
+    const explicit = key === 'users' || key === 'equipment';
+    if (explicit || key in DEPENDENT_MODULE_PERMISSIONS) view.checked = false;
     else if (currentUser?.role !== 'admin' && typeof moduleAccess !== 'undefined') view.checked = Boolean(moduleAccess[key]?.view);
     const edit = form.querySelector(`[data-module-edit="${key}"]`);
-    if (edit && (key === 'users' || currentUser?.role !== 'admin')) {
-      edit.checked = key !== 'users' && Boolean(typeof moduleAccess !== 'undefined' && moduleAccess[key]?.edit);
+    if (edit && (explicit || currentUser?.role !== 'admin')) {
+      edit.checked = !explicit && Boolean(typeof moduleAccess !== 'undefined' && moduleAccess[key]?.edit);
     }
   });
   if (currentUser?.role !== 'admin') {

@@ -7,8 +7,8 @@
     {% if module.key == 'sectors_purge' %}<small class="user-module-lock-hint">Libere “Consultar” e “Editar” do Cadastro de Setores para habilitar.</small>{% endif %}
   </div>
   <div class="user-module-controls">
-    <label><input type="checkbox" data-module-view="{{ module.key }}" {% if module.key not in ('users', 'sectors_purge', 'fert') %}checked{% endif %} /><span>{% if module.key == 'sectors_purge' %}Permitir{% else %}Consultar{% endif %}</span></label>
-    {% if module.edit %}<label><input type="checkbox" data-module-edit="{{ module.key }}" {% if module.key not in ('users', 'fert') %}checked{% endif %} /><span>{% if module.key == 'users' %}Gerenciar{% else %}Editar{% endif %}</span></label>{% endif %}
+    <label><input type="checkbox" data-module-view="{{ module.key }}" {% if module.key not in ('users', 'sectors_purge', 'fert', 'equipment') %}checked{% endif %} /><span>{% if module.key == 'sectors_purge' %}Permitir{% else %}Consultar{% endif %}</span></label>
+    {% if module.edit %}<label><input type="checkbox" data-module-edit="{{ module.key }}" {% if module.key not in ('users', 'fert', 'equipment') %}checked{% endif %} /><span>{% if module.key == 'users' %}Gerenciar{% else %}Editar{% endif %}</span></label>{% endif %}
   </div>
 </div>
 {% endmacro %}

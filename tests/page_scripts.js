@@ -29,6 +29,7 @@ const PAGE_SCRIPTS = {
   '/retornos': [...BASE_SCRIPTS, 'retornos/return-analysis.js'],
   '/historico': [...BASE_SCRIPTS, 'historico/historico.js'],
   '/entrega-ctt/consultas': [...BASE_SCRIPTS, 'entrega/entrega.js'],
+  '/ctt/equipamentos': [...BASE_SCRIPTS, 'dashboard/front-equipment.js'],
   '/usuarios': [...BASE_SCRIPTS, 'usuarios/usuarios.js'],
 };
 
@@ -37,6 +38,7 @@ const PAGE_TEMPLATES = {
   '/emitir-posicao-global': 'emissao.html', '/setores': 'setores.html', '/relatorios': 'relatorios.html',
   '/retornos': 'retornos.html', '/historico': 'historico.html', '/usuarios': 'usuarios.html',
   '/entrega-ctt/consultas': 'entrega.html',
+  '/ctt/equipamentos': 'equipamentos.html',
 };
 
 // Emissão individual: nenhuma página a carrega (somente os testes).

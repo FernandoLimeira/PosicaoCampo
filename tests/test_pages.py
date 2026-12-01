@@ -1061,6 +1061,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request('/', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/setores', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/retornos', cookie=cookie)['status'], 403)
+        self.assertEqual(self.request('/ctt/equipamentos', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 200)  # emissão livre para analistas
         self.assertEqual(self.request('/api/sacarose', cookie=cookie)['status'], 200)
         self.assertEqual(self.request('/api/sacarose', cookie=cookie, method='POST')['status'], 403)
@@ -1074,6 +1075,40 @@ class PageTests(unittest.TestCase):
             'name':'OnlyReadSacarose', 'password':'Test-password-42'
         })
         self.assertEqual(json.loads(login['body'])['landing_page'], '/sacarose')
+
+    def test_ctt_equipment_page_and_mutations_have_independent_access(self):
+        from backend.models.module_access import MODULES
+
+        self.assertEqual(self.request('/ctt/equipamentos')['status'], 302)
+        self.assertEqual(self.request('/ctt/equipamentos', role='member')['status'], 200)
+        self.assertEqual(self.request('/api/front-equipment', role='member', method='POST', body={'unit': 'PST', 'fleet': '43123'})['status'], 403)
+        board = self.request('/', role='admin')['body']
+        self.assertNotIn('id="front-equipment-modal"', board)
+        self.assertIn('href="/ctt/equipamentos"', board)
+        self.assertIn('id="front-equipment-content"', self.request('/ctt/equipamentos', role='admin')['body'])
+        users_page = self.request('/usuarios', role='admin')['body']
+        self.assertRegex(users_page, r'data-module-edit="equipment"\s*/>')
+        self.assertNotRegex(users_page, r'data-module-edit="equipment"[^>]*checked')
+
+        permission = {spec['key']: {'view': False, 'edit': False} for spec in MODULES}
+        for edit in (False, True):
+            permission['equipment'] = {'view': True, 'edit': edit}
+            name = f'FocalCTT{int(edit)}'
+            response = self.request('/api/users', role='admin', method='POST', body={
+                'name': name, 'password': 'Test-password-42', 'module_access': permission,
+            })
+            self.assertEqual(response['status'], 201, response['body'])
+            user_id = json.loads(response['body'])['user']['id']
+            cookie = f"{config.SESSION_COOKIE}={self.db.create_session(user_id)}"
+            self.assertEqual(self.request('/ctt/equipamentos', cookie=cookie)['status'], 200)
+            self.assertEqual(self.request('/', cookie=cookie)['status'], 403)
+            self.assertEqual(self.request('/api/front-equipment', cookie=cookie, overrides={'QUERY_STRING': 'unit=PST'})['status'], 200)
+            response = self.request('/api/front-equipment', cookie=cookie, method='POST', body={'unit': 'PST', 'fleet': '43123'})
+            self.assertEqual(response['status'], 201 if edit else 403, response['body'])
+            response = self.request('/api/front-equipment/transfer', cookie=cookie, method='PUT', body={
+                'unit': 'PST', 'fleet': '43123', 'expected_front_key': '', 'front': '',
+            })
+            self.assertEqual(response['status'], 200 if edit else 403, response['body'])
 
     def test_modules_and_production_are_saved_atomically_and_reject_invalid_escalations(self):
         from backend.models.module_access import MODULES

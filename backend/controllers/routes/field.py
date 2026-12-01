@@ -25,6 +25,7 @@ from ...models.front_equipment import (
     list_front_equipment,
     save_front_equipment,
     set_front_equipment_status,
+    transfer_front_equipment,
 )
 from ...models.module_access import user_can
 from ...models.weighing_report import XLSX_MIME, build_weighing_report
@@ -103,6 +104,8 @@ def handle(req):
                 user, req.param("unit"), req.param("fleet"))}))
         if path == "/api/front-equipment/status" and method == "PUT":
             return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **set_front_equipment_status(user, req.body())}))
+        if path == "/api/front-equipment/transfer" and method == "PUT":
+            return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **transfer_front_equipment(user, req.body())}))
         if path == "/api/front-equipment/import" and method == "POST":
             def import_equipment():
                 filename, file_bytes = _multipart_file(req.environ, max_file_bytes=MAX_EQUIPMENT_UPLOAD_BYTES)

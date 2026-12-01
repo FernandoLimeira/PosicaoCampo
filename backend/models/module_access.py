@@ -16,6 +16,7 @@ MODULES = (
     {"key": "reports", "name": "Produtividade", "description": "Análise de produtividade por frota e operador.", "edit": False, "group": "Relatório"},
     {"key": "returns", "name": "Mudanças de área", "description": "Analisar retornos, importar dados e editar layouts.", "edit": True, "group": "Relatório"},
     {"key": "dashboard", "name": "Posição de Campo", "description": "Consultar posições e editar apontamentos de campo.", "edit": True, "group": "CTT"},
+    {"key": "equipment", "name": "Equipamentos", "description": "Acesso próprio às frotas, situações e transferências do CTT. A consulta também está disponível pela Posição de Campo.", "edit": True, "group": "CTT"},
     {"key": "sacarose", "name": "Sacarose", "description": "Consultar e atualizar indicadores de sacarose.", "edit": True, "group": "CTT"},
     {"key": "fert", "name": "Fertirrigação", "description": "Painel, quadro de alocação dos CVs e configuração das frentes do Polo SP. Vale para PPT e NRD liberadas na Produção Agrícola.", "edit": True, "group": "Produção Agrícola"},
     {"key": "emission", "name": "Emissão Global", "description": "Emissão consolidada liberada para todos os analistas.", "edit": False, "group": "Emissão Global"},
@@ -26,7 +27,7 @@ MODULES = (
 )
 MODULE_BY_KEY = {module["key"]: module for module in MODULES}
 # Módulos que podem faltar no payload (integrações antigas); ausentes valem como negados.
-OPTIONAL_MODULE_KEYS = {"users", "sectors_purge", "fert"}
+OPTIONAL_MODULE_KEYS = {"users", "sectors_purge", "fert", "equipment"}
 # Módulos que existiam antes da personalização de acessos. Somente para eles
 # vale o acesso legado (ver e editar, exceto Usuários); é gravado de forma
 # explícita por materialize_legacy_module_access. Qualquer módulo novo começa
@@ -55,7 +56,7 @@ def materialize_legacy_module_access(conn) -> None:
             (key, int(flags["view"]), int(flags["edit"]), now),
         )
 MODULE_ROUTES = (
-    ("dashboard", "/"), ("sacarose", "/sacarose"),
+    ("dashboard", "/"), ("equipment", "/ctt/equipamentos"), ("sacarose", "/sacarose"),
     ("reports", "/relatorios"), ("returns", "/retornos"),
     ("sectors", "/setores"), ("history", "/historico"),
     ("users", "/usuarios"), ("emission", "/emitir-posicao-global"),
@@ -241,9 +242,9 @@ def required_permission(path: str, method: str):
         return (("dashboard",), "edit")
     # Equipamentos das frentes do CTT (Excel do SELECT; situação editável com um clique).
     if path == "/api/front-equipment" and method in {"GET", "POST", "PUT", "DELETE"}:
-        return (("dashboard",), "view" if method == "GET" else "edit")
-    if path in {"/api/front-equipment/import", "/api/front-equipment/status"} and method in {"POST", "PUT"}:
-        return (("dashboard",), "edit")
+        return (("equipment", "dashboard"), "view") if method == "GET" else (("equipment",), "edit")
+    if path in {"/api/front-equipment/status", "/api/front-equipment/transfer", "/api/front-equipment/import"} and method in {"POST", "PUT"}:
+        return (("equipment",), "edit")
     if path == "/api/units/meta" and method == "GET":
         return (("sacarose",), "view")
     if path == "/api/units/sync" and method == "POST":
