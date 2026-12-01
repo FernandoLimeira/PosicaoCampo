@@ -41,7 +41,7 @@ function setupEvents() {
         if (managementReportHistorical()) await renderManagementClosing();
         else {
           renderDashboard();
-          await refreshFieldFrontNotes(code).catch(error => console.warn('Não foi possível atualizar o acompanhamento.', error));
+          await refreshFieldPeriod(code).catch(error => console.warn('Não foi possível atualizar o turno.', error));
         }
       } else renderDashboard();
       if (getReportUnit() === code) await loadFrontEquipment(code);
@@ -60,13 +60,12 @@ function setupEvents() {
     editorObservationRequest += 1;
     closeAllModals();
     activeFieldFrontContext = null;
-    fieldFrontNotesSummary = {};
     fieldCurrentPeriod = null;
     if (managementReportHistorical()) {
       renderManagementClosing().catch(error => showToast(error.message || 'Não foi possível carregar o fechamento.', true));
     } else {
       renderDashboard();
-      refreshFieldFrontNotes().catch(error => console.error('Falha ao consultar observações.', error));
+      refreshFieldPeriod().catch(error => console.error('Falha ao consultar o turno.', error));
     }
     loadFrontEquipment();
   });
@@ -90,9 +89,9 @@ async function initializeApp() {
     }
     loadFrontEquipment();
     try {
-      await refreshFieldFrontNotes();
+      await refreshFieldPeriod();
     } catch (noteError) {
-      console.warn('Não foi possível carregar as observações de frente.', noteError);
+      console.warn('Não foi possível carregar o turno.', noteError);
     }
   } catch (error) {
     console.error(error);

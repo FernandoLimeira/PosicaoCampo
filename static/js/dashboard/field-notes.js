@@ -1,70 +1,42 @@
 // Painel: observações e detalhes de cada frente (acompanhamento compartilhado entre analistas).
 // Ocorrências independentes da posição oficial e da exportação.
-let fieldFrontNotesSummary = {};
-let fieldNotesRequest = 0;
+let fieldPeriodRequest = 0;
 let fieldCurrentPeriod = null;
 let activeFieldFrontContext = null;
 
-function fieldFrontNoteKey(front) {
-  const raw = String(front ?? '').trim();
-  return /^\d+$/.test(raw) ? String(Number(raw)) : raw.toLocaleLowerCase('pt-BR');
-}
-
-function fieldObservationText(value) {
-  const text = String(value || '').replace(/\r\n?/g, '\n');
-  return `<p class="field-observation-text">${escapeHtml(text)}</p>`;
-}
-
-function fieldNotesPanelHtml(front, view) {
-  const summaries = view?.notes ?? fieldFrontNotesSummary;
-  const texts = summaries[fieldFrontNoteKey(front)]?.texts || [];
-  if (!texts.length) return !view?.historical && canEditModule('dashboard')
-    ? '<small class="field-observation-add">Adicionar observação</small>' : '';
-  return `<span class="ffc-notes-label">Observações</span>
-    <div class="field-observation-copy">${texts.map(fieldObservationText).join('')}</div>`;
-}
-
-async function refreshFieldFrontNotes(unitCode = units[selectedUnitIndex]?.code) {
+async function refreshFieldPeriod(unitCode = units[selectedUnitIndex]?.code) {
   if (!unitCode) return;
-  const request = ++fieldNotesRequest;
+  const request = ++fieldPeriodRequest;
   let data;
   try {
     data = await apiRequest(`/api/front-notes?unit=${encodeURIComponent(unitCode)}`, { cache: 'no-store' });
   } catch (error) {
-    if (request === fieldNotesRequest && units[selectedUnitIndex]?.code === unitCode) {
+    if (request === fieldPeriodRequest && units[selectedUnitIndex]?.code === unitCode) {
       fieldCurrentPeriod = null;
       const label = document.querySelector('#preview-unit-shift');
       if (label && !managementReportHistorical()) label.textContent = 'Turno indisponível';
     }
     throw error;
   }
-  if (request !== fieldNotesRequest || units[selectedUnitIndex]?.code !== unitCode) return;
+  if (request !== fieldPeriodRequest || units[selectedUnitIndex]?.code !== unitCode) return;
   if (data?.period) {
     fieldCurrentPeriod = data.period;
     renderUnitSelection();
   }
-  const summaries = data?.summaries || {};
-  if (JSON.stringify(summaries) === JSON.stringify(fieldFrontNotesSummary)) return;
-  fieldFrontNotesSummary = summaries;
-  if (managementReportHistorical()) return;
-  // Atualiza só as observações para preservar foco, busca e posição da tabela.
-  const grid = document.querySelector('#units-grid');
-  grid?.querySelectorAll('.field-front-row').forEach(row => {
-    const index = Number(row.dataset.fieldFrontIndex);
-    const cell = row.querySelector('.field-observation-cell');
-    const front = units[selectedUnitIndex]?.rows[index]?.[0];
-    if (cell && front !== undefined) cell.innerHTML = fieldNotesPanelHtml(front);
-  });
-  applyFieldViewFilters();
 }
 
-function fieldFrontNoteForm() {
-  return `<form id="field-front-note-form" class="field-front-note-form">
-    <label class="sr-only" for="field-front-note-text">Observações da frente</label>
-    <textarea id="field-front-note-text" name="text" rows="5" placeholder="Digite a observação da frente" disabled></textarea>
+function fieldFrontNoteForm(editable) {
+  const field = `<label class="sr-only" for="field-front-note-text">Observações da frente</label>
+    <textarea id="field-front-note-text" name="text" rows="5" ${editable ? 'disabled' : 'readonly'}></textarea>`;
+  const state = '<small id="field-front-note-state" role="status">Carregando observação…</small>';
+  if (!editable) return `<div class="field-front-note-form">${field}${state}</div>`;
+  return `<form id="field-front-note-form" class="field-front-note-form">${field}
     <div class="field-front-note-actions">
-      <small id="field-front-note-state" role="status" aria-live="polite">Carregando observação…</small>
-      <button class="modal-button save" type="submit" disabled>Salvar observação</button>
+      ${state}
+      <div class="field-front-note-buttons">
+        <button class="modal-button save" type="submit" value="save" disabled>Salvar observação</button>
+        <button class="modal-button secondary" type="submit" value="clear" disabled>Apagar observação</button>
+      </div>
     </div>
   </form>`;
 }
@@ -236,24 +208,23 @@ async function chooseFieldStatus(status) {
 }
 
 async function loadFieldFrontObservation(context) {
-  const form = context.noteEditable ? document.querySelector('#field-front-note-form') : null;
-  const state = form?.querySelector('#field-front-note-state') || document.querySelector('#field-front-note-display');
+  const input = document.querySelector('#field-front-note-text');
+  const state = document.querySelector('#field-front-note-state');
   const query = new URLSearchParams({ unit: context.unit, front: context.front });
   if (context.historical) query.set('cutoff', context.cutoff);
   try {
     const data = await apiRequest(`/api/front-notes/text?${query}`, { cache: 'no-store' });
     if (activeFieldFrontContext !== context) return;
-    if (form) {
-      const input = form.querySelector('textarea[name="text"]');
-      input.value = data.text;
+    input.value = data.text;
+    input.placeholder = context.noteEditable ? 'Digite a observação da frente' : 'Nenhuma observação registrada';
+    state.textContent = '';
+    if (context.noteEditable) {
+      const form = document.querySelector('#field-front-note-form');
       input.disabled = false;
-      form.querySelector('[type="submit"]').disabled = false;
+      form.querySelector('[value="save"]').disabled = false;
+      form.querySelector('[value="clear"]').disabled = !data.text;
       context.noteRevision = data.revision;
-      state.textContent = '';
       if (context.summaryOnly && !document.querySelector('#field-front-detail-modal').hidden) input.focus();
-    } else {
-      state.innerHTML = data.text ? fieldObservationText(data.text)
-        : '<p class="field-front-note-empty">Nenhuma observação registrada para esta frente.</p>';
     }
   } catch (error) {
     if (activeFieldFrontContext === context) {
@@ -283,7 +254,7 @@ function openFieldFrontDetails(index, summaryOnly = false) {
       </dl>`;
   const notes = `<section class="fd-section fd-notes" aria-label="Observações">
       <h3>Observações</h3>
-      ${noteEditable ? fieldFrontNoteForm() : '<div id="field-front-note-display" role="status">Carregando observação…</div>'}
+      ${fieldFrontNoteForm(noteEditable)}
     </section>`;
   content.innerHTML = `
     <header class="fd-hero">
@@ -350,34 +321,33 @@ function setupFieldNotesEvents() {
     const context = activeFieldFrontContext;
     if (!context?.noteEditable || !Number.isInteger(context.noteRevision) || !canEditModule('dashboard')) return;
     const form = event.target;
-    const button = form.querySelector('[type="submit"]');
+    const save = form.querySelector('[value="save"]');
+    const clear = form.querySelector('[value="clear"]');
     const state = form.querySelector('#field-front-note-state');
     const input = form.querySelector('textarea[name="text"]');
-    if (button.disabled) return;
-    button.disabled = true;
+    const clearing = event.submitter === clear;
+    if (save.disabled || (clearing && clear.disabled)) return;
+    let hasSavedText = !clear.disabled;
+    save.disabled = true;
+    clear.disabled = true;
     input.readOnly = true;
-    state.textContent = 'Salvando observação…';
+    state.textContent = clearing ? 'Apagando observação…' : 'Salvando observação…';
     try {
       const saved = await apiRequest('/api/front-notes/text', {
         method: 'PUT',
         body: JSON.stringify({ unit: context.unit, front: context.front, sector: context.sector,
-          text: input.value, revision: context.noteRevision })
+          text: clearing ? '' : input.value, revision: context.noteRevision })
       });
       context.noteRevision = saved.revision;
       input.value = saved.text;
+      hasSavedText = Boolean(saved.text);
       state.textContent = saved.text ? 'Observação salva.' : 'Observação apagada.';
-      if (units[selectedUnitIndex]?.code === context.unit) {
-        try {
-          await refreshFieldFrontNotes(context.unit);
-        } catch (error) {
-          state.textContent += ' Atualize a tela para conferir o painel.';
-          showToast(state.textContent, true);
-        }
-      }
+      if (clearing && activeFieldFrontContext === context && !document.querySelector('#field-front-detail-modal').hidden) input.focus();
     } catch (error) {
       state.textContent = error?.payload?.error || error.message || 'Falha ao salvar a observação.';
     } finally {
-      button.disabled = false;
+      save.disabled = false;
+      clear.disabled = !hasSavedText;
       input.readOnly = false;
     }
   });

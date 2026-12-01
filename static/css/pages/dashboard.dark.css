@@ -107,14 +107,10 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 @media (max-width: 1050px) {
   .field-data-table .field-front-row { border: 1px solid #454545; background: #292929; }
   .field-data-table .field-front-row td::before { color: #a5a5a5; }
-  .field-data-table .field-front-row .field-observation-cell { border-top: 1px solid #424242; }
 }
-.field-observation-cell[data-field-summary-index]:focus-visible { outline: 2px solid #616161; }
-.field-observation-text { color: #bbbbbb; }
-.field-observation-cell small { color: #a5a5a5; }
 .field-front-note-form textarea { background: #2a2a2a; }
 .field-front-note-form textarea:focus-visible { outline: 2px solid #616161; }
-.field-front-note-actions small { color: #a5a5a5; }
+.field-front-note-form small { color: #a5a5a5; }
 .wp-diff { color: #acacac; }
 .wp-diff.is-up { color: #9ce4cd; }
 .wp-diff.is-down { color: #d26871; }
@@ -230,8 +226,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .ffc-eq:hover, .ffc-eq:focus-visible { border-color: #5a4e4d; background: #281f1d; }
 .ffc-eq.is-late { border-color: #5a4e4d; }
 .ffc-eq.is-late::after { color: #ffffff; background: #b64135; }
-.ffc-notes { border-top: 1px dashed #434343; color: #b5b5b5; }
-.ffc-notes:focus-visible { outline: 2px solid #3b9c71; }
 .ffc-foot { border-top: 1px solid #414141; }
 .ffc-edit { color: #c2c2c2; }
 .eq-detail-grid dt { color: #999999; }
@@ -254,9 +248,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .fd-form-foot small { color: #999999; }
 .fd-data-list dt { color: #999999; }
 .fd-data-list dd { color: #d2d2d2; }
-.ffc-notes-label { color: #dec17a; }
-.ffc-notes-label b { color: #ffffff; background: #c39b38; }
-.ffc-notes small { color: #999999; }
 .eq-col-implement { color: #a5a5a5; }
 .eq-fleet-link { color: #d2d2d2; }
 .eq-fleet-link:hover, .eq-fleet-link:focus-visible { color: #89d3b3; }
@@ -269,7 +260,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .fd-fleet.is-waiting { color: #9a74be; background: #241f2a; border-color: #48424d; }
 .fd-fleet.is-maintenance { color: #cf6363; background: #2c2120; border-color: #4c4241; }
 .fd-fleet.is-stopped { color: #e1b286; background: #28221d; border-color: #544d47; }
-.ffc-notes-label { color: #a5a5a5; }
 .eq-kind-tag { color: #ffffff; background: #3d3d3d; }
 .eq-kind-tag.is-harvester { background: #3b8767; }
 .eq-kind-tag.is-truck { background: #96682c; }

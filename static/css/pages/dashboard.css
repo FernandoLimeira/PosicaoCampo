@@ -1079,8 +1079,6 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
   .field-sector-cell { grid-area: sector; }
   .field-atr-cell { grid-area: atr; }
   .field-farm-cell { grid-area: farm; }
-  .field-observation-cell { grid-area: notes; }
-  .field-data-table .field-front-row .field-observation-cell { padding-top: 10px; border-top: 1px solid #e6eeea; }
   .field-data-table .field-front-action-cell { grid-area: action; }
   .field-data-table .field-front-row .field-front-action-cell::before { display: none; }
   .field-front-details-button { width: 100%; min-height: 40px; }
@@ -1103,23 +1101,7 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
   .field-front-details-button { display: none; }
 }
 
-/* Acompanhamento independente das frentes: coluna e histórico (sem alterar a emissão). */
-.field-observation-cell { min-width: 0; white-space: normal; vertical-align: middle; }
-.field-observation-cell[data-field-summary-index] { cursor: pointer; }
-.field-observation-cell[data-field-summary-index]:focus-visible { outline: 2px solid #81a2ac; outline-offset: -3px; }
-.field-observation-text {
-  display: block;
-  margin: 0;
-  color: #3c5056;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.field-observation-cell small { display: block; margin-top: 5px; font-size: 11px; color: #52636c; }
-.field-observation-copy { display: grid; gap: 6px; }
-.field-observation-cell .field-observation-add { color: var(--control-text); font-weight: 700; }
+/* Campo de observações da frente. */
 .field-front-note-form { margin: 0; padding: 0; min-width: 0; }
 .field-front-note-form textarea {
   display: block; width: 100%; min-height: 110px; margin-bottom: 8px; border: 1px solid var(--control-border); border-radius: 6px;
@@ -1128,17 +1110,17 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
 }
 .field-front-note-form textarea:focus-visible { outline: 2px solid #82a1aa; outline-offset: 2px; }
 .field-front-note-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.field-front-note-actions small { font-size: 12px; line-height: 1.5; color: #52636c; }
+.field-front-note-form small { font-size: 12px; line-height: 1.5; color: #52636c; }
+.field-front-note-form small:empty { display: none; }
+.field-front-note-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
 .field-front-note-actions button { font-size: 13px; white-space: nowrap; }
-#field-front-note-display { max-height: 260px; overflow-y: auto; color: var(--muted); font-size: 13px; }
-#field-front-note-display .field-observation-text { color: var(--text); }
-.field-front-note-empty { margin: 0; }
 @media (max-width: 680px) {
   .field-front-edit-row { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .field-front-note-actions button { width: 100%; }
+  .field-front-note-buttons { width: 100%; }
+  .field-front-note-buttons button { flex: 1 1 auto; }
 }
 @media print {
-  .field-front-note-form { display: none; }
+  .field-front-note-form, .ffc-notes { display: none; }
   .field-front-status-form { display: none; }
 }
 
@@ -1457,8 +1439,9 @@ select.eq-status { cursor: pointer; }
 .ffc-eq:hover, .ffc-eq:focus-visible { border-color: #d98c86; background: #ffe6e2; outline: none; }
 .ffc-eq.is-late { border-color: #d98c86; }
 .ffc-eq.is-late::after { content: 'atrasado'; padding: 0 5px; color: #fff; background: #c0392b; border-radius: 999px; font-size: 9px; font-weight: 800; text-transform: uppercase; }
-.ffc-notes { padding-top: 8px; border-top: 1px dashed #e3e8eb; color: #3f5860; font-size: 12px; }
-.ffc-notes:focus-visible { outline: 2px solid #2f7d5b; outline-offset: 2px; border-radius: 4px; }
+.ffc-notes { align-self: flex-start; min-height: 30px; padding: 4px 8px; color: var(--control-text); background: var(--control-surface); border: 1px solid var(--control-border); border-radius: 6px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ffc-notes:hover { background: var(--control-hover); }
+.ffc-notes:focus-visible { outline: 2px solid var(--control-text); outline-offset: 2px; }
 .ffc-foot { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 6px; border-top: 1px solid #edf0f2; }
 .ffc-edit { min-height: 28px; padding: 0; color: #304d55; background: transparent; border: 0; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; }
 .ffc-edit:hover, .ffc-edit:focus-visible { text-decoration: underline; outline: none; }
@@ -1481,8 +1464,6 @@ select.eq-status { cursor: pointer; }
   .eq-detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-.ffc-notes:empty { display: none; }
-
 /* CTT em lista: uma frente por linha (largura toda); no celular a linha empilha. */
 .field-front-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 @media (min-width: 721px) {
@@ -1493,7 +1474,6 @@ select.eq-status { cursor: pointer; }
   .field-front-card .ffc-maintenance:empty { display: block; }
   .field-front-card .ffc-eq-label { display: none; }
   .field-front-card .ffc-foot { flex: 0 0 auto; margin: 0 0 0 auto; padding: 0; border: 0; }
-  .field-front-card .ffc-notes { flex: 1 1 100%; order: 9; padding-top: 6px; }
 }
 @media (min-width: 721px) {
   .field-front-card { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; }
@@ -1502,7 +1482,7 @@ select.eq-status { cursor: pointer; }
   .field-front-card .ffc-foot { grid-column: 3; grid-row: 1; }
   .field-front-card .ffc-maintenance { grid-column: 1 / -1; flex: none; }
   .field-front-card .ffc-maintenance:empty { display: none; }
-  .field-front-card .ffc-notes { grid-column: 1 / -1; }
+  .field-front-card .ffc-notes { grid-column: 3; grid-row: 1; justify-self: end; align-self: center; }
 }
 
 /* Detalhes da frente: tudo num popup limpo — cabeçalho com a situação e duas colunas
@@ -1541,11 +1521,6 @@ select.eq-status { cursor: pointer; }
   .fd-hero { flex-wrap: wrap; }
 }
 
-/* Observações em aberto na lista de frentes. */
-.ffc-notes-label { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 4px; color: #94711c; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-.ffc-notes-label b { min-width: 18px; padding: 0 6px; color: #fff; background: #d5a326; border-radius: 999px; font-size: 10px; text-align: center; }
-.ffc-notes small { display: block; margin-top: 3px; color: #6b7d84; font-size: 11px; }
-
 /* Equipamentos: implemento, frota clicável, O.S. sem cadastro. */
 .eq-col-implement { width: 110px; color: #52636c; font-size: 12px; white-space: nowrap; }
 .eq-fleet-link { padding: 0; color: #263f38; background: none; border: 0; font: inherit; font-weight: 800; cursor: pointer; }
@@ -1578,7 +1553,6 @@ select.eq-status { cursor: pointer; }
    estica nem espalha os campos); observações livres, sem selo de pontos. */
 .fd-cols { align-items: start; }
 .fd-section, .fd-data-form { align-content: start; }
-.ffc-notes-label { color: #52636c; }
 
 
 /* Tipo do equipamento na manutenção: Colhedora, Transbordo ou CH. */

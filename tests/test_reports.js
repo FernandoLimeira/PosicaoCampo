@@ -236,10 +236,10 @@ async function main() {
   assert.match(refresh.ctx.managementReportHtml(), /value="17:00"/);
   refresh.ctx.renderDashboard();
   const closingGrid = refresh.elements.get('#units-grid').innerHTML;
-  for (const text of ['FT 05', 'PARADA', '5010', '119,50', '275', 'Observação do fechamento', 'Acontecimento do corte']) {
+  for (const text of ['FT 05', 'PARADA', '5010', '119,50', '275', 'Observação do fechamento']) {
     assert(closingGrid.includes(text), text);
   }
-  assert.doesNotMatch(closingGrid, /FT 99|Observação atual/);
+  assert.doesNotMatch(closingGrid, /FT 99|Observação atual|Acontecimento do corte/);
   assert.equal(refresh.elements.get('#open-data-modal').hidden, true);
   refresh.ctx.openModal = () => {};
   refresh.ctx.apiRequest = async path => {
@@ -250,9 +250,10 @@ async function main() {
   let closingNotes;
   refresh.ctx.loadFieldFrontObservation = (...args) => (closingNotes = loadClosingNotes(...args));
   refresh.ctx.openFieldFrontDetails(0);
-  assert.doesNotMatch(refresh.elements.get('#field-front-detail-content').innerHTML, /field-front-note-form/);
+  assert.doesNotMatch(refresh.elements.get('#field-front-detail-content').innerHTML, /<form/);
   await closingNotes;
-  assert.match(refresh.elements.get('#field-front-note-display').innerHTML, /Detalhe no horário/);
+  assert.match(refresh.elements.get('#field-front-detail-content').innerHTML, /<textarea[^>]*readonly/);
+  assert.equal(refresh.elements.get('#field-front-note-text').value, 'Detalhe no horário');
 
   let resolveOld;
   refresh.ctx.apiRequest = path => path.includes('hora=17%3A00')
