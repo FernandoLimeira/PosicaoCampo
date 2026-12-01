@@ -129,7 +129,7 @@ function applyModuleAccess(root, access) {
 }
 
 // Permissões que dependem de outra: só podem ser marcadas com a principal liberada.
-const DEPENDENT_MODULE_PERMISSIONS = { sectors_purge: 'sectors' };
+const DEPENDENT_MODULE_PERMISSIONS = { sectors_purge: 'sectors', equipment_delete: 'equipment' };
 
 function syncModuleAccessDisabled(root) {
   if (!root) return;

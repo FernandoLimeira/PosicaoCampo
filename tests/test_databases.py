@@ -329,6 +329,8 @@ class DatabaseTests(unittest.TestCase):
 
     def test_migration_preserves_ids_passwords_sessions_and_all_records(self):
         self.legacy()
+        with self.legacy_connection() as conn:
+            conn.execute("INSERT INTO field_equipment_statuses(unit_code,label,status_group) VALUES ('PPT','EM TESTE','waiting')")
         original = config.LEGACY_DB_PATH.read_bytes()
         storage.initialize_databases()
         with storage.connection() as target, self.legacy_connection() as source:

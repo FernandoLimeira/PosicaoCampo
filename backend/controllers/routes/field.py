@@ -23,6 +23,7 @@ from ...models.front_equipment import (
     delete_front_equipment,
     import_equipment_orders,
     list_front_equipment,
+    save_equipment_status_option,
     save_front_equipment,
     set_front_equipment_status,
     transfer_front_equipment,
@@ -104,6 +105,8 @@ def handle(req):
                 user, req.param("unit"), req.param("fleet"))}))
         if path == "/api/front-equipment/status" and method == "PUT":
             return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **set_front_equipment_status(user, req.body())}))
+        if path == "/api/front-equipment/statuses" and method in {"POST", "PUT"}:
+            return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **save_equipment_status_option(user, req.body())}))
         if path == "/api/front-equipment/transfer" and method == "PUT":
             return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **transfer_front_equipment(user, req.body())}))
         if path == "/api/front-equipment/import" and method == "POST":

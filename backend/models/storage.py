@@ -27,7 +27,7 @@ PRODUCTION_TABLES = (
     "production_fert_equipment", "production_fert_radius", "production_fert_plans", "production_fert_events",
     "production_fert_week", "production_fert_settings",
 )
-DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_orders", "field_weighings", "field_sql_queries") + PRODUCTION_TABLES
+DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_statuses", "field_equipment_orders", "field_weighings", "field_sql_queries") + PRODUCTION_TABLES
 USER_REFERENCES = (
     ("units", "updated_by"), ("unit_history", "user_id"),
     ("sector_base", "updated_by"), ("sacarose_positions", "updated_by"),
@@ -946,6 +946,15 @@ def _upgrade_user_access_schema(conn):
 
 # Somente FKs internas ao mesmo arquivo. Referências de autoria são verificadas
 # por validate_actor e anuladas na exclusão de usuário dentro de uma transação.
+FIELD_EQUIPMENT_STATUSES_SQL = """
+CREATE TABLE IF NOT EXISTS main.field_equipment_statuses (
+    unit_code TEXT NOT NULL,
+    label TEXT NOT NULL COLLATE NOCASE,
+    status_group TEXT NOT NULL CHECK(status_group IN ('active', 'waiting', 'maintenance', 'stopped')),
+    PRIMARY KEY (unit_code, label)
+)"""
+
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS main.schema_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS auth.schema_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -1386,4 +1395,4 @@ CREATE INDEX IF NOT EXISTS idx_production_daily_unit_date ON production_daily_en
 CREATE INDEX IF NOT EXISTS idx_production_daily_owner_date ON production_daily_entries(owner_user_id, work_date);
 CREATE INDEX IF NOT EXISTS idx_production_daily_item_date ON production_daily_entries(user_item_id, work_date, id);
 CREATE INDEX IF NOT EXISTS idx_production_daily_unit_item_date ON production_daily_entries(unit_code, user_item_id, work_date);
-""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n"
+""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n"

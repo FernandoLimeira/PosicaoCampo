@@ -302,3 +302,26 @@
   .user-module-controls input[type="checkbox"], .user-module-controls input[type="checkbox"]::before,
   .user-production-access input[type="checkbox"], .user-production-access input[type="checkbox"]::before { transition: none; }
 }
+
+/* As áreas ficam acima do painel de acesso, mantendo todos os controles alcançáveis. */
+#user-access-modal { align-items: safe center; overflow-y: auto; scrollbar-width: none; }
+#user-access-modal .user-access-modal { max-height: none; }
+.user-access-modal .user-access-modal-body { overflow: visible; padding: 14px clamp(14px, 2vw, 22px); }
+.user-access-modal .user-permission-workspace { grid-template-columns: minmax(0, 1fr); gap: 10px; min-height: 0; }
+.user-access-modal .user-permission-sidebar { padding: 6px; }
+.user-access-modal .user-permission-nav-title { display: none; }
+.user-access-modal .user-permission-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.user-access-modal .user-permission-nav-item { min-height: 36px; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; padding: 4px 6px; }
+.user-access-modal .user-permission-nav-icon { width: 24px; height: 24px; }
+.user-access-modal .user-permission-nav-item small { display: none; }
+.user-access-modal .user-panel-heading { padding: 10px 14px; }
+.user-access-modal :is(.user-permission-section, .user-production-access) { padding: 10px 14px; }
+.user-access-modal .user-module-row { padding: 10px 12px; }
+.user-access-modal .user-unit-toolbar { margin: 10px 0 6px; }
+.user-access-modal .user-unit-row { padding: 8px 10px; }
+.user-access-modal .user-unit-heading { margin-bottom: 6px; }
+@media (min-width: 780px) {
+  .user-access-modal .user-module-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .user-access-modal .user-module-row { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .user-access-modal .user-module-controls { margin-top: auto; }
+}

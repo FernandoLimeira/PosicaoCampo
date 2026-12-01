@@ -1085,10 +1085,14 @@ class PageTests(unittest.TestCase):
         board = self.request('/', role='admin')['body']
         self.assertNotIn('id="front-equipment-modal"', board)
         self.assertIn('href="/ctt/equipamentos"', board)
-        self.assertIn('id="front-equipment-content"', self.request('/ctt/equipamentos', role='admin')['body'])
+        equipment_page = self.request('/ctt/equipamentos', role='admin')['body']
+        self.assertIn('id="front-equipment-content"', equipment_page)
+        self.assertIn('id="front-equipment-edit-modal"', equipment_page)
+        self.assertIn('id="front-equipment-status-modal"', equipment_page)
         users_page = self.request('/usuarios', role='admin')['body']
         self.assertRegex(users_page, r'data-module-edit="equipment"\s*/>')
         self.assertNotRegex(users_page, r'data-module-edit="equipment"[^>]*checked')
+        self.assertRegex(users_page, r'data-module-view="equipment_delete"\s*/>')
 
         permission = {spec['key']: {'view': False, 'edit': False} for spec in MODULES}
         for edit in (False, True):
@@ -1109,6 +1113,22 @@ class PageTests(unittest.TestCase):
                 'unit': 'PST', 'fleet': '43123', 'expected_front_key': '', 'front': '',
             })
             self.assertEqual(response['status'], 200 if edit else 403, response['body'])
+            response = self.request('/api/front-equipment/statuses', cookie=cookie, method='POST', body={
+                'unit': 'PST', 'label': 'Em teste', 'group': 'waiting',
+            })
+            self.assertEqual(response['status'], 200 if edit else 403, response['body'])
+            response = self.request('/api/front-equipment', cookie=cookie, method='DELETE',
+                                    overrides={'QUERY_STRING': 'unit=PST&fleet=43123'})
+            self.assertEqual(response['status'], 403)
+
+        permission['equipment_delete'] = {'view': True, 'edit': False}
+        access = self.request(f'/api/users/{user_id}/access', role='admin', method='PUT', body={'access': {
+            'modules': permission, 'production': {'enabled': False, 'permissions': {}, 'units': []},
+        }})
+        self.assertEqual(access['status'], 200, access['body'])
+        response = self.request('/api/front-equipment', cookie=cookie, method='DELETE',
+                                overrides={'QUERY_STRING': 'unit=PST&fleet=43123'})
+        self.assertEqual(response['status'], 200, response['body'])
 
     def test_modules_and_production_are_saved_atomically_and_reject_invalid_escalations(self):
         from backend.models.module_access import MODULES

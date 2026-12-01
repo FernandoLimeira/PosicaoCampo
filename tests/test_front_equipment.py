@@ -172,7 +172,29 @@ class FrontEquipmentTests(unittest.TestCase):
         fe.transfer_front_equipment(reader, {"unit": "NRD", "fleet": "4201", "expected_front_key": "13", "front": "15"})
         self.assertEqual(self.items()["4201"]["front"], "15")
         with self.assertRaises(PermissionError):
+            fe.delete_front_equipment(reader, "NRD", "4201")
+        with self.assertRaises(PermissionError):
             fe.import_equipment_orders(reader, [{"unit_code": "NRD", "fleet": "4201", "bo_number": "OS-1"}])
+        with storage.auth_connection() as conn:
+            conn.execute("INSERT INTO user_module_permissions(user_id,module_key,can_view,can_fill,updated_at) VALUES (?,?,?,?,?)",
+                         (reader["id"], "equipment_delete", 1, 0, 1))
+        fe.delete_front_equipment(reader, "NRD", "4201")
+        self.assertEqual(self.items(), {})
+
+    def test_custom_status_is_unit_scoped_and_rename_preserves_order(self):
+        fe.save_equipment_status_option(self.admin, {"unit": "NRD", "label": "Lubrificação", "group": "maintenance"})
+        self.save(fleet="43123", front="13", status="Lubrificação", bo_number="OS-123")
+        with self.assertRaisesRegex(ValueError, "Situação inválida"):
+            self.save(unit="PPT", fleet="43123", front="02", status="Lubrificação")
+        updated = fe.save_equipment_status_option(self.admin, {"unit": "NRD", "label": "Aguardando lubrificação",
+            "original_label": "Lubrificação", "group": "maintenance"})
+        item, = updated["equipment"]
+        self.assertEqual((item["status"], item["group"], item["bo"]["number"]), ("AGUARDANDO LUBRIFICAÇÃO", "maintenance", "OS-123"))
+        self.assertIn({"label": "AGUARDANDO LUBRIFICAÇÃO", "group": "maintenance", "custom": True}, updated["statuses"])
+        fe.set_front_equipment_status(self.admin, {"unit": "NRD", "fleet": "43123", "status": "AGUARDANDO LUBRIFICAÇÃO"})
+        with self.assertRaisesRegex(ValueError, "situações padrão"):
+            fe.save_equipment_status_option(self.admin, {"unit": "NRD", "label": "NA OFICINA",
+                "original_label": "MANUTENÇÃO", "group": "maintenance"})
 
 
 if __name__ == "__main__":

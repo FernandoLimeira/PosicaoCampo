@@ -25,6 +25,11 @@ function currentEquipmentUnit() {
   return equipmentPageActive() ? getReportUnit() : units[selectedUnitIndex]?.code;
 }
 
+function canDeleteEquipment() {
+  return canEditModule('equipment') && (canEditModule('equipment_delete')
+    || (typeof moduleAccess !== 'undefined' && Boolean(moduleAccess.equipment_delete?.view)));
+}
+
 async function loadFrontEquipment(code = currentEquipmentUnit()) {
   if (!code) return null;
   const request = {};
@@ -167,7 +172,7 @@ function equipmentTableHtml(code, items, kind) {
       ${editable ? `<td class="eq-col-actions"><span class="eq-actions">
         <button type="button" class="eq-transfer-button" data-eq-transfer="${escapeHtml(item.fleet)}" aria-label="Transferir equipamento ${escapeHtml(item.fleet)}">Transferir</button>
         <button type="button" class="eq-icon-button" data-eq-edit="${escapeHtml(item.fleet)}" title="Editar ${escapeHtml(item.fleet)}" aria-label="Editar equipamento ${escapeHtml(item.fleet)}">${PENCIL_ICON}</button>
-        <button type="button" class="eq-icon-button is-danger" data-eq-delete="${escapeHtml(item.fleet)}" title="Excluir ${escapeHtml(item.fleet)}" aria-label="Excluir equipamento ${escapeHtml(item.fleet)}">${TRASH_ICON}</button>
+        ${canDeleteEquipment() ? `<button type="button" class="eq-icon-button is-danger" data-eq-delete="${escapeHtml(item.fleet)}" title="Excluir ${escapeHtml(item.fleet)}" aria-label="Excluir equipamento ${escapeHtml(item.fleet)}">${TRASH_ICON}</button>` : ''}
       </span></td>` : ''}
     </tr>`;
   }).join('');
@@ -276,36 +281,46 @@ function equipmentKindGroupsHtml(code, groups) {
   }).join('');
 }
 
-function frontEquipmentPageHtml(code, openFronts) {
+function equipmentFrontOptions(data, items) {
+  const fronts = new Map((data?.fronts || []).map(front => [front.key, front.label]));
+  for (const item of items) if (!fronts.has(item.front_key)) fronts.set(item.front_key, item.front);
+  return fronts;
+}
+
+function selectedEquipmentFront(fronts, items) {
+  return fronts.has(equipmentFilter.front) ? equipmentFilter.front : items[0]?.front_key ?? fronts.keys().next().value ?? null;
+}
+
+function frontEquipmentPageHtml(code) {
   const data = frontEquipmentData[code];
   const items = unitEquipment(code);
   const editable = canEditModule('equipment') && data && !data.error;
   const loose = data?.orders_unregistered || [];
-  const groups = groupEquipmentBy(items, 'front_key');
-  const kinds = [...new Set([...(data?.kinds || []), ...items.map(item => item.kind)])];
+  const fronts = equipmentFrontOptions(data, items);
+  const selected = selectedEquipmentFront(fronts, items);
+  const frontItems = items.filter(item => item.front_key === selected);
+  const [first] = frontItems;
+  const typeGroups = groupEquipmentBy(frontItems, 'kind');
+  const kinds = [...new Set([...(data?.kinds || []), ...frontItems.map(item => item.kind)])];
   const lastImport = data?.last_import ? `O.S. importadas ${escapeHtml(formatServerTimestamp(data.last_import.at, 'America/Sao_Paulo'))} · ${escapeHtml(data.last_import.by)}` : '';
-  const filters = items.length ? `<div class="eq-filters" role="search" aria-label="Filtrar equipamentos">
-      <input id="eq-search" type="search" placeholder="Buscar frota, frente, implemento ou O.S." aria-label="Buscar equipamento" autocomplete="off" value="${escapeHtml(equipmentFilter.search)}" />
-      <select id="eq-filter-front" aria-label="Filtrar frente">${equipmentOption('*', 'Todas as frentes')}${[...groups].map(([key, [item]]) =>
-        equipmentOption(key, equipmentGroupLabel(item.front), equipmentFilter.front === key)).join('')}</select>
+  const filters = fronts.size ? `<div class="eq-filters" role="search" aria-label="Filtrar equipamentos">
+      <select id="eq-filter-front" aria-label="Selecionar frente">${[...fronts].map(([key, label]) =>
+        equipmentOption(key, equipmentGroupLabel(label), selected === key)).join('')}</select>
+      <input id="eq-search" type="search" placeholder="Buscar frota, implemento ou O.S." aria-label="Buscar equipamento na frente selecionada" autocomplete="off" value="${escapeHtml(equipmentFilter.search)}" />
       <select id="eq-filter-kind" aria-label="Filtrar tipo">${equipmentOption('', 'Todos os tipos')}${kinds.map(kind =>
         equipmentOption(kind, kind, equipmentFilter.kind === kind)).join('')}</select>
       <label class="eq-only-down"><input id="eq-only-down" type="checkbox"${equipmentFilter.down ? ' checked' : ''} /> Só fora de operação</label>
       <small id="eq-filter-count" role="status" aria-live="polite"></small>
     </div>` : '';
-  const frontGroups = [...groups].map(([key, frontItems]) => {
-    const [item] = frontItems;
-    const typeGroups = groupEquipmentBy(frontItems, 'kind');
-    return `<details class="eq-front-group" data-eq-front-group="${escapeHtml(key)}"${openFronts.has(key) || groups.size === 1 ? ' open' : ''}>
-      <summary><strong>${escapeHtml(equipmentGroupLabel(item.front))}</strong>
-        ${item.front && !item.front_in_position ? '<span class="eq-tag">Fora da posição</span>' : ''}
+  const frontGroup = frontItems.length ? `<section class="eq-front-group" data-eq-front-group="${escapeHtml(selected)}">
+      <header class="eq-front-heading"><strong>${escapeHtml(equipmentGroupLabel(fronts.get(selected)))}</strong>
+        ${first.front && !first.front_in_position ? '<span class="eq-tag">Fora da posição</span>' : ''}
         <span class="eq-group-count">${frontItems.length} ${frontItems.length === 1 ? 'equipamento' : 'equipamentos'}</span>
         <span class="eq-summary">${[...typeGroups].map(([kind, equipment]) =>
           `<span class="eq-chip">${escapeHtml(EQUIPMENT_KIND_GROUPS[kind] || kind)} <b>${equipment.length}</b></span>`).join('')}</span>
-      </summary>
+      </header>
       <div class="eq-kind-groups">${equipmentKindGroupsHtml(code, typeGroups)}</div>
-    </details>`;
-  }).join('');
+    </section>` : '';
   const looseHtml = loose.length ? `<div class="eq-loose" role="note">
       <strong>Frotas com O.S. e sem cadastro (${loose.length})</strong>
       <span>${loose.map(entry => editable
@@ -313,36 +328,35 @@ function frontEquipmentPageHtml(code, openFronts) {
         : `<span class="eq-tag">${escapeHtml(entry.fleet)}</span>`).join('')}</span>
     </div>` : '';
   return `<div class="eq-page-top">
-      <div class="eq-summary">${items.length ? `<span class="eq-chip"><b>${items.length}</b> equipamentos</span>${equipmentSummaryChips(items)}` : ''}</div>
+      <div class="eq-summary">${equipmentSummaryChips(frontItems)}</div>
       <div class="eq-page-actions">
         ${lastImport ? `<small>${lastImport}</small>` : ''}
         ${editable ? '<button type="button" class="modal-button save" data-eq-new>+ Novo equipamento</button>' : ''}
+        ${editable ? '<button type="button" class="modal-button secondary" data-eq-status-config>Configurar situações</button>' : ''}
         ${editable && canEditModule('dashboard') ? '<button type="button" class="modal-button secondary" data-eq-import>Importar O.S. (SELECT)</button><input id="front-equipment-file" type="file" accept=".xlsx,.xlsm" hidden />' : ''}
       </div>
     </div>
-    <div id="front-equipment-editor">${editable && equipmentFormState ? equipmentFormHtml(code) : ''}</div>
+    <div id="front-equipment-editor">${editable && equipmentFormState && !equipmentFormState.modal ? equipmentFormHtml(code) : ''}</div>
     ${looseHtml}
     ${data?.error ? '<p class="eq-empty">Não foi possível consultar os equipamentos.</p>'
       : !data ? '<p class="eq-empty">Carregando…</p>'
-        : items.length ? `${filters}${frontGroups}
-            <p class="eq-filter-empty" hidden>Nenhum equipamento para este filtro.</p>`
-          : '<p class="eq-empty">Nenhum equipamento cadastrado nesta unidade.</p>'}`;
+        : `${filters}${frontGroup}${frontItems.length ? '<p class="eq-filter-empty" hidden>Nenhum equipamento para este filtro.</p>'
+          : `<p class="eq-empty">${selected === null ? 'Nenhum equipamento cadastrado nesta unidade.' : 'Nenhum equipamento cadastrado na frente selecionada.'}</p>`}`}`;
 }
 
-const equipmentFilter = { search: '', front: '*', kind: '', down: false };
+const equipmentFilter = { search: '', front: null, kind: '', down: false };
 
 function applyEquipmentFilter() {
   const groups = document.querySelectorAll('#front-equipment-content [data-eq-front-group]');
   if (!groups.length) return;
   const search = equipmentFilter.search.trim().toLocaleLowerCase('pt-BR');
-  const filtering = search || equipmentFilter.front !== '*' || equipmentFilter.kind || equipmentFilter.down;
+  const filtering = search || equipmentFilter.kind || equipmentFilter.down;
   let visible = 0;
   let total = 0;
   groups.forEach(group => {
     let count = 0;
-    const matchesFront = equipmentFilter.front === '*' || group.dataset.eqFrontGroup === equipmentFilter.front;
     group.querySelectorAll('[data-eq-kind-group]').forEach(kindGroup => {
-      const matchesGroup = matchesFront && (!equipmentFilter.kind || kindGroup.dataset.eqKindGroup === equipmentFilter.kind);
+      const matchesGroup = !equipmentFilter.kind || kindGroup.dataset.eqKindGroup === equipmentFilter.kind;
       let kindCount = 0;
       kindGroup.querySelectorAll('.eq-row').forEach(row => {
         const show = matchesGroup && (!search || row.dataset.eqSearch.includes(search))
@@ -356,7 +370,6 @@ function applyEquipmentFilter() {
       count += kindCount;
     });
     group.hidden = count === 0;
-    if (filtering && count) group.open = true;
     visible += count;
   });
   const count = document.querySelector('#eq-filter-count');
@@ -390,8 +403,7 @@ function equipmentFormHtml(code) {
   const maintenance = (data.statuses || []).find(option => option.label === status)?.group === 'maintenance';
   const manualOs = item?.registered_bo;
   return `<form id="front-equipment-form" class="eq-form" autocomplete="off">
-    <header><strong>${item ? `Editar equipamento ${escapeHtml(item.fleet)}` : 'Novo equipamento'}</strong>
-      ${item?.orders?.length ? '<small>Tem O.S. aberta no SELECT: aparece em manutenção até a O.S. sair do SELECT.</small>' : ''}</header>
+    ${!item || item.orders?.length ? `<header>${item ? '<small>Em manutenção enquanto a O.S. estiver aberta no SELECT.</small>' : '<strong>Novo equipamento</strong>'}</header>` : ''}
     <div class="eq-form-grid is-5">
       <label class="field"><span>Frota</span><input name="fleet" required maxlength="20" value="${escapeHtml(fleet)}" placeholder="Ex.: 430001" /></label>
       <label class="field"><span>Tipo</span><select name="kind" required${inferred ? ' disabled' : ''}>${kinds.map(value => equipmentOption(value, value, value === kind)).join('')}</select></label>
@@ -474,7 +486,10 @@ async function submitEquipmentForm(form) {
     const result = await writeEquipment(code, '/api/front-equipment', {
       method: editing.fleet ? 'PUT' : 'POST', body: JSON.stringify(payload)
     });
-    if (equipmentFormState === editing) equipmentFormState = null;
+    if (equipmentFormState === editing) {
+      equipmentFormState = null;
+      if (editing.modal) closeModal('front-equipment-edit-modal');
+    }
     if (code === currentEquipmentUnit()) refreshEquipmentViews();
     showToast(editing.fleet ? `Equipamento ${result.fleet} atualizado em ${code}.` : `Equipamento ${result.fleet} cadastrado em ${code}.`);
   } catch (error) {
@@ -507,7 +522,7 @@ async function submitEquipmentTransfer(form) {
 }
 
 async function deleteEquipment(fleet) {
-  if (!canEditModule('equipment')) return;
+  if (!canDeleteEquipment()) return;
   const code = currentEquipmentUnit();
   const item = unitEquipment(code).find(entry => entry.fleet === fleet);
   const confirmed = await askConfirmation({
@@ -531,18 +546,25 @@ async function deleteEquipment(fleet) {
 function renderFrontEquipmentPage() {
   const content = document.querySelector('#front-equipment-content');
   const code = currentEquipmentUnit();
-  const openFronts = new Set([...content.querySelectorAll('[data-eq-front-group][open]')].map(group => group.dataset.eqFrontGroup));
-  const editor = equipmentFormState && content.querySelector('#front-equipment-editor')?.firstElementChild;
+  const editor = equipmentFormState && !equipmentFormState.modal && content.querySelector('#front-equipment-editor')?.firstElementChild;
   document.querySelector('#front-equipment-unit').textContent = `${code} · ${REPORT_UNIT_NAMES[code]}`;
   const items = unitEquipment(code);
-  if (equipmentFilter.front !== '*' && !items.some(item => item.front_key === equipmentFilter.front)) equipmentFilter.front = '*';
-  content.innerHTML = frontEquipmentPageHtml(code, openFronts);
+  equipmentFilter.front = selectedEquipmentFront(equipmentFrontOptions(frontEquipmentData[code], items), items);
+  content.innerHTML = frontEquipmentPageHtml(code);
   if (editor) content.querySelector('#front-equipment-editor').replaceChildren(editor);
   applyEquipmentFilter();
 }
 
 function renderEquipmentEditor() {
   const editor = document.querySelector('#front-equipment-editor');
+  if (equipmentFormState?.modal) {
+    editor.replaceChildren();
+    const content = document.querySelector('#front-equipment-edit-content');
+    document.querySelector('#front-equipment-edit-title').textContent = `Editar equipamento ${equipmentFormState.fleet}`;
+    content.innerHTML = equipmentFormHtml(currentEquipmentUnit());
+    openModal('front-equipment-edit-modal');
+    return;
+  }
   editor.innerHTML = equipmentFormState ? equipmentFormHtml(currentEquipmentUnit()) : '';
   if (!equipmentFormState) return;
   editor.scrollIntoView({ block: 'nearest' });
@@ -583,6 +605,62 @@ async function saveEquipmentStatus(select) {
   }
 }
 
+function renderEquipmentStatusList(code) {
+  const list = document.querySelector('#front-equipment-status-list');
+  list.innerHTML = (frontEquipmentData[code]?.statuses || []).map(option => `<div class="eq-status-option">
+    <span><strong>${escapeHtml(option.label)}</strong>${option.custom ? ` <small>${escapeHtml(EQUIPMENT_GROUP_LABELS[option.group])}</small>` : ''}</span>
+    ${option.custom ? `<button type="button" class="eq-transfer-button" data-eq-status-edit="${escapeHtml(option.label)}" aria-label="Editar situação ${escapeHtml(option.label)}">Editar</button>` : '<small>Padrão</small>'}
+  </div>`).join('');
+}
+
+function setEquipmentStatusDraft(option = null) {
+  const form = document.querySelector('#front-equipment-status-form');
+  form.elements.original_label.value = option?.label || '';
+  form.elements.label.value = option?.label || '';
+  form.elements.group.value = option?.group || '';
+  form.querySelector('[data-eq-status-reset]').hidden = !option;
+  form.querySelector('[type="submit"]').textContent = option ? 'Salvar situação' : 'Adicionar situação';
+  form.querySelector('.eq-form-state').textContent = '';
+  return form;
+}
+
+function openEquipmentStatusConfig() {
+  const code = currentEquipmentUnit();
+  const form = document.querySelector('#front-equipment-status-form');
+  form.elements.group.innerHTML = equipmentOption('', 'Selecione o grupo') + Object.entries(EQUIPMENT_GROUP_LABELS)
+    .map(([group, name]) => equipmentOption(group, name)).join('');
+  setEquipmentStatusDraft();
+  renderEquipmentStatusList(code);
+  document.querySelector('#front-equipment-status-title').textContent = `Configurar situações · ${code}`;
+  openModal('front-equipment-status-modal');
+}
+
+async function submitEquipmentStatusOption(form) {
+  if (!canEditModule('equipment')) return;
+  const button = form.querySelector('[type="submit"]');
+  if (button.disabled) return;
+  const code = currentEquipmentUnit();
+  const values = Object.fromEntries(new FormData(form));
+  const state = form.querySelector('.eq-form-state');
+  button.disabled = true;
+  state.textContent = 'Salvando…';
+  try {
+    await writeEquipment(code, '/api/front-equipment/statuses', {
+      method: values.original_label ? 'PUT' : 'POST', body: JSON.stringify({ ...values, unit: code })
+    });
+    if (code === currentEquipmentUnit()) {
+      setEquipmentStatusDraft();
+      renderEquipmentStatusList(code);
+      refreshEquipmentViews();
+    }
+    showToast(`Situação salva em ${code}.`);
+  } catch (error) {
+    if (code === currentEquipmentUnit()) state.textContent = error.message || 'Não foi possível salvar a situação.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function importFrontEquipmentFile(input) {
   const file = input.files?.[0];
   if (!file || !canEditModule('equipment') || !canEditModule('dashboard')) return;
@@ -620,7 +698,14 @@ function setupFrontEquipmentEvents() {
     const select = event.target.closest?.('select[data-eq-status]');
     if (select) { saveEquipmentStatus(select); return; }
     if (event.target?.id === 'front-equipment-file') importFrontEquipmentFile(event.target);
-    if (event.target?.id === 'eq-filter-front') equipmentFilter.front = event.target.value;
+    if (event.target?.id === 'eq-filter-front') {
+      equipmentFilter.front = event.target.value;
+      equipmentFilter.search = '';
+      equipmentFilter.kind = '';
+      renderFrontEquipmentPage();
+      document.querySelector('#eq-filter-front')?.focus();
+      return;
+    }
     else if (event.target?.id === 'eq-filter-kind') equipmentFilter.kind = event.target.value;
     else if (event.target?.id === 'eq-only-down') equipmentFilter.down = event.target.checked;
     else if (event.target.matches?.('#front-equipment-form [name="kind"]')) {
@@ -640,6 +725,9 @@ function setupFrontEquipmentEvents() {
     } else if (event.target?.id === 'front-equipment-transfer-form') {
       event.preventDefault();
       submitEquipmentTransfer(event.target);
+    } else if (event.target?.id === 'front-equipment-status-form') {
+      event.preventDefault();
+      submitEquipmentStatusOption(event.target);
     }
   });
   document.addEventListener('input', event => {
@@ -659,6 +747,20 @@ function setupFrontEquipmentEvents() {
       return;
     }
     if (!canEditModule('equipment')) return;
+    if (event.target.closest('[data-eq-status-config]')) {
+      openEquipmentStatusConfig();
+      return;
+    }
+    const statusEdit = event.target.closest('[data-eq-status-edit]');
+    if (statusEdit) {
+      const option = (frontEquipmentData[currentEquipmentUnit()]?.statuses || []).find(item => item.label === statusEdit.dataset.eqStatusEdit);
+      if (option?.custom) setEquipmentStatusDraft(option).elements.label.focus();
+      return;
+    }
+    if (event.target.closest('[data-eq-status-reset]')) {
+      setEquipmentStatusDraft().elements.label.focus();
+      return;
+    }
     if (event.target.closest('[data-eq-import]')) {
       document.querySelector('#front-equipment-file')?.click();
       return;
@@ -673,11 +775,13 @@ function setupFrontEquipmentEvents() {
     if (edit) {
       const item = unitEquipment(currentEquipmentUnit()).find(item => item.fleet === (edit.dataset.eqEdit || edit.dataset.eqTransfer));
       if (!item) return;
-      equipmentFormState = { fleet: item.fleet, front: item.front, frontKey: item.front_key, transfer: Boolean(edit.dataset.eqTransfer) };
+      const transfer = Boolean(edit.dataset.eqTransfer);
+      equipmentFormState = { fleet: item.fleet, front: item.front, frontKey: item.front_key, transfer, modal: !transfer };
       renderEquipmentEditor();
       return;
     }
     if (event.target.closest('[data-eq-cancel]')) {
+      if (equipmentFormState?.modal) closeModal('front-equipment-edit-modal');
       equipmentFormState = null;
       renderEquipmentEditor();
       return;
@@ -691,8 +795,10 @@ if (typeof document !== 'undefined' && equipmentPageActive()) {
   setupFrontEquipmentEvents();
   document.addEventListener('report-unit-change', () => {
     equipmentFormState = null;
-    Object.assign(equipmentFilter, { search: '', front: '*', kind: '', down: false });
+    Object.assign(equipmentFilter, { search: '', front: null, kind: '', down: false });
     closeModal('front-equipment-detail-modal');
+    closeModal('front-equipment-edit-modal');
+    closeModal('front-equipment-status-modal');
     document.querySelector('#front-equipment-content').replaceChildren();
     renderFrontEquipmentPage();
     loadFrontEquipment();

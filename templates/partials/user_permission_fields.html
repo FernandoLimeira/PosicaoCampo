@@ -1,13 +1,15 @@
 {# Campos de autorização compartilhados pelo cadastro e pela gestão; nenhum estado é duplicado. #}
 {% macro module_row(module) %}
-<div class="user-module-row{% if module.key == 'sectors_purge' %} is-sensitive{% endif %}" data-module-row="{{ module.key }}">
+{% set sensitive = module.key in ('sectors_purge', 'equipment_delete') %}
+<div class="user-module-row{% if sensitive %} is-sensitive{% endif %}" data-module-row="{{ module.key }}">
   <div class="user-module-description">
-    <strong>{{ module.name }}{% if module.key == 'sectors_purge' %} <em class="user-module-badge">Ação sensível</em>{% endif %}</strong>
+    <strong>{{ module.name }}{% if sensitive %} <em class="user-module-badge">Ação sensível</em>{% endif %}</strong>
     <small>{{ module.description }}</small>
     {% if module.key == 'sectors_purge' %}<small class="user-module-lock-hint">Libere “Consultar” e “Editar” do Cadastro de Setores para habilitar.</small>{% endif %}
+    {% if module.key == 'equipment_delete' %}<small class="user-module-lock-hint">Libere “Editar” em Equipamentos para habilitar.</small>{% endif %}
   </div>
   <div class="user-module-controls">
-    <label><input type="checkbox" data-module-view="{{ module.key }}" {% if module.key not in ('users', 'sectors_purge', 'fert', 'equipment') %}checked{% endif %} /><span>{% if module.key == 'sectors_purge' %}Permitir{% else %}Consultar{% endif %}</span></label>
+    <label><input type="checkbox" data-module-view="{{ module.key }}" {% if not sensitive and module.key not in ('users', 'fert', 'equipment') %}checked{% endif %} /><span>{% if sensitive %}Permitir{% else %}Consultar{% endif %}</span></label>
     {% if module.edit %}<label><input type="checkbox" data-module-edit="{{ module.key }}" {% if module.key not in ('users', 'fert', 'equipment') %}checked{% endif %} /><span>{% if module.key == 'users' %}Gerenciar{% else %}Editar{% endif %}</span></label>{% endif %}
   </div>
 </div>
@@ -67,7 +69,7 @@
       </select>
     </label>
     {{ module_panel('Relatório', 'Escolha o que o analista pode consultar ou editar.', 'reports', mode) }}
-    {{ module_panel('CTT', 'Defina separadamente as permissões de Sacarose e Posição de Campo.', 'ctt', mode) }}
+    {{ module_panel('CTT', 'Configure os acessos de Posição de Campo, Sacarose e Equipamentos.', 'ctt', mode) }}
     <section class="user-permission-panel" data-permission-panel="production" aria-labelledby="permission-heading-{{ mode }}-production" hidden>
       <header class="user-panel-heading"><span class="modal-kicker">Acesso por unidade</span><h3 id="permission-heading-{{ mode }}-production">Produção Agrícola</h3><p>Configure diferentes operações para cada unidade do analista.</p></header>
       <div class="user-production-access" aria-label="Permissões da Produção Agrícola">
