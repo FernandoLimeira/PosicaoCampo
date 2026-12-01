@@ -944,7 +944,7 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
 .field-data-table .field-status-chip.is-blocked { color: #94500e; background: #fff0df; border-color: #ecc69e; }
 .field-data-table .field-status-chip.is-waiting { color: #6e4595; background: #f3edfa; border-color: #d8c5eb; }
 .field-data-table .field-table-empty td, .field-data-table .field-filter-empty td { padding: 23px 12px; text-align: center; color: #75858d; background: #fbfdfc; font-size: 11px; }
-.metrics-weighing-note { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin: 0 0 -2px; }
+.metrics-weighing-note { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 -2px; color: var(--muted); font-size: 12px; }
 /* Indicador da balança: valor original abaixo do campo; corrigido fica destacado em amarelo. */
 .metric-field em { color: #717c81; font-size: 11px; font-style: normal; }
 .operation-editor-modal .metric-field.is-corrected { border-color: #e4c257; background: #fff8df; }

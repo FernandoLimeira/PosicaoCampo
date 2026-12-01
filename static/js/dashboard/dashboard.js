@@ -181,12 +181,12 @@ async function refreshDashboardUnit(code) {
   }
 }
 
-async function saveUnitToServer(index, unit, expectedVersion = unitMeta[unit?.code]?.version ?? null) {
+async function saveUnitToServer(index, unit, expectedVersion = unitMeta[unit?.code]?.version ?? null, atrBatchId = null) {
   if (!unit) throw new Error('Unidade inválida.');
   if (!Number.isInteger(expectedVersion)) throw new Error('Versão da unidade desconhecida. Recarregue a página.');
   return apiRequest(`/api/units/${encodeURIComponent(unit.code)}`, {
     method: 'PUT',
-    body: JSON.stringify({ unit, position: index, expected_version: expectedVersion })
+    body: JSON.stringify({ unit, position: index, expected_version: expectedVersion, ...(atrBatchId ? { atr_batch_id: atrBatchId } : {}) })
   });
 }
 

@@ -60,7 +60,7 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
 
     header = ["Unidade", "Frentes em atividade", "Frentes", "Indústria (t/h)", "Moagem turno (t/h)", "% da indústria",
               "Entrega turno (t/h)", "Diferença turno (t/h)", "Moagem últ. 3 h (t/h)", "Entrega últ. 3 h (t/h)",
-              "Estoque (cargas)", "ATR parcial (kg/t)", "Processado dia (t)", "Cana entregue dia (t)",
+              "Estoque (cargas)", "ATR geral (kg/t)", "Processado dia (t)", "Cana entregue dia (t)",
               "Projeção moagem (t)", "Projeção entrega (t)", "Turno", "Fechamento até"]
     resumo = [["Relatório gerencial · Balança CTT"], ["Dia", day],
               ["Fechamento", f"às {at_time}" if at_time else "até a última hora do SELECT importado"],
@@ -80,9 +80,12 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
         value = lambda key: unit[key] if has else None  # noqa: E731
         projection = None if projection_stopped else value("milling_projection_t")
         delivery_projection = None if projection_stopped else value("delivery_projection_t")
+        atr = unit["atr_confirmed"]
+        pending = unit["atr_confirmation_required"] and atr is None
         resumo.append([code, position["active"], position["fronts"], position["industry"], value("milling_shift_tph"), share,
                        value("delivery_shift_tph"), _diff(value("delivery_shift_tph"), value("milling_shift_tph")),
-                       value("milling_last3h_tph"), value("delivery_last3h_tph"), unit["stock_loads"], value("atr"),
+                       value("milling_last3h_tph"), value("delivery_last3h_tph"), unit["stock_loads"],
+                       "Aguardando conferência" if pending else atr,
                        value("milling_day_t"), value("delivery_day_t"),
                        "Unidade parada" if projection_stopped else projection, delivery_projection,
                        unit["shift"], _time(unit["closed_until"] - 1 if unit["closed_until"] else None, code)])
@@ -115,7 +118,8 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
                    round(sum(totals["day"]), 1) if totals["day"] else None, round(sum(totals["delivery_day"]), 1) if totals["delivery_day"] else None,
                    round(sum(totals["projection"]), 1) if totals["projection"] else None, None, None, None])
     resumo.append([])
-    resumo.append(["ATR geral ponderado pelo peso das cargas com ATR informado. % da indústria = moagem do turno ÷ indústria digitada no Preencher."])
+    resumo.append(["ATR da unidade conferido no Preencher. ATR total ponderado pelo peso das cargas com ATR informado."])
+    resumo.append(["% da indústria = moagem do turno ÷ indústria digitada no Preencher."])
 
     exchange = [["Frente", "Unidade dona", "Entregou em", "Cargas", "Toneladas", "ATR (kg/t)", "ATR entra na média de"]]
     for item in summary["support"]:

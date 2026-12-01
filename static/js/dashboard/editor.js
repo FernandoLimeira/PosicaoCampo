@@ -285,7 +285,7 @@ function reorderFrontForm() {
 // corrigidos aqui se houver inconsistência: a correção vale só para o fechamento importado
 // (some quando outro SELECT é importado). ATR, processado do dia e projeção só existem com balança.
 const METRIC_OVERRIDE_KEYS = { 1: 'millingShift', 2: 'deliveryShift', 3: 'stock', 4: 'milling3h', 5: 'delivery3h' };
-const BALANCE_ONLY_FIELDS = [['atr', 'ATR PARCIAL', 'KG/T', 2], ['day', 'PROCESSADO DIA', 'T', 0], ['projection', 'PROJEÇÃO', 'T', 0]];
+const BALANCE_ONLY_FIELDS = [['atr', 'ATR GERAL DA UNIDADE', 'KG/T', 2], ['day', 'PROCESSADO DIA', 'T', 0], ['projection', 'PROJEÇÃO', 'T', 0]];
 
 // Valor do campo como o card mostra (inteiro; ATR com 2 casas), sem separador de milhar.
 function metricInputValue(value, digits = 0) {
@@ -293,14 +293,20 @@ function metricInputValue(value, digits = 0) {
   return String(digits ? Number(Number(value).toFixed(digits)) : Math.round(Number(value)));
 }
 
-function metricFieldHtml({ label, unit, value, key = '', balance = '', corrected = false, index = null, digits = 0, source = 'Balança' }) {
-  const hint = key ? `<em>${escapeHtml(source)}: ${escapeHtml(fieldIndicatorNumber(balance === '' ? null : Number(balance), digits))}${corrected ? ' · corrigido' : ''}</em>` : '';
+function metricFieldHtml({ label, unit, value, key = '', balance = '', corrected = false, index = null, digits = 0, atrRequired = false }) {
+  const manualAtr = key === 'atr';
+  const hint = manualAtr
+    ? `<em>${value ? 'ATR salvo neste fechamento' : atrRequired ? 'Conferência obrigatória neste fechamento' : 'ATR preenchido manualmente'}</em>`
+    : key ? `<em>Balança: ${escapeHtml(fieldIndicatorNumber(balance === '' ? null : Number(balance), digits))}${corrected ? ' · corrigido' : ''}</em>` : '';
+  const inputType = manualAtr
+    ? `type="text" inputmode="decimal" maxlength="6" placeholder="Ex.: 135,50"${atrRequired ? ' aria-required="true"' : ''}`
+    : `type="number" step="${digits ? '0.01' : '1'}" min="0"`;
   return `
     <div class="metric-field${corrected ? ' is-corrected' : ''}">
       <label>
         <span>${escapeHtml(label)}</span>
         <div class="metric-input-wrap">
-          <input class="metric-input" ${index === null ? '' : `data-metric-index="${index}" `}${key ? `data-override-key="${key}" data-balance="${escapeHtml(balance)}" ` : ''}type="number" step="${digits ? '0.01' : '1'}" min="0" value="${escapeHtml(value)}" />
+          <input class="metric-input" ${index === null ? '' : `data-metric-index="${index}" `}${key ? `data-override-key="${key}" data-balance="${escapeHtml(balance)}" ` : ''}${inputType} value="${escapeHtml(value)}" />
           <small>${escapeHtml(unit)}</small>
         </div>
         ${hint}
@@ -311,13 +317,15 @@ function metricFieldHtml({ label, unit, value, key = '', balance = '', corrected
 function renderMetricsForm(unit) {
   const container = document.querySelector('#metrics-form');
   const item = fieldUnitIndicators(unit, weighingSummary);
-  editorWeighingClosing = item.closingRef ? { ref: item.closingRef, batch_id: item.closingBatchId } : null;
+  editorWeighingClosing = item.closingRef ? { ref: item.closingRef, batch_id: item.closingBatchId, atrRequired: item.atrRequired } : null;
   if (!item.closingRef) {
     container.innerHTML = metricDefinitions.map((definition, index) => metricFieldHtml({
       label: definition.label, unit: definition.unit, value: metricNumber(unit.metrics[index]?.[2]), index })).join('');
     return;
   }
+  const reference = weighingReferenceTime(unit.code, weighingSummary, true);
   const note = `<div class="metrics-weighing-note">
+      <span>Fechamento até ${escapeHtml(reference)}</span>
       <button id="metrics-balance-reset" class="modal-button secondary" type="button">Usar valores da balança</button>
     </div>`;
   const typed = metricDefinitions.map((definition, index) => {
@@ -327,26 +335,45 @@ function renderMetricsForm(unit) {
       balance: metricInputValue(item.balance[key]), corrected: item.corrected.includes(key) });
   });
   const balanceOnly = BALANCE_ONLY_FIELDS.map(([key, label, suffix, digits]) => metricFieldHtml({ label, unit: suffix,
-    value: metricInputValue(item[key], digits), key, balance: metricInputValue(item.balance[key], digits),
-    corrected: item.corrected.includes(key), digits,
-    source: key === 'atr' && item.atrSource === 'frentes' ? 'Média das frentes' : 'Balança' }));
+    value: metricInputValue(item[key], digits), key,
+    balance: key === 'atr' ? '' : metricInputValue(item.balance[key], digits),
+    corrected: key === 'atr' ? item.atr !== null : item.corrected.includes(key), digits, atrRequired: item.atrRequired }));
   container.innerHTML = note + typed.join('') + balanceOnly.join('');
 }
 
-// Guarda os campos diferentes do valor da balança junto da importação e do fechamento exibidos.
+function editorManualAtr(text) {
+  return /^\d{1,3}(?:[.,]\d{1,2})?$/.test(text) ? validFieldManualAtr(text.replace(',', '.')) : null;
+}
+
+function checkEditorManualAtr(closing) {
+  const input = document.querySelector('#metrics-form [data-override-key="atr"]');
+  const text = input?.value.trim() || '';
+  if (!closing || (!closing.atrRequired && !text) || editorManualAtr(text) !== null) return true;
+  setEditorStep(1);
+  requestAnimationFrame(() => input?.focus());
+  showToast('Informe o ATR geral conferido, maior que zero e com até duas casas decimais.', true);
+  return false;
+}
+
+// O ATR digitado vale para o fechamento, mesmo quando coincide com a leitura da balança.
 function collectImageOverrides(closing) {
   if (!closing) return null;
   const values = {};
   document.querySelectorAll('#metrics-form [data-override-key]').forEach(input => {
     const text = input.value.trim();
     if (!text) return;
+    if (input.dataset.overrideKey === 'atr') {
+      const atr = editorManualAtr(text);
+      if (atr !== null) values.atr = atr;
+      return;
+    }
     const value = Number(text);
     const balance = input.dataset.balance === '' ? null : Number(input.dataset.balance);
     if (Number.isFinite(value) && value >= 0 && (balance === null || Math.abs(value - balance) > 1e-9)) {
       values[input.dataset.overrideKey] = value;
     }
   });
-  return Object.keys(values).length ? { ...closing, values } : null;
+  return Object.keys(values).length ? { ref: closing.ref, batch_id: closing.batch_id, values } : null;
 }
 
 function autoResizeTextarea(textarea) {
@@ -462,12 +489,14 @@ function setupEditorEvents() {
   });
 
   document.querySelector('#wizard-next')?.addEventListener('click', () => {
+    if (currentEditorStep === 1 && !checkEditorManualAtr(editorWeighingClosing)) return;
     setEditorStep(currentEditorStep + 1);
   });
 
   document.querySelector('#metrics-form')?.addEventListener('click', event => {
     if (!event.target.closest('#metrics-balance-reset')) return;
-    document.querySelectorAll('#metrics-form [data-override-key]').forEach(input => { input.value = input.dataset.balance; });
+    document.querySelectorAll('#metrics-form [data-override-key]:not([data-override-key="atr"])')
+      .forEach(input => { input.value = input.dataset.balance; });
     refreshEditorSaveStatus();
   });
 
@@ -508,6 +537,7 @@ function setupEditorEvents() {
     event.preventDefault();
 
     if (currentEditorStep < editorSteps.length - 1) {
+      if (currentEditorStep === 1 && !checkEditorManualAtr(editorWeighingClosing)) return;
       setEditorStep(currentEditorStep + 1);
       return;
     }
@@ -530,38 +560,43 @@ function setupEditorEvents() {
       return;
     }
     const closing = editorWeighingClosing;
-    const imageOverrides = collectImageOverrides(closing);
-    if (closing) {
-      const summary = await refreshEditorWeighing();
-      if (!summary && imageOverrides) {
-        showToast('Não foi possível conferir a importação da balança. Tente salvar novamente.', true);
-        if (saveButton) saveButton.disabled = false;
-        return;
+    const draftOverrides = collectImageOverrides(closing);
+    const summary = await refreshEditorWeighing();
+    if (!summary && (draftOverrides || closing?.atrRequired)) {
+      showToast('Não foi possível conferir a importação da balança. Tente salvar novamente.', true);
+      if (saveButton) saveButton.disabled = false;
+      return;
+    }
+    const current = fieldUnitIndicators(currentUnit, summary ?? weighingSummary);
+    if (current.closingRef !== (closing?.ref ?? null) || current.closingBatchId !== (closing?.batch_id ?? null)) {
+      const corrections = { ...draftOverrides?.values };
+      delete corrections.atr;
+      const keep = Object.keys(corrections).length && current.closingRef ? await askConfirmation({
+        kicker: 'Nova pesagem importada',
+        title: 'Manter as correções no novo fechamento?',
+        message: `Outra pessoa importou um SELECT novo (dados até ${weighingReferenceTime(currentUnit.code)}). Revise o ATR geral para esse fechamento.`,
+        confirmLabel: 'Manter correções',
+        cancelLabel: 'Revisar valores',
+        tone: 'warning'
+      }) : false;
+      if (editorObservationContext === observationContext) {
+        renderMetricsForm(currentUnit);
+        if (keep) document.querySelectorAll('#metrics-form [data-override-key]').forEach(input => {
+          if (input.dataset.overrideKey in corrections) input.value = corrections[input.dataset.overrideKey];
+        });
+        setEditorStep(1);
+        refreshEditorSaveStatus();
+        showToast('Nova pesagem importada. Confira os indicadores e o ATR deste fechamento.', true);
       }
-      const current = fieldUnitIndicators(currentUnit, summary ?? weighingSummary);
-      if (current.closingRef !== closing.ref || current.closingBatchId !== closing.batch_id) {
-        const keep = imageOverrides && current.closingRef ? await askConfirmation({
-          kicker: 'Nova pesagem importada',
-          title: 'Manter as correções no novo fechamento?',
-          message: `Outra pessoa importou um SELECT novo (dados até ${weighingReferenceTime(currentUnit.code)}) com o Preencher aberto. `
-            + 'As correções dos indicadores do turno passam para o novo fechamento; os demais valores seguem a balança nova.',
-          confirmLabel: 'Manter correções',
-          cancelLabel: 'Revisar valores',
-          tone: 'warning'
-        }) : false;
-        if (!keep) {
-          renderMetricsForm(currentUnit);
-          setEditorStep(1);
-          refreshEditorSaveStatus();
-          showToast(`Nova pesagem importada (dados até ${weighingReferenceTime(currentUnit.code)}). Confira os indicadores do turno e salve.`, true);
-          if (saveButton) saveButton.disabled = false;
-          return;
-        }
-        imageOverrides.ref = current.closingRef;
-        imageOverrides.batch_id = current.closingBatchId;
-      }
+      if (saveButton) saveButton.disabled = false;
+      return;
+    }
+    if (editorObservationContext !== observationContext || !checkEditorManualAtr(closing)) {
+      if (saveButton) saveButton.disabled = false;
+      return;
     }
 
+    const imageOverrides = collectImageOverrides(closing);
     const updatedUnit = clone(currentUnit);
     updatedUnit.rows = collectFrontRows();
     updatedUnit.border = calculateUnitBorder(updatedUnit.rows);
@@ -575,7 +610,8 @@ function setupEditorEvents() {
     selectedUnitIndex = index;
 
     try {
-      const saved = await saveUnitToServer(index, updatedUnit, expectedVersion);
+      const atrBatchId = imageOverrides?.values.atr ? imageOverrides.batch_id : null;
+      const saved = await saveUnitToServer(index, updatedUnit, expectedVersion, atrBatchId);
       units[index] = normalizeUnitsCollection(units.map((unit, unitIndex) => unitIndex === index ? saved.unit : unit))[index];
       if (saved.meta) unitMeta[updatedUnit.code] = saved.meta;
       renderDashboard();
@@ -597,7 +633,7 @@ function setupEditorEvents() {
         refreshEditorSaveStatus();
         showToast(`${updatedUnit.code} foi alterado por outro usuário. O formulário foi atualizado; refaça suas alterações.`, true);
       } else {
-        showToast('Não foi possível salvar no servidor. Tente novamente.', true);
+        showToast(error.message || 'Não foi possível salvar no servidor. Tente novamente.', true);
       }
     } finally {
       if (saveButton) saveButton.disabled = false;

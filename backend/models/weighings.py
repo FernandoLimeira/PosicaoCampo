@@ -30,6 +30,7 @@ Cálculo hora a hora da planilha "Controle de entrega x Moagem":
 - ATR (como o relatório do PIMS): nem toda carga traz ATR. O ATR da frente é a média ponderada
   (peso líquido) das cargas com ATR; o da unidade pondera o ATR de cada frente pela tonelagem
   analisada dela (TC × % analisado), ou seja, Σ(ATR × peso) ÷ Σ(peso) das cargas com ATR.
+  O valor oficial da unidade é o ATR conferido no Preencher para a mesma importação e fechamento.
   Cargas sem ATR não entram na média. Frente sem nenhuma carga com ATR fica fora.
 - ATR estimado (``config.ATR_MODE = "estimado_upn1"``): cada carga sem análise recebe um ATR
   estimado pela UPN1 (duas análises mais próximas no tempo) ou pela frente; frente e unidade
@@ -49,12 +50,11 @@ from .. import config
 from ..services import atr_estimation
 from ..services.front_identifiers import front_key, natural_key
 from ..services.operational_shifts import FIELD_TIMEZONE, MS_UNIT_CODES, unit_timezone
-from .constants import ALLOWED_UNIT_CODES
+from .constants import ALLOWED_UNIT_CODES, WEIGHING_BATCH_KEY
 from .storage import connection, validate_actor
 
 MAX_WEIGHING_RECORDS = 150_000
 STOCK_WINDOW_SECONDS = 24 * 3600
-WEIGHING_BATCH_KEY = "field_weighings_batch_id"
 LAST_HOURS = 3
 JULIETAS_PER_TRUCK = 2
 # Julietas do mesmo caminhão que chegam até 30 min depois da primeira são o mesmo CV.
@@ -160,19 +160,37 @@ def import_weighings(user_id: int, records: Any, *, filename: str = "") -> dict[
     }
 
 
-def _front_owners(conn) -> dict[str, str]:
-    """Frente (chave normalizada) -> unidade, pelas frentes da Posição de Campo.
-    Frente cadastrada em mais de uma unidade fica sem dono (não vira "recebida")."""
-    owners: dict[str, set[str]] = {}
+def _unit_positions(conn) -> dict[str, dict]:
+    positions = {}
     for code, data_json in conn.execute("SELECT code, data_json FROM units"):
         try:
-            rows = json.loads(data_json or "{}").get("rows") or []
-        except (TypeError, ValueError, AttributeError):
+            position = json.loads(data_json or "{}")
+        except (TypeError, ValueError):
             continue
+        if isinstance(position, dict):
+            positions[str(code).upper()] = position
+    return positions
+
+
+def _front_owners(positions) -> dict[str, str]:
+    """Frente cadastrada em mais de uma unidade fica sem dono."""
+    owners: dict[str, set[str]] = {}
+    for code, position in positions.items():
+        rows = position.get("rows") or []
         for row in rows:
             if isinstance(row, list) and row and str(row[0] or "").strip():
-                owners.setdefault(front_key(row[0]), set()).add(str(code).upper())
+                owners.setdefault(front_key(row[0]), set()).add(code)
     return {key: next(iter(units)) for key, units in owners.items() if len(units) == 1}
+
+
+def _closing_overrides(position, data_until, closed_until, batch_id):
+    saved = position.get("image_overrides")
+    if not isinstance(saved, dict) or not data_until or not closed_until or closed_until <= data_until:
+        return {}
+    if saved.get("ref") != data_until or saved.get("batch_id") != batch_id:
+        return {}
+    values = saved.get("values")
+    return values if isinstance(values, dict) else {}
 
 
 def _tons(rows) -> float:
@@ -320,7 +338,8 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
             except ValueError as exc:
                 raise ValueError("Horário de fechamento inválido (use HH:MM).") from exc
             now = day_start + hour * 3600 + minute * 60
-        owners = _front_owners(conn)
+        positions = _unit_positions(conn)
+        owners = _front_owners(positions)
         weighed = conn.execute(
             """SELECT * FROM field_weighings WHERE
                (unit_code IN ('PPT','NRD') AND scale_out_at>=? AND scale_out_at<?)
@@ -502,6 +521,12 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
             # Como o PIMS: ATR das frentes ponderado pela tonelagem analisada.
             atr_weight_t, atr_sample_kg = _atr_sample(rows)
             unit_atr = round(atr_sample_kg / atr_weight_t, 2) if atr_weight_t else None
+        milling_day = _round(_tons(rows))
+        closing_overrides = _closing_overrides(positions.get(code, {}), unit_data_until, unit_closed_until, batch_id)
+        manual_atr = closing_overrides.get("atr")
+        confirmed_atr = manual_atr if type(manual_atr) in (int, float) and 0 < manual_atr < 1000 else None
+        requires_atr = bool(selected == latest_day and milling_day and unit_closed_until
+                            and unit_data_until and unit_closed_until > unit_data_until)
         units.append({
             "code": code,
             "work_date": day,
@@ -517,7 +542,7 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
             "shift": unit_shift,
             # Faixas dos turnos A, B e C da unidade ([início, fim) em horas), para o gráfico.
             "shift_hours": {shift: [span.start, span.stop] for shift, span in _shift_table(code).items()},
-            "milling_day_t": _round(_tons(rows)),
+            "milling_day_t": milling_day,
             "delivery_day_t": _round(sum(item["delivery"] or 0 for item in exact)),
             "loads_day": len(rows),
             "milling_shift_tph": _round(_average(item["milling"] for item in shift_hours)),
@@ -529,6 +554,8 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
             "zero_milling_at_latest_close": zero_milling_at_latest_close,
             "stock_loads": len(stock),
             "atr": unit_atr,
+            "atr_confirmed": confirmed_atr,
+            "atr_confirmation_required": requires_atr,
             "atr_mode": atr_mode,
             **({"atr_origins": atr_estimation.origin_counts(atr_results)} if estimated_mode else {}),
             "atr_weight_t": atr_weight_t,

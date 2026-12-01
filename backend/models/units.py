@@ -10,7 +10,7 @@ import sqlite3
 import time
 from typing import Any
 
-from .constants import ALLOWED_UNIT_CODES, MAX_SECTOR_LENGTH, METRIC_DEFINITIONS, UNIT_DEFINITIONS
+from .constants import ALLOWED_UNIT_CODES, MAX_SECTOR_LENGTH, METRIC_DEFINITIONS, UNIT_DEFINITIONS, WEIGHING_BATCH_KEY
 from .storage import connection, validate_actor
 from ..services.field_status import field_status, field_unit_border
 from ..services.front_identifiers import position_front_key, standardize_rain_labels
@@ -21,6 +21,10 @@ class UnitConflictError(Exception):
     def __init__(self, current: dict[str, Any]):
         super().__init__("Esta unidade foi atualizada por outro usuário.")
         self.current = current
+
+
+class WeighingBatchConflictError(Exception):
+    pass
 
 
 _NUMBER_RE = re.compile(r"\s*(-?[\d.,]+)")
@@ -497,10 +501,18 @@ def save_unit(
     position: int,
     user_id: int,
     expected_version: int | None = None,
+    *,
+    atr_batch_id: str | None = None,
 ) -> dict[str, Any]:
     normalized_unit = _normalize_unit_payload(unit, position)
     code = normalized_unit["code"]
     name = normalized_unit["name"]
+    if atr_batch_id is not None:
+        override = normalized_unit.get("image_overrides") or {}
+        if not isinstance(atr_batch_id, str) or not re.fullmatch(r"[0-9a-f]{32}", atr_batch_id):
+            raise ValueError("Importação da conferência do ATR inválida.")
+        if override.get("batch_id") != atr_batch_id or not 0 < override.get("values", {}).get("atr", 0) < 1000:
+            raise ValueError("Informe o ATR geral conferido para esta importação.")
 
     now = int(time.time())
     payload = json.dumps(normalized_unit, ensure_ascii=False)
@@ -509,6 +521,10 @@ def save_unit(
         # que duas edições concorrentes validem a mesma versão ao mesmo tempo.
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
+        if atr_batch_id is not None:
+            current_batch = conn.execute("SELECT value FROM schema_info WHERE key=?", (WEIGHING_BATCH_KEY,)).fetchone()
+            if not current_batch or current_batch["value"] != atr_batch_id:
+                raise WeighingBatchConflictError("O SELECT mudou durante a gravação. Confira o ATR no novo fechamento.")
         row = conn.execute(
             """
             SELECT u.data_json, u.version, u.updated_at, users.name AS updated_by_name

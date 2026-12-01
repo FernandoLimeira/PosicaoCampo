@@ -315,7 +315,7 @@ async function main() {
       fronts: [{ front: '02', atr: 121.06 }], received: [{ front: '19', home_unit: 'NRD', atr: 127.91 }] }] };
   const data = standalone.fieldUnitIndicators(ppt, summary);
   assert.deepEqual([data.industry, data.millingShift, data.deliveryShift, data.stock, data.milling3h, data.delivery3h,
-    data.atr, data.day, data.projection], [850, 846.6, 818, 48, 832, 878, 118.64, 11763, 18822]);
+    data.atr, data.atrForTotal, data.day, data.projection], [850, 846.6, 818, 48, 832, 878, null, 118.64, 11763, 18822]);
   assert.equal(data.active, 1, 'Solo úmido não conta como frente em atividade');
   assert.equal(data.frontAtr(ppt.rows[0]), '121,06', 'Sem ATR digitado, usa o ATR da balança da frente');
   assert.equal(data.frontAtr(ppt.rows[1]), '125', 'O ATR digitado tem prioridade');
@@ -325,14 +325,17 @@ async function main() {
   summary.units[0].data_until = 1794772799;
   summary.units[0].closed_until = 1794772800;
   const corrected = standalone.normalizeReportUnit({ ...ppt, image_overrides: { ref: 1794772799,
-    values: { millingShift: 850.5, stock: 50, day: 11945 } } }, 0);
+    values: { millingShift: 850.5, stock: 50, day: 11945, atr: 132.45 } } }, 0);
   const fixed = standalone.fieldUnitIndicators(corrected, summary);
   assert.deepEqual([fixed.millingShift, fixed.stock, fixed.day, fixed.deliveryShift, fixed.balance.millingShift, fixed.balance.stock],
     [850.5, 50, 11945, 818, 846.6, 48]);
-  assert.deepEqual(Array.from(fixed.corrected), ['millingShift', 'stock', 'day']);
+  assert.equal(fixed.atr, 132.45);
+  assert.equal(fixed.atrForTotal, 132.45);
+  assert.deepEqual(Array.from(fixed.corrected), ['millingShift', 'stock', 'day', 'atr']);
   const earlier = { ...summary, units: [{ ...summary.units[0], closed_until: 1794751200, stock_loads: 31, milling_day_t: 5367.7 }] };
   const historical = standalone.fieldUnitIndicators(corrected, earlier);
   assert.deepEqual([historical.day, historical.stock, historical.corrected.length], [5367.7, 31, 0]);
+  assert.deepEqual([historical.atr, historical.atrRequired], [null, false]);
 
   const batchId = 'a'.repeat(32);
   const batchCorrection = standalone.normalizeReportUnit({ ...corrected,
@@ -344,6 +347,37 @@ async function main() {
   const reimported = standalone.fieldUnitIndicators(batchCorrection, replacedBatch);
   assert.deepEqual([reimported.closingRef, reimported.closingBatchId, reimported.day, reimported.corrected.length],
     [1794772799, 'b'.repeat(32), 11900, 0]);
+  assert.deepEqual([reimported.atr, reimported.atrRequired], [null, true]);
+
+  const wizard = context('?unit=PPT');
+  loadScripts(wizard.ctx, pageScripts('/'), withoutInitializeApp);
+  wizard.ctx.requestAnimationFrame = callback => callback();
+  wizard.ctx.showToast = message => { wizard.ctx.toast = message; };
+  wizard.ctx.setupEvents();
+  wizard.ctx.testWeighing = currentBatch;
+  vm.runInContext('weighingSummary = testWeighing; renderMetricsForm(units[0]); setEditorStep(1);', wizard.ctx);
+  const metricsForm = wizard.elements.get('#metrics-form');
+  assert.match(metricsForm.innerHTML, /data-override-key="atr"[^>]+aria-required="true" value=""/);
+  assert.match(wizard.ctx.managementReportHtml(), /Aguardando conferência no Preencher/);
+  const nextStep = wizard.elements.get('#wizard-next').listeners.click;
+  nextStep();
+  assert.equal(vm.runInContext('currentEditorStep', wizard.ctx), 1);
+  assert.match(wizard.ctx.toast, /ATR geral conferido/);
+  const manualAtr = wizard.ctx.document.querySelector('#metrics-form [data-override-key="atr"]');
+  manualAtr.value = '118,64';
+  manualAtr.dataset = { overrideKey: 'atr', balance: '118.64' };
+  const wizardQueryAll = wizard.ctx.document.querySelectorAll;
+  wizard.ctx.document.querySelectorAll = selector => selector === '#metrics-form [data-override-key]' ? [manualAtr] : wizardQueryAll(selector);
+  nextStep();
+  assert.equal(vm.runInContext('currentEditorStep', wizard.ctx), 2);
+  const confirmedDraft = vm.runInContext('collectImageOverrides(editorWeighingClosing)', wizard.ctx);
+  assert.equal(confirmedDraft.values.atr, 118.64);
+  assert.equal(confirmedDraft.batch_id, batchId);
+  wizard.ctx.nextWeighing = replacedBatch;
+  vm.runInContext('refreshEditorWeighing = async () => (weighingSummary = nextWeighing);', wizard.ctx);
+  await wizard.elements.get('#operation-form').listeners.submit({ preventDefault() {} });
+  assert.equal(vm.runInContext('currentEditorStep', wizard.ctx), 1);
+  assert.match(metricsForm.innerHTML, /data-override-key="atr"[^>]+value=""/);
 
   const stoppedUnit = { ...corrected, rows: [['FT 02', '', '', 'PARADA'], ['FT 19', '', '', 'PARADO']] };
   const currentWeighing = { ...summary.units[0], zero_milling_at_latest_close: true,
@@ -387,20 +421,18 @@ async function main() {
     { rows: [], active: 0, day: null, projection: null, atr: null }]);
   assert.deepEqual([partial.day, partial.projection], [100, 240]);
   const fallback = standalone.fieldUnitIndicators(ppt, null);
-  // Sem pesagem, o ATR da unidade é a média do ATR digitado nas frentes (FT 19: 125).
-  assert.deepEqual([fallback.millingShift, fallback.stock, fallback.atr, fallback.atrSource, fallback.day], [700, 40, 125, 'frentes', null]);
-  // Pesagem sem ATR das cargas (QT_ATR vazio no SELECT): média das frentes, digitado primeiro e,
-  // sem ele, o da balança da frente (FT 02: 121,06 da balança; FT 19: 125 digitado).
+  // A média das frentes continua disponível ao consolidado. O card pede o ATR manual.
+  assert.deepEqual([fallback.millingShift, fallback.stock, fallback.atr, fallback.atrForTotal, fallback.day], [700, 40, null, 125, null]);
   const noAtr = { ...summary, units: [{ ...summary.units[0], atr: null }] };
   const frontsAtr = standalone.fieldUnitIndicators(ppt, noAtr);
-  assert.equal(frontsAtr.atrSource, 'frentes');
-  assert(Math.abs(frontsAtr.atr - (121.06 + 125) / 2) < 1e-9);
-  assert.equal(standalone.fieldUnitIndicators(ppt, summary).atrSource, 'balança');
+  assert.equal(frontsAtr.atr, null);
+  assert(Math.abs(frontsAtr.atrForTotal - (121.06 + 125) / 2) < 1e-9);
+  assert.equal(standalone.fieldUnitIndicators(ppt, summary).atrForTotal, 118.64);
   // Com a tonelada das frentes na balança, a média das frentes é ponderada pela cana:
   // (121,06 × 300 + 125 × 100) ÷ 400 = 122,045.
   const weighedFronts = { ...summary, units: [{ ...summary.units[0], atr: null,
     fronts: [{ front: '02', atr: 121.06, tons: 300 }, { front: '19', atr: 130, tons: 100 }] }] };
-  assert(Math.abs(standalone.fieldUnitIndicators(ppt, weighedFronts).atr - (121.06 * 300 + 125 * 100) / 400) < 1e-9);
+  assert(Math.abs(standalone.fieldUnitIndicators(ppt, weighedFronts).atrForTotal - (121.06 * 300 + 125 * 100) / 400) < 1e-9);
   // ATR médio geral ponderado pelo processado do dia de cada unidade:
   // (118,64 × 11.763 + 128,41 × 16.498) ÷ 28.261.
   const weighted = standalone.fieldIndicatorTotals([[118.64, 11763], [128.41, 16498], [null, 12390]]

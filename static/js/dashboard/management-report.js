@@ -97,7 +97,8 @@ function managementReportHtml(view) {
     managementKpi('Moagem no turno', measure(item.millingShift, 't/h'), share ? `${share.percent}% da indústria` : '', 'is-green'),
     managementKpi('Entrega no turno', measure(item.deliveryShift, 't/h')),
     managementKpi('Estoque de pátio', measure(item.stock, 'cargas')),
-    managementKpi('ATR parcial', measure(item.atr, 'kg/t', 2), '', 'is-atr'),
+    managementKpi('ATR geral', measure(item.atr, 'kg/t', 2),
+      item.atr !== null ? 'Conferido no Preencher' : item.atrRequired ? 'Aguardando conferência no Preencher' : '', 'is-atr'),
     managementKpi('Processado no dia', measure(item.day, 't')),
     managementKpi('Projeção de moagem', projection, '', item.projectionStopped ? '' : 'is-projection')
   ].join('');

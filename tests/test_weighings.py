@@ -558,6 +558,7 @@ class WeighingTests(unittest.TestCase):
         self.assertEqual((turns["RBR"][3], turns["RBR"][6]), ("90.1", "30"))
 
     def test_report_atr_weights_by_analyzed_cane_and_rounds_the_total(self):
+        from backend.models.units import WeighingBatchConflictError
         from backend.models.weighing_report import build_weighing_report
         from backend.services.xlsx_reader import open_archive, plain_cell_value, read_sheet_rows, workbook_sheets
 
@@ -568,20 +569,43 @@ class WeighingTests(unittest.TestCase):
                 load("204", "3", "20", "300", "3500", "75000", "14/11/2026 15:40:00", atr="120,005"),
             )
         ]]
-        weighings.import_weighings(self.admin["id"], parse_weighing_file(xlsx(source))["records"])
+        records = parse_weighing_file(xlsx(source))["records"]
+        weighings.import_weighings(self.admin["id"], records)
         summary = {unit["code"]: unit for unit in weighings.weighing_summary()["units"]}
         # Como o PIMS: a frente 05 tem 2 cargas e só uma com ATR; o ATR pesa pelas 25 t
         # analisadas, não pelas 50 t processadas.
         self.assertEqual((summary["PPT"]["milling_day_t"], summary["PPT"]["atr_weight_t"]), (50.0, 25.0))
         self.assertAlmostEqual(summary["PPT"]["atr_sample_kg"], 100.005 * 25)
         self.assertEqual((summary["NRD"]["milling_day_t"], summary["NRD"]["atr_weight_t"]), (75.0, 75.0))
-        content, _ = build_weighing_report()
-        with open_archive(content, "inválido") as archive:
-            path = dict(workbook_sheets(archive))["Resumo"]
-            rows = dict((row[0], row) for row, _ in read_sheet_rows(
-                archive, path, lambda cell: plain_cell_value(cell, []), max_rows=50, max_columns=24, keep_empty_rows=False))
+        def report_rows():
+            content, _ = build_weighing_report()
+            with open_archive(content, "inválido") as archive:
+                path = dict(workbook_sheets(archive))["Resumo"]
+                return {row[0]: row for row, _ in read_sheet_rows(
+                    archive, path, lambda cell: plain_cell_value(cell, []),
+                    max_rows=50, max_columns=24, keep_empty_rows=False)}
+
+        rows = report_rows()
+        self.assertEqual(rows["PPT"][11], "Aguardando conferência")
         # (100,005 × 25 + 120,005 × 75) ÷ 100 = 115,005 → 115,01.
         self.assertEqual(rows["Total"][11], "115.01")
+        ppt = db.list_units_payload("PPT")["units"][0]
+        batch = summary["PPT"]["batch_id"]
+        updated = {**ppt, "image_overrides": {"ref": summary["PPT"]["data_until"], "batch_id": batch,
+                                             "values": {"atr": 131.25}}}
+        db.save_unit(updated, 0, self.admin["id"], atr_batch_id=batch)
+        latest = weighings.weighing_summary("2026-11-14", at_time="16:00", unit_code="PPT",
+                                             historical_position=True)["units"][0]
+        self.assertEqual(latest["atr_confirmed"], 131.25)
+        self.assertTrue(latest["atr_confirmation_required"])
+        self.assertIsNone(weighings.weighing_summary("2026-11-14", at_time="15:00", unit_code="PPT")["units"][0]["atr_confirmed"])
+        rows = report_rows()
+        self.assertEqual((rows["PPT"][11], rows["NRD"][11], rows["Total"][11]),
+                         ("131.25", "Aguardando conferência", "115.01"))
+        weighings.import_weighings(self.admin["id"], records)
+        with self.assertRaises(WeighingBatchConflictError):
+            db.save_unit(updated, 0, self.admin["id"], atr_batch_id=batch)
+        self.assertIsNone(weighings.weighing_summary(unit_code="PPT")["units"][0]["atr_confirmed"])
 
     def test_unit_atr_weights_fronts_by_analyzed_cane_like_pims(self):
         # Frente 05: 3 cargas (60 t), só a primeira com ATR 120 (ATR 0 é inválido). Frente 19:

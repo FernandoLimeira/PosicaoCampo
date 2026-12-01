@@ -379,7 +379,7 @@ function globalDrawCardMetrics(ctx, layout, item) {
   };
   const small = (index, text, row, color = GLOBAL_COLORS.muted) =>
     globalDrawText(ctx, text, columns[index], top + row, widths[index] - 6, globalFont(10.5, '500'), color);
-  ['MOAGEM TURNO', 'ENTREGA TURNO', 'ESTOQUE', 'ATR PARCIAL'].forEach((label, index) =>
+  ['MOAGEM TURNO', 'ENTREGA TURNO', 'ESTOQUE', 'ATR GERAL'].forEach((label, index) =>
     globalDrawText(ctx, label, columns[index], top + 2, widths[index] - 4, labelFont, GLOBAL_COLORS.muted, 'left', .5));
 
   value(0, item.millingShift, 't/h');
@@ -399,6 +399,7 @@ function globalDrawCardMetrics(ctx, layout, item) {
 
   value(2, item.stock, 'cargas');
   value(3, item.atr, 'kg/t', 2);
+  if (item.atrRequired && item.atr === null) small(3, 'Aguardando conferência', 50);
 }
 
 function globalDrawProcessed(ctx, layout, item) {

@@ -5,6 +5,7 @@ qualquer camada (models, services, controllers) sem risco de import circular.
 """
 
 ALLOWED_UNIT_CODES = ("PPT", "NRD", "RBR", "PST")
+WEIGHING_BATCH_KEY = "field_weighings_batch_id"
 UNIT_DEFINITIONS = {
     "PPT": {"name": "PARAGUAÇU PAULISTA", "position": 0},
     "NRD": {"name": "NARANDIBA", "position": 1},

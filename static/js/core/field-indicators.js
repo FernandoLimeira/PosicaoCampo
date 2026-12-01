@@ -1,10 +1,11 @@
 // Indicadores da unidade e totais das quatro unidades, num só cálculo para o relatório
 // gerencial da Posição de Campo e a emissão da imagem "Troca de Turno CTT".
-// Moagem, entrega, estoque, ATR, processado e projeção vêm da pesagem da balança (resumo de
+// Moagem, entrega, estoque, processado e projeção vêm da pesagem da balança (resumo de
 // /api/weighings/summary: dia e horas do último SELECT importado); sem pesagem da unidade, valem
 // os indicadores digitados no Preencher. "Indústria" é sempre a digitada. Inconsistência na
 // balança: os "Indicadores do turno" do Preencher gravam correções (unit.image_overrides) que valem
 // para a mesma importação (``batch_id``) e fechamento (``ref`` = "dados até" da unidade).
+// O ATR geral da unidade é digitado e conferido no Preencher para esse fechamento.
 // Depende de core/format.js, core/common.js e core/field-fronts.js.
 
 // Número no padrão brasileiro; ausente ou inválido vira "—" (sem dado enviado).
@@ -44,18 +45,21 @@ function fieldImageOverrides(unit, weighing) {
     .map(([key, value]) => [key, Number(value)]));
 }
 
-// ATR médio ponderado pela tonelada de cana: soma(ATR × t) ÷ soma(t), só com os pares que
-// têm ATR e tonelada. Sem tonelada em nenhum, média simples dos ATR (preenchimento manual).
+function validFieldManualAtr(value) {
+  const number = Number(value);
+  return number > 0 && number < 1000 ? number : null;
+}
+
 function fieldWeightedAtr(pairs) {
-  const valid = pairs.filter(([atr, , sample]) => Number(atr) > 0 || sample > 0);
-  if (!valid.length) return { atr: null, count: 0, weight: 0 };
+  const valid = pairs.filter(([atr]) => Number(atr) > 0);
+  if (!valid.length) return { atr: null, weight: 0 };
   const weighed = valid.filter(([, tons]) => Number(tons) > 0);
   if (weighed.length) {
     const weight = weighed.reduce((sum, [, tons]) => sum + Number(tons), 0);
-    const atrKg = weighed.reduce((sum, [atr, tons, sample]) => sum + (sample ?? Number(atr) * Number(tons)), 0);
-    return { atr: atrKg / weight, count: weighed.length, weight };
+    const atrKg = weighed.reduce((sum, [atr, tons]) => sum + Number(atr) * Number(tons), 0);
+    return { atr: atrKg / weight, weight };
   }
-  return { atr: valid.reduce((sum, [atr]) => sum + Number(atr), 0) / valid.length, count: valid.length, weight: 0 };
+  return { atr: valid.reduce((sum, [atr]) => sum + Number(atr), 0) / valid.length, weight: 0 };
 }
 
 function fieldUnitIndicators(unit, summary) {
@@ -70,21 +74,20 @@ function fieldUnitIndicators(unit, summary) {
   // de cana) entra no ATR daquela unidade, como "ATR recebido" lá.
   const weighedFronts = new Map((hasWeighing ? weighing.fronts || [] : [])
     .map(front => [canonicalFieldFrontKey(front.front), front]));
-  const weighedFrontAtr = new Map([...weighedFronts].map(([key, front]) => [key, front.atr]));
   // ATR digitado na frente; sem ele, o ATR da balança da frente.
-  const frontAtr = row => String(row[4] ?? '').trim() || (weighedFrontAtr.get(canonicalFieldFrontKey(row[0])) != null
-    ? fieldIndicatorNumber(weighedFrontAtr.get(canonicalFieldFrontKey(row[0])), 2) : '');
-  // ATR da unidade: o da balança (média ponderada pelo peso) quando o SELECT traz o ATR das
-  // cargas; sem ele, a média do ATR das frentes ponderada pela tonelada de cada frente na balança.
+  const frontAtr = row => String(row[4] ?? '').trim() || (weighedFronts.get(canonicalFieldFrontKey(row[0]))?.atr != null
+    ? fieldIndicatorNumber(weighedFronts.get(canonicalFieldFrontKey(row[0])).atr, 2) : '');
+  const atr = validFieldManualAtr(overrides.atr) ?? validFieldManualAtr(weighing?.atr_confirmed);
+  const atrRequired = hasWeighing && Boolean(weighing.atr_confirmation_required
+    ?? (weighing.loads_day > 0 && weighing.data_until && weighing.closed_until > weighing.data_until));
   const frontSample = fieldWeightedAtr(rows.map(row => [fieldLeadingNumber(frontAtr(row)),
     weighedFronts.get(canonicalFieldFrontKey(row[0]))?.tons]));
-  const frontsAtr = frontSample.atr;
-  const weighedAtr = hasWeighing && weighing.atr !== null && weighing.atr !== undefined ? weighing.atr : null;
+  const weighedAtr = hasWeighing ? weighing.atr ?? null : null;
   // Valores da balança (sem as correções), mostrados ao lado das correções no Preencher.
   const balance = {
     millingShift: pick('milling_shift_tph', 1), deliveryShift: pick('delivery_shift_tph', 2),
     milling3h: pick('milling_last3h_tph', 4), delivery3h: pick('delivery_last3h_tph', 5),
-    stock: pick('stock_loads', 3), atr: weighedAtr ?? frontsAtr,
+    stock: pick('stock_loads', 3),
     day: hasWeighing ? weighing.milling_day_t : null, projection: hasWeighing ? weighing.milling_projection_t : null
   };
   const value = key => (key in overrides ? overrides[key] : balance[key]);
@@ -97,10 +100,11 @@ function fieldUnitIndicators(unit, summary) {
     stock: value('stock'),
     milling3h: value('milling3h'),
     delivery3h: value('delivery3h'),
-    atr: value('atr'),
+    atr,
+    atrRequired,
+    atrForTotal: atr ?? weighedAtr ?? frontSample.atr,
     atrWeight: weighedAtr !== null ? weighing.atr_weight_t : frontSample.weight || null,
-    atrSample: weighedAtr !== null && !('atr' in overrides) ? weighing.atr_sample_kg : null,
-    atrSource: weighedAtr !== null ? 'balança' : frontsAtr !== null ? 'frentes' : null,
+    atrSample: weighedAtr !== null && atr === null ? weighing.atr_sample_kg : null,
     day: value('day'),
     deliveryDay: hasWeighing ? weighing.delivery_day_t : null,
     projection: projectionStopped ? null : value('projection'),
@@ -131,15 +135,14 @@ function fieldIndicatorSum(values) {
 
 // ATR médio geral das unidades: o ATR de cada unidade vale para toda a cana que ela moeu, então
 // cada uma pesa pela moagem do dia (processado, já com a correção do analista):
-// Σ(ATR × moagem) ÷ Σ(moagem). A amostra analisada só define o ATR da unidade (usado sem
-// arredondar). Unidade sem moagem no dia não entra; sem moagem em nenhuma, não há ATR geral.
+// Σ(ATR × moagem) ÷ Σ(moagem). A amostra analisada só define o ATR da unidade.
 function fieldUnitsAtr(items) {
   let weight = 0;
   let atrTons = 0;
   let count = 0;
   let withoutMilling = 0;
   for (const item of items) {
-    const exact = item.atrSample > 0 && item.atrWeight > 0 ? item.atrSample / item.atrWeight : Number(item.atr);
+    const exact = item.atrSample > 0 && item.atrWeight > 0 ? item.atrSample / item.atrWeight : Number(item.atrForTotal ?? item.atr);
     if (!(exact > 0)) continue;
     if (!(Number(item.day) > 0)) {
       withoutMilling += 1;

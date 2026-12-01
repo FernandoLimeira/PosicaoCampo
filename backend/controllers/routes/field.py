@@ -15,6 +15,7 @@ from ...models.front_notes import (
 )
 from ...models.units import (
     UnitConflictError,
+    WeighingBatchConflictError,
     initialize_units,
     list_history,
     list_unit_versions,
@@ -259,10 +260,12 @@ def handle(req):
                 raise ValueError("Versão da unidade ausente. Recarregue a página antes de salvar.")
             if not isinstance(unit, dict) or str(unit.get("code", "")).upper() != code:
                 raise ValueError("Unidade inválida.")
-            result = save_unit(unit, position, user["id"], expected_version_raw)
+            result = save_unit(unit, position, user["id"], expected_version_raw, atr_batch_id=payload.get("atr_batch_id"))
             return req.json(HTTPStatus.OK, {"ok": True, **result})
         except UnitConflictError as exc:
             return _conflict(req, exc)
+        except WeighingBatchConflictError as exc:
+            return req.error(HTTPStatus.CONFLICT, exc)
         except (ValueError, TypeError) as exc:
             return req.error(HTTPStatus.BAD_REQUEST, exc)
 
