@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { loadScripts } = require('./page_scripts');
+const { loadScripts, pageScripts, withoutInitializeApp } = require('./page_scripts');
+const { context: dashboardContext } = require('./test_reports');
+const { loadDemoUnits } = require('./fixtures_units');
 
 const editableModules = new Set(['equipment']);
 const context = vm.createContext({
@@ -65,3 +67,69 @@ context.openModal = id => { openedModal = id; };
 vm.runInContext("equipmentFormState = {fleet: '4301', frontKey: '13', modal: true}; renderEquipmentEditor();", context);
 assert.equal(openedModal, 'front-equipment-edit-modal');
 assert.match(editor.innerHTML, /name="fleet"[^>]*value="4301"/);
+
+async function testDashboardFleetSearch() {
+  const { ctx } = dashboardContext();
+  loadScripts(ctx, pageScripts('/'), withoutInitializeApp);
+  loadDemoUnits(vm, ctx);
+  const grid = ctx.document.querySelector('#units-grid');
+  const results = { hidden: true, innerHTML: '' };
+  const noResults = { hidden: true };
+  const front = { dataset: { fieldGroup: 'active' }, querySelector: selector => ({ textContent: selector === '.front-cell' ? 'Frente 13' : '' }) };
+  grid.querySelectorAll = selector => selector === '.field-front-row' ? [front] : [];
+  grid.querySelector = selector => ({ '.field-fleet-results': results, '.field-filter-empty': noResults })[selector];
+  vm.runInContext(`
+    moduleAccess.equipment = { view: true, edit: true };
+    frontEquipmentData.PPT = {
+      statuses: [{label: 'EM ATIVIDADE', group: 'active'}, {label: 'PARADO', group: 'stopped'}],
+      equipment: [{fleet: '43010', kind: 'COLHEDORA', status: 'MANUTENÇÃO', group: 'maintenance', orders: [{}]},
+                  {fleet: '4301', front: '13', kind: 'COLHEDORA', status: 'EM ATIVIDADE', group: 'active'}]
+    };
+    frontEquipmentData.NRD = { equipment: [{fleet: '43019'}] };
+  `, ctx);
+  ctx.setupFieldViewEvents();
+  ctx.setupFrontEquipmentEvents();
+  ctx.showToast = () => {};
+  assert.match(vm.runInContext('unitCard(units[0], { historical: false })', ctx), /placeholder="Buscar frente, frota, setor ou fazenda"/);
+  assert.doesNotMatch(vm.runInContext('unitCard(units[0], { historical: true, unit: units[0] })', ctx), /field-fleet-results|Buscar frente, frota/);
+  const search = value => grid.listeners.input({ target: { id: 'field-front-search', value } });
+  search('Frota 4301');
+  assert.equal(results.hidden, false);
+  assert.equal(noResults.hidden, true);
+  assert.match(results.innerHTML, /data-eq-detail="4301"[\s\S]*Frente 13[\s\S]*data-eq-status="4301" data-eq-unit="PPT"/);
+  assert(results.innerHTML.indexOf('data-eq-detail="4301"') < results.innerHTML.indexOf('data-eq-detail="43010"'));
+  assert.match(results.innerHTML, /data-eq-detail="43010"[\s\S]*Reserva[\s\S]*O.S. aberta no SELECT/);
+  assert.doesNotMatch(results.innerHTML, /data-eq-status="43010"|43019/);
+
+  const writes = [];
+  ctx.apiRequest = async (endpoint, options) => {
+    writes.push({ endpoint, method: options.method, body: JSON.parse(options.body) });
+    return vm.runInContext(`({
+      ...frontEquipmentData.PPT, equipment: frontEquipmentData.PPT.equipment.map(item =>
+        item.fleet === '4301' ? {...item, status: 'PARADO', group: 'stopped'} : item)
+    })`, ctx);
+  };
+  const select = { value: 'PARADO', dataset: { eqUnit: 'PPT', eqStatus: '4301' }, closest: () => select };
+  ctx.document.dispatchEvent({ type: 'change', target: select });
+  await new Promise(setImmediate);
+  assert.deepEqual(writes, [{ endpoint: '/api/front-equipment/status', method: 'PUT', body: { unit: 'PPT', fleet: '4301', status: 'PARADO' } }]);
+  assert.match(results.innerHTML, /value="PARADO" selected/);
+  assert.equal(select.disabled, false);
+  await ctx.saveEquipmentStatus({ ...select, dataset: { eqUnit: 'NRD', eqStatus: '4301' } });
+  assert.equal(writes.length, 1);
+
+  vm.runInContext('moduleAccess.equipment.edit = false', ctx);
+  search('4301');
+  assert.doesNotMatch(results.innerHTML, /<select/);
+  search('Frente 13');
+  assert.equal(front.hidden, false);
+  assert.equal(results.hidden, true);
+  search('4301');
+  vm.runInContext("moduleAccess.equipment.edit = true; managementReportTime = '15:00';", ctx);
+  ctx.applyFieldViewFilters();
+  assert.equal(results.hidden, true);
+  await ctx.saveEquipmentStatus(select);
+  assert.equal(writes.length, 1);
+}
+
+testDashboardFleetSearch().catch(error => { console.error(error); process.exitCode = 1; });

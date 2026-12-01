@@ -103,29 +103,29 @@ def _item(row):
 
 def front_notes_summary(unit, actor, *, before=None):
     code = _unit(unit)
-    preview = '1' if before is not None else 'highlighted=1 AND resolved_at IS NULL'
+    result = {}
     with connection() as conn:
         conn.execute('BEGIN')
         _authorize(conn, actor, 'view')
-        rows = conn.execute(f'''
-          SELECT t.front_key, t.note_count, t.highlight_count, n.*
-          FROM (
-             SELECT front_key, COUNT(*) AS note_count, MAX(id) AS latest_id,
-                    SUM(CASE WHEN {preview} THEN 1 ELSE 0 END) AS highlight_count
-             FROM field_front_notes WHERE unit_code=?1 AND (?2 IS NULL OR created_at<?2) GROUP BY front_key
-          ) t
-          JOIN field_front_notes n ON n.id=t.latest_id
-        ''', (code, before)).fetchall()
-        highlights = conn.execute(f'''
-          SELECT * FROM (
-            SELECT n.*, ROW_NUMBER() OVER (PARTITION BY front_key ORDER BY id DESC) AS rank
-            FROM field_front_notes n WHERE unit_code=?1 AND (?2 IS NULL OR created_at<?2) AND ({preview})
-          ) WHERE rank<=3 ORDER BY id DESC
-        ''', (code, before)).fetchall()
-    result = {row['front_key']: {'count': row['note_count'], 'latest': _item(row),
-              'highlight_count': row['highlight_count'], 'highlights': []} for row in rows}
-    for row in highlights:
-        result[row['front_key']]['highlights'].append(_item(row))
+        rows = conn.execute('''
+            SELECT * FROM field_front_notes
+            WHERE unit_code=?1 AND (?2 IS NULL OR created_at<?2)
+            ORDER BY front_key, id DESC
+        ''', (code, before))
+        for row in rows:
+            key = row['front_key']
+            if key not in result:
+                result[key] = {
+                    'count': 0, 'latest': _item(row), 'texts': [],
+                    'highlight_count': 0, 'highlights': [],
+                }
+            summary = result[key]
+            summary['count'] += 1
+            summary['texts'].append(row['note'])
+            if before is not None or (row['highlighted'] and row['resolved_at'] is None):
+                summary['highlight_count'] += 1
+                if len(summary['highlights']) < 3:
+                    summary['highlights'].append(_item(row))
     return result
 
 

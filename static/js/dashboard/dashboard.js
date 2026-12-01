@@ -406,13 +406,16 @@ function unitCard(unit, view) {
           <div><dt>ATR</dt><dd class="field-atr-cell"${weighedAtr ? ' title="ATR da balança (Entrega CTT)"' : ''}>${escapeHtml(atr || weighedAtr || '—')}</dd></div>
         </dl>
         <div class="ffc-maintenance" data-eq-front-cell="${escapeHtml(front)}">${fieldMaintenanceChips(unit.code, front)}</div>
-        <div class="field-observation-cell ffc-notes" data-field-summary-index="${index}" role="button" tabindex="0" aria-label="Observações da Frente ${escapeHtml(front)}">${fieldNotePreview(front, view)}</div>
+        <div class="field-observation-cell ffc-notes" data-field-summary-index="${index}" role="button" tabindex="0" aria-label="Observações da Frente ${escapeHtml(front)}">${fieldNotesPanelHtml(front, view)}</div>
       </article>`;
     }).join('')
     : '';
 
   const indicators = unitIndicatorsHtml(unit, view);
   const empty = view?.historical && !view.unit ? 'Sem posição registrada antes deste fechamento.' : 'Aguardando preenchimento do turno';
+  const searchPlaceholder = view?.historical ? 'Buscar frente, setor ou fazenda' : 'Buscar frente, frota, setor ou fazenda';
+  const searchLabel = view?.historical ? 'Buscar por frente, setor, fazenda ou observação'
+    : 'Buscar por frente, frota, setor, fazenda ou observação';
 
   return `
     <article class="unit-card ${escapeHtml(unit.border)}">
@@ -421,13 +424,14 @@ function unitCard(unit, view) {
           <header class="field-list-heading">
             <h3 id="field-fronts-title">Frentes de campo</h3>
             <a class="field-equipment-open" href="/ctt/equipamentos?unit=${encodeURIComponent(unit.code)}">Equipamentos</a>
-            <div class="field-search" role="search" aria-label="Buscar frentes de campo">
+            <div class="field-search" role="search">
               <label class="field-search-label" for="field-front-search">
                 <span class="field-search-icon" aria-hidden="true"></span>
-                <input id="field-front-search" type="search" aria-label="Buscar por frente, setor, fazenda ou observação" placeholder="Buscar frente, setor ou fazenda" autocomplete="off" value="${escapeHtml(fieldSearchQuery)}" />
+                <input id="field-front-search" type="search" aria-label="${searchLabel}" placeholder="${searchPlaceholder}" autocomplete="off" value="${escapeHtml(fieldSearchQuery)}" />
               </label>
             </div>
           </header>
+          ${view?.historical ? '' : '<section class="field-fleet-results" aria-label="Frotas encontradas" hidden></section>'}
           <div class="field-toolbar">
             <div class="field-status-filters" role="group" aria-label="Filtrar por situação operacional">${filters}</div>
             <div class="field-toolbar-meta">
@@ -465,6 +469,14 @@ function applyFieldViewFilters() {
   if (!grid || typeof grid.querySelectorAll !== 'function') return;
   const rows = [...grid.querySelectorAll('.field-front-row')];
   const search = fieldSearchQuery.trim().toLocaleLowerCase('pt-BR');
+  const fleetResults = grid.querySelector('.field-fleet-results');
+  const code = currentEquipmentUnit();
+  const searchFleets = fleetResults && search && !managementReportHistorical();
+  const fleets = searchFleets ? matchingFieldFleets(code, search) : [];
+  if (fleetResults) {
+    fleetResults.hidden = !fleets.length;
+    fleetResults.innerHTML = fleets.length ? fieldFleetResultsHtml(code, fleets) : '';
+  }
   let visible = 0;
   rows.forEach(row => {
     const front = row.querySelector('.front-cell')?.textContent || '';
@@ -477,9 +489,21 @@ function applyFieldViewFilters() {
     if (!row.hidden) visible += 1;
   });
   const noResults = grid.querySelector('.field-filter-empty');
-  if (noResults) noResults.hidden = visible !== 0 || rows.length === 0;
+  if (noResults) {
+    noResults.hidden = visible !== 0 || fleets.length > 0 || (!rows.length && !searchFleets);
+    if (!searchFleets) noResults.textContent = 'Nenhuma frente encontrada para este filtro.';
+    else if (!frontEquipmentData[code]) noResults.textContent = 'Consultando frotas da unidade…';
+    else if (frontEquipmentData[code].error) noResults.textContent = 'Nenhuma frente encontrada. Frotas indisponíveis para consulta.';
+    else noResults.textContent = 'Nenhuma frente ou frota encontrada.';
+  }
+  const noFronts = grid.querySelector('.field-table-empty');
+  if (noFronts) noFronts.hidden = Boolean(searchFleets);
   const count = grid.querySelector('#field-result-count');
-  if (count) count.textContent = fieldViewFilter !== 'all' || search ? `Exibindo ${visible} de ${rows.length} frentes` : '';
+  if (count) {
+    const frontCount = `Exibindo ${visible} de ${rows.length} frentes`;
+    count.textContent = fleets.length ? `${fleets.length} ${fleets.length === 1 ? 'frota encontrada' : 'frotas encontradas'}${visible ? ` · ${frontCount}` : ''}`
+      : fieldViewFilter !== 'all' || search ? frontCount : '';
+  }
   const clear = grid.querySelector('#field-filter-clear');
   if (clear) clear.hidden = fieldViewFilter === 'all' && !fieldSearchQuery.trim();
   grid.querySelectorAll('[data-field-filter]').forEach(button => {
@@ -537,7 +561,7 @@ function setupFieldViewEvents() {
       toggleFieldStatusMenu(statusButton);
       return;
     }
-    const equipmentChip = event.target.closest('[data-eq-detail]');
+    const equipmentChip = event.target.closest('.ffc-eq[data-eq-detail]');
     if (equipmentChip && fieldView.contains(equipmentChip)) {
       openEquipmentDetail(equipmentChip.dataset.eqDetail);
       return;

@@ -110,17 +110,14 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
   .field-data-table .field-front-row .field-observation-cell { border-top: 1px solid #424242; }
 }
 .field-observation-cell[data-field-summary-index]:focus-visible { outline: 2px solid #616161; }
-.field-observation-text, .field-observation-excerpt { color: #bbbbbb; }
+.field-observation-text { color: #bbbbbb; }
 .field-observation-cell small { color: #a5a5a5; }
-.field-observation-details summary:focus-visible { outline: 2px solid #616161; }
-.field-observation-expand, .field-observation-collapse { color: #a9c5cf; }
 .field-note-action { color: #a9c5cf; }
 .field-note-action:hover { color: #c9c9c9; }
 .field-front-note-form label { color: #bebebe; }
 .field-front-note-form textarea { background: #2a2a2a; }
 .field-front-note-form textarea:focus-visible { outline: 2px solid #616161; }
 .field-front-note-actions small { color: #a5a5a5; }
-.field-front-note-copy .field-observation-text, .field-front-note-copy .field-observation-excerpt { color: #e6e6e6; }
 .field-notes-pagination small { color: #a5a5a5; }
 .field-front-note-empty, .field-note-readonly { color: #a5a5a5; }
 .wp-diff { color: #acacac; }
@@ -132,6 +129,7 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .mr-kpi strong { color: #cccccc; }
 .mr-kpi strong em { color: #a3a3a3; }
 .mr-kpi span { color: #a3a3a3; }
+.mr-kpi.is-yellow { background: #c6ab3c; border-color: #c6ab3c; }
 .mr-kpi.is-green { background: #76af33; border-color: #76af33; }
 .mr-kpi.is-atr { border: 2px solid #605d52; }
 .mr-kpi.is-atr small { color: #d4be78; }

@@ -46,7 +46,12 @@ class FrontNotesTests(unittest.TestCase):
         self.assertEqual(summary['latest']['text'], 'Anotação complementar')
         self.assertNotIn('Anotação complementar', [entry['text'] for entry in summary['highlights']])
         notes.update_front_note(first['id'], {'resolved': True}, self.admin)
-        self.assertEqual(notes.front_notes_summary('PPT', self.analyst)['1']['highlight_count'], 3)
+        summary = notes.front_notes_summary('PPT', self.analyst)['1']
+        self.assertEqual(summary['highlight_count'], 3)
+        self.assertEqual(summary['texts'], [
+            'Anotação complementar', 'Conferir acesso à área', 'Aguardando transbordo',
+            'Retorno previsto para 15h', 'Manutenção em andamento',
+        ])
         history = notes.list_front_notes('PPT', '1', self.analyst)
         self.assertEqual(history['total'], 5)
         collected = []
@@ -83,11 +88,19 @@ class FrontNotesTests(unittest.TestCase):
             notes.list_front_notes('PPT', '1', self.analyst, open_only='true')
 
     def test_units_and_fronts_are_isolated_and_stale_sector_is_rejected(self):
-        self.add('Somente PPT')
-        self.add('Somente NRD', unit='NRD')
-        self.add('Outra frente', front='02', sector='102')
+        cutoff = 1795046400
+        with patch.object(notes.time, 'time', return_value=cutoff - 1):
+            self.add('Somente PPT')
+            self.add('Somente NRD', unit='NRD')
+        with patch.object(notes.time, 'time', return_value=cutoff):
+            self.add('Outra frente', front='02', sector='102')
         self.assertEqual(notes.list_front_notes('NRD', '1', self.analyst)['entries'][0]['text'], 'Somente NRD')
         self.assertEqual(notes.list_front_notes('PPT', '2', self.analyst)['entries'][0]['text'], 'Outra frente')
+        summary = notes.front_notes_summary('PPT', self.analyst)
+        self.assertEqual({key: front['texts'] for key, front in summary.items()},
+                         {'1': ['Somente PPT'], '2': ['Outra frente']})
+        historical = notes.front_notes_summary('PPT', self.analyst, before=cutoff)
+        self.assertEqual({key: front['texts'] for key, front in historical.items()}, {'1': ['Somente PPT']})
         with self.assertRaisesRegex(ValueError, 'setor desta frente mudou'):
             self.add(sector='999')
         with self.assertRaisesRegex(ValueError, 'Frente não encontrada'):

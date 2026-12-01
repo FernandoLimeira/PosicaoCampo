@@ -74,6 +74,26 @@ function frontEquipment(code, front) {
   return unitEquipment(code).filter(item => item.front_key && item.front_key === key);
 }
 
+function matchingFieldFleets(code, search) {
+  const query = search.replace(/^frota\s+/, '').toLocaleUpperCase('pt-BR');
+  if (!query) return [];
+  return unitEquipment(code).filter(item => item.fleet.includes(query))
+    .sort((a, b) => Number(b.fleet === query) - Number(a.fleet === query));
+}
+
+function fieldFleetResultsHtml(code, items) {
+  const rows = items.map(item => {
+    const location = item.front ? `Frente ${item.front}` : 'Reserva';
+    return `<li class="field-fleet-result">
+      <div><button type="button" class="eq-fleet-link" data-eq-detail="${escapeHtml(item.fleet)}" aria-label="Ver equipamento ${escapeHtml(item.fleet)}">${escapeHtml(item.fleet)}</button>
+        <small>${escapeHtml(item.kind)} · ${escapeHtml(location)}</small></div>
+      <div class="field-fleet-situation">${equipmentStatusControl(code, item)}
+        ${item.orders?.length ? '<small>O.S. aberta no SELECT</small>' : ''}</div>
+    </li>`;
+  }).join('');
+  return `<h4>Frotas encontradas</h4><ul>${rows}</ul>`;
+}
+
 // Etiqueta do tipo na manutenção: Colhedora, Transbordo ou CH (caminhão).
 const EQUIPMENT_KIND_TAGS = {
   COLHEDORA: ['Colhedora', 'is-harvester'],
@@ -138,7 +158,7 @@ function equipmentStatusControl(code, item) {
   }
   if (!canEditModule('equipment') || (!equipmentPageActive() && managementReportHistorical())) return `<span class="eq-status is-${tone}">${escapeHtml(item.status)}</span>`;
   const statuses = frontEquipmentData[code]?.statuses || [];
-  return `<select class="eq-status is-${tone}" data-eq-status="${escapeHtml(item.fleet)}" aria-label="Situação do equipamento ${escapeHtml(item.fleet)}">${statuses
+  return `<select class="eq-status is-${tone}" data-eq-status="${escapeHtml(item.fleet)}" data-eq-unit="${escapeHtml(code)}" aria-label="Situação do equipamento ${escapeHtml(item.fleet)}">${statuses
     .map(option => `<option value="${escapeHtml(option.label)}"${option.label === item.status ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}</select>`;
 }
 
@@ -580,6 +600,7 @@ function refreshEquipmentViews() {
   document.querySelectorAll('[data-eq-front-cell]').forEach(cell => {
     cell.innerHTML = fieldMaintenanceChips(units[selectedUnitIndex]?.code, cell.dataset.eqFrontCell);
   });
+  applyFieldViewFilters();
   renderEquipmentDetail();
   const section = document.querySelector('#field-front-detail-modal:not([hidden]) [data-eq-front]');
   if (section && activeFieldFrontContext) section.outerHTML = fieldFrontEquipmentSection(activeFieldFrontContext.unit, section.dataset.eqFront);
@@ -589,6 +610,7 @@ async function saveEquipmentStatus(select) {
   if (!canEditModule('equipment')) return;
   const code = currentEquipmentUnit();
   const fleet = select.dataset.eqStatus;
+  if (!code || select.dataset.eqUnit !== code || (!equipmentPageActive() && managementReportHistorical())) return;
   const status = select.value;
   select.disabled = true;
   try {

@@ -133,6 +133,7 @@ async function main() {
   vm.runInContext(`
     unitMeta = { PPT: { version: 1 }, NRD: { version: 9 } };
     units[1].observation = 'Dados da NRD';
+    units[1].metrics = makeMetrics([1100]);
     weighingSummary = {
       work_date: '2026-11-17', reference_at: 1794960000, last_import: { imported_at: 1 },
       units: [{ code: 'NRD', work_date: '2026-11-17', reference_at: 1794960000, data_until: 1794960000,
@@ -159,7 +160,8 @@ async function main() {
   const refreshing = refreshButton.listeners.click({ currentTarget: refreshButton });
   assert(refreshButton.disabled);
   refresh.ctx.setReportUnit('NRD');
-  resolvePosition({ units: [{ code: 'PPT', observation: 'PPT atualizado' }], meta: { PPT: { version: 2 } } });
+  resolvePosition({ units: [{ code: 'PPT', observation: 'PPT atualizado',
+    metrics: refresh.ctx.makeMetrics([900]) }], meta: { PPT: { version: 2 } } });
   await refreshing;
   assert.deepEqual(requests, ['/api/units?unit=PPT', '/api/weighings/summary?unit=PPT', '/api/front-notes?unit=NRD',
     '/api/front-equipment?unit=NRD']);
@@ -173,12 +175,14 @@ async function main() {
   assert.equal(vm.runInContext('weighingSummary.units.find(unit => unit.code === "NRD")', refresh.ctx), untouched[2]);
   const nrdOverview = refresh.ctx.managementReportHtml();
   assert.match(nrdOverview, /Visão geral · NRD/);
+  assert.match(nrdOverview, /class="mr-kpi is-yellow"><small>Indústria<\/small><strong>1\.100 <em>t\/h<\/em><\/strong><\/article><article class="mr-kpi is-green"><small>Moagem no turno/);
   assert.match(nrdOverview, /Processado no dia<\/small><strong>880 /);
   assert.match(nrdOverview, /Balança até 17\/11/);
   assert.doesNotMatch(nrdOverview, /PPT|1\.500|data-overview-unit/);
   refresh.ctx.setReportUnit('PPT');
   const pptOverview = refresh.ctx.managementReportHtml();
   assert.match(pptOverview, /Visão geral · PPT/);
+  assert.match(pptOverview, /Indústria<\/small><strong>900 <em>t\/h<\/em>/);
   assert.match(pptOverview, /Processado no dia<\/small><strong>1\.500 /);
   assert.match(pptOverview, /Balança até 18\/11/);
   assert.doesNotMatch(pptOverview, /NRD|880/);
@@ -220,13 +224,15 @@ async function main() {
         closed_until: 1795032000, position_until: 1795032000, loads_day: 2, milling_day_t: 700,
         milling_shift_tph: 275, fronts: [{ front: '5', atr: 119.5 }] }],
       position: { unit: { code: 'PPT', rows: [['FT 05', '5010', '', 'PARADA', '']],
+        metrics: refresh.ctx.makeMetrics([950]),
         observation: 'Observação do fechamento' } },
-      note_summaries: { 'ft 05': { highlights: [{ text: 'Acontecimento do corte' }], highlight_count: 1 } }
+      note_summaries: { 'ft 05': { texts: ['Acontecimento do corte'] } }
     };
   };
   vm.runInContext("managementReportDate = '2026-11-18'; managementReportTime = '17:00';", refresh.ctx);
   await refresh.ctx.loadManagementReport();
   assert.match(refresh.ctx.managementReportHtml(), /Processado no dia<\/small><strong>700 /);
+  assert.match(refresh.ctx.managementReportHtml(), /Indústria<\/small><strong>950 <em>t\/h<\/em>/);
   assert.match(refresh.ctx.managementReportHtml(), /value="17:00"/);
   refresh.ctx.renderDashboard();
   const closingGrid = refresh.elements.get('#units-grid').innerHTML;

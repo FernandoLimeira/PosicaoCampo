@@ -93,6 +93,7 @@ function managementReportHtml(view) {
   const measure = (value, label, digits = 0) => value == null ? '—' : `${fieldIndicatorNumber(value, digits)} <em>${label}</em>`;
   const projection = item.projectionStopped ? 'Unidade parada' : measure(item.projection, 't');
   const kpis = [
+    managementKpi('Indústria', measure(item.industry, 't/h'), '', 'is-yellow'),
     managementKpi('Moagem no turno', measure(item.millingShift, 't/h'), share ? `${share.percent}% da indústria` : '', 'is-green'),
     managementKpi('Entrega no turno', measure(item.deliveryShift, 't/h')),
     managementKpi('Estoque de pátio', measure(item.stock, 'cargas')),

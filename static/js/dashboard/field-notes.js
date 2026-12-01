@@ -11,41 +11,18 @@ function fieldFrontNoteKey(front) {
   return /^\d+$/.test(raw) ? String(Number(raw)) : raw.toLocaleLowerCase('pt-BR');
 }
 
-function fieldLatestNote(front, summaries = fieldFrontNotesSummary) {
-  return summaries[fieldFrontNoteKey(front)] || null;
+function fieldObservationText(value) {
+  const text = String(value || '').replace(/\r\n?/g, '\n');
+  return `<p class="field-observation-text">${escapeHtml(text)}</p>`;
 }
 
-function fieldObservationText(value, previewOnly = false) {
-  const text = String(value || '').replace(/\r\n?/g, '\n').trim();
-  const lines = text.split('\n');
-  const firstLines = lines.slice(0, 3).join('\n');
-  const excerpt = (firstLines.length > 180
-    ? firstLines.slice(0, 180).replace(/\s+\S*$/, '') : firstLines).trimEnd();
-  if (previewOnly && (text.length > 180 || lines.length > 3)) {
-    return `<p class="field-observation-text">${escapeHtml(excerpt)}…</p>`;
-  }
-  return text.length > 180 || lines.length > 3
-    ? `<details class="field-observation-details">
-        <summary><span class="field-observation-excerpt">${escapeHtml(excerpt)}…</span>
-          <span class="field-observation-expand">Ler observação completa</span>
-          <span class="field-observation-collapse">Recolher observação</span></summary>
-        <p class="field-observation-text">${escapeHtml(text)}</p>
-      </details>`
-    : `<p class="field-observation-text">${escapeHtml(text)}</p>`;
-}
-
-function fieldNotePreview(front, view) {
-  const summary = fieldLatestNote(front, view?.notes);
-  const historical = view?.historical;
-  const highlights = summary?.highlights || [];
-  if (!highlights.length) return !historical && canEditModule('dashboard')
+function fieldNotesPanelHtml(front, view) {
+  const summaries = view?.notes ?? fieldFrontNotesSummary;
+  const texts = summaries[fieldFrontNoteKey(front)]?.texts || [];
+  if (!texts.length) return !view?.historical && canEditModule('dashboard')
     ? '<small class="field-observation-add">Adicionar observação</small>' : '';
-  const observations = highlights.map(entry => fieldObservationText(entry.text, true)).join('');
-  const remaining = Math.max(0, summary.highlight_count - highlights.length);
-  // Na lista de frentes: as observações mais recentes e o atalho para ver todas.
   return `<span class="ffc-notes-label">Observações</span>
-    <div class="field-observation-copy">${observations}</div>
-    <small>${remaining ? `+ ${remaining} observaç${remaining === 1 ? 'ão' : 'ões'} · ` : ''}${historical ? 'Ver observações até o fechamento' : 'Ver todas'}</small>`;
+    <div class="field-observation-copy">${texts.map(fieldObservationText).join('')}</div>`;
 }
 
 async function refreshFieldFrontNotes(unitCode = units[selectedUnitIndex]?.code) {
@@ -77,7 +54,7 @@ async function refreshFieldFrontNotes(unitCode = units[selectedUnitIndex]?.code)
     const index = Number(row.dataset.fieldFrontIndex);
     const cell = row.querySelector('.field-observation-cell');
     const front = units[selectedUnitIndex]?.rows[index]?.[0];
-    if (cell && front !== undefined) cell.innerHTML = fieldNotePreview(front);
+    if (cell && front !== undefined) cell.innerHTML = fieldNotesPanelHtml(front);
   });
   applyFieldViewFilters();
 }
@@ -262,24 +239,21 @@ async function chooseFieldStatus(status) {
   }
 }
 
-function fieldFrontNotesHistory(data, page = 1, summaryOnly = false, historical = false) {
+function fieldFrontNotesHistory(data, page = 1, summaryOnly = false) {
   const entries = data?.entries || [];
-  if (!entries.length) return `<p class="field-front-note-empty">${summaryOnly && !historical ? 'Nenhum acontecimento em aberto para esta frente.' : 'Nenhum registro de acompanhamento para esta frente.'}</p>`;
+  if (!entries.length) return '<p class="field-front-note-empty">Nenhuma observação registrada para esta frente.</p>';
   const pageCount = Math.ceil(entries.length / FIELD_FRONT_NOTES_PAGE_SIZE);
   const currentPage = Math.max(1, Math.min(Number(page) || 1, pageCount));
   const start = (currentPage - 1) * FIELD_FRONT_NOTES_PAGE_SIZE;
   const visibleEntries = summaryOnly ? entries : entries.slice(start, start + FIELD_FRONT_NOTES_PAGE_SIZE);
-  const body = visibleEntries.map(entry => `<li class="field-front-note-event">
-    <div class="field-front-note-copy">${fieldObservationText(entry.text)}</div>
-      ${!summaryOnly && !historical && canEditModule('dashboard') ? `<button type="button" class="field-note-action" data-field-note-id="${entry.id}" data-field-note-action="${entry.resolved_at ? 'reopen' : entry.highlighted ? 'resolve' : 'highlight'}">${entry.resolved_at || !entry.highlighted ? 'Mostrar no painel' : 'Tirar do painel'}</button>` : ''}
-  </li>`).join('');
+  const body = visibleEntries.map(entry => fieldObservationText(entry.text)).join('');
   const pagination = !summaryOnly && (data.total > FIELD_FRONT_NOTES_PAGE_SIZE || entries.length > FIELD_FRONT_NOTES_PAGE_SIZE || data.next_cursor)
     ? `<nav class="field-notes-pagination" aria-label="Páginas das observações">
         <small>${start + 1}–${Math.min(start + FIELD_FRONT_NOTES_PAGE_SIZE, entries.length)} de ${data.total || entries.length} observações</small>
         <div><button type="button" class="field-note-action" data-field-notes-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>Anteriores</button>
           <button type="button" class="field-note-action" data-field-notes-page="${currentPage + 1}" ${currentPage === pageCount && !data.next_cursor ? 'disabled' : ''}>Próximas</button></div>
       </nav>` : '';
-  return `<ul class="field-front-note-timeline" aria-label="Observações da frente">${body}</ul>${pagination}`;
+  return `<div class="field-front-note-timeline">${body}</div>${pagination}`;
 }
 
 async function loadFieldFrontHistory(context, older = false) {
@@ -289,7 +263,7 @@ async function loadFieldFrontHistory(context, older = false) {
   if (!older) container.innerHTML = '<p class="field-front-note-empty">Carregando histórico…</p>';
   try {
     const cursor = older && context.history?.next_cursor ? `&before_id=${context.history.next_cursor}` : '';
-    const filter = context.historical ? `&cutoff=${context.cutoff}` : context.summaryOnly ? '&open_only=1' : '';
+    const filter = context.historical ? `&cutoff=${context.cutoff}` : '';
     const path = `/api/front-notes?unit=${encodeURIComponent(context.unit)}&front=${encodeURIComponent(context.front)}${filter}`;
     let data = await apiRequest(`${path}${cursor}`, { cache: 'no-store' });
     if (activeFieldFrontContext !== context || context.historyRequest !== request) return;
@@ -304,7 +278,7 @@ async function loadFieldFrontHistory(context, older = false) {
     }
     context.history = { ...data, entries };
     context.historyPage = Math.max(1, Math.min(context.historyPage || 1, Math.ceil(context.history.entries.length / FIELD_FRONT_NOTES_PAGE_SIZE)));
-    container.innerHTML = fieldFrontNotesHistory(context.history, context.historyPage, context.summaryOnly, context.historical);
+    container.innerHTML = fieldFrontNotesHistory(context.history, context.historyPage, context.summaryOnly);
   } catch (error) {
     if (activeFieldFrontContext !== context || context.historyRequest !== request) return;
     if (older) showToast('Não foi possível carregar os registros anteriores. Tente novamente.', true);
@@ -433,41 +407,18 @@ function setupFieldNotesEvents() {
   });
   document.querySelector('#field-front-detail-modal')?.addEventListener('click', async event => {
     const pageButton = event.target.closest('[data-field-notes-page]');
-    if (pageButton && activeFieldFrontContext && !pageButton.disabled) {
-      const context = activeFieldFrontContext;
-      const page = Number(pageButton.dataset.fieldNotesPage);
-      if (!Number.isInteger(page) || page < 1) return;
-      pageButton.disabled = true;
-      if (page > Math.ceil((context.history?.entries?.length || 0) / FIELD_FRONT_NOTES_PAGE_SIZE) && context.history?.next_cursor) {
-        await loadFieldFrontHistory(context, true);
-      }
-      if (activeFieldFrontContext === context && page <= Math.ceil((context.history?.entries?.length || 0) / FIELD_FRONT_NOTES_PAGE_SIZE)) {
-        context.historyPage = page;
-        document.querySelector('#field-front-note-history').innerHTML = fieldFrontNotesHistory(context.history, page, context.summaryOnly, context.historical);
-      }
-      pageButton.disabled = false;
-      return;
-    }
-    const button = event.target.closest('[data-field-note-id]');
     const context = activeFieldFrontContext;
-    if (!button || !context || context.historical || button.disabled) return;
-    const action = button.dataset.fieldNoteAction;
-    button.disabled = true;
-    try {
-      await apiRequest(`/api/front-notes/${button.dataset.fieldNoteId}`, {
-        method: 'PUT',
-        body: JSON.stringify(action === 'resolve' ? { resolved: true }
-          : action === 'reopen' ? { resolved: false, highlighted: true } : { highlighted: true })
-      });
-      if (activeFieldFrontContext !== context) return;
-      const updates = await Promise.allSettled([loadFieldFrontHistory(context), refreshFieldFrontNotes(context.unit)]);
-      const failed = updates.some(update => update.status === 'rejected');
-      showToast(failed ? 'Observação atualizada. Atualize a tela para conferir o painel.'
-        : action === 'resolve' ? 'Observação tirada do painel (continua no histórico).' : 'Observação mostrada no painel.', failed);
-    } catch (error) {
-      showToast(error.message || 'Não foi possível atualizar a observação.', true);
-    } finally {
-      button.disabled = false;
+    if (!pageButton || !context || pageButton.disabled) return;
+    const page = Number(pageButton.dataset.fieldNotesPage);
+    if (!Number.isInteger(page) || page < 1) return;
+    pageButton.disabled = true;
+    if (page > Math.ceil((context.history?.entries?.length || 0) / FIELD_FRONT_NOTES_PAGE_SIZE) && context.history?.next_cursor) {
+      await loadFieldFrontHistory(context, true);
     }
+    if (activeFieldFrontContext === context && page <= Math.ceil((context.history?.entries?.length || 0) / FIELD_FRONT_NOTES_PAGE_SIZE)) {
+      context.historyPage = page;
+      document.querySelector('#field-front-note-history').innerHTML = fieldFrontNotesHistory(context.history, page, context.summaryOnly);
+    }
+    pageButton.disabled = false;
   });
 }
