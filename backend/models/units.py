@@ -600,7 +600,10 @@ def list_history(limit: int = 100, unit_code: str | None = None) -> list[dict[st
                 LEFT JOIN auth.users AS users ON users.id = p.user_id
                 UNION ALL
                 SELECT n.id, n.unit_code, COALESCE(u.name, n.unit_code),
-                       'Acompanhamento da frente', NULL, n.created_at, n.author_name,
+                       CASE WHEN n.replaces_previous=0 THEN 'Acompanhamento da frente'
+                            WHEN n.note='' THEN 'Observação da frente apagada'
+                            ELSE 'Observação da frente atualizada' END,
+                       NULL, n.created_at, n.author_name,
                        'front_note', n.front_label, n.sector_snapshot, n.note,
                        n.resolved_at, n.highlighted, NULL
                 FROM field_front_notes n

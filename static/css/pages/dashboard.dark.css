@@ -112,14 +112,9 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .field-observation-cell[data-field-summary-index]:focus-visible { outline: 2px solid #616161; }
 .field-observation-text { color: #bbbbbb; }
 .field-observation-cell small { color: #a5a5a5; }
-.field-note-action { color: #a9c5cf; }
-.field-note-action:hover { color: #c9c9c9; }
-.field-front-note-form label { color: #bebebe; }
 .field-front-note-form textarea { background: #2a2a2a; }
 .field-front-note-form textarea:focus-visible { outline: 2px solid #616161; }
 .field-front-note-actions small { color: #a5a5a5; }
-.field-notes-pagination small { color: #a5a5a5; }
-.field-front-note-empty, .field-note-readonly { color: #a5a5a5; }
 .wp-diff { color: #acacac; }
 .wp-diff.is-up { color: #9ce4cd; }
 .wp-diff.is-down { color: #d26871; }
@@ -259,7 +254,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .fd-form-foot small { color: #999999; }
 .fd-data-list dt { color: #999999; }
 .fd-data-list dd { color: #d2d2d2; }
-.fd-notes .field-front-note-form { border-bottom: 1px solid #414141; }
 .ffc-notes-label { color: #dec17a; }
 .ffc-notes-label b { color: #ffffff; background: #c39b38; }
 .ffc-notes small { color: #999999; }

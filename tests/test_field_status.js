@@ -96,7 +96,7 @@ async function main() {
   assert(opened.rain.some(([, turn]) => turn > 0));
   assert.doesNotMatch(ctx.unitCard(opened), /rain-turn-block|Chuva turno/);
   ctx.openModal = () => {};
-  ctx.loadFieldFrontHistory = () => {};
+  ctx.loadFieldFrontObservation = () => {};
   ctx.openFieldFrontDetails(0);
   assert.doesNotMatch(ctx.document.querySelector('#field-front-detail-content').innerHTML, /field-front-detail-rain|Chuva:/);
   const otherUnit = vm.runInContext('JSON.stringify(units[1])', ctx);

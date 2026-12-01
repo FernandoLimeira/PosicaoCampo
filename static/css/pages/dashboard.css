@@ -1120,12 +1120,9 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
 .field-observation-cell small { display: block; margin-top: 5px; font-size: 11px; color: #52636c; }
 .field-observation-copy { display: grid; gap: 6px; }
 .field-observation-cell .field-observation-add { color: var(--control-text); font-weight: 700; }
-.field-note-action { min-height: 32px; padding: 5px 0; border: 0; background: transparent; color: #34535d; font-size: 12px; font-weight: 700; }
-.field-note-action:hover { color: #2a444c; text-decoration: underline; }
 .field-front-note-form { margin: 0; padding: 0; min-width: 0; }
-.field-front-note-form label { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; font-size: 13px; font-weight: 650; color: #394d53; }
 .field-front-note-form textarea {
-  min-width: 0; width: 100%; min-height: 70px; border: 1px solid var(--control-border); border-radius: 6px;
+  display: block; width: 100%; min-height: 110px; margin-bottom: 8px; border: 1px solid var(--control-border); border-radius: 6px;
   background: #fff; color: var(--text); padding: 10px 12px; font: inherit;
   font-size: 14px; font-weight: 400; line-height: 1.5; resize: vertical;
 }
@@ -1133,13 +1130,9 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
 .field-front-note-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .field-front-note-actions small { font-size: 12px; line-height: 1.5; color: #52636c; }
 .field-front-note-actions button { font-size: 13px; white-space: nowrap; }
-.field-front-note-timeline { display: grid; gap: 8px; }
-.field-front-note-timeline .field-observation-text { color: var(--text); }
-.field-notes-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
-.field-notes-pagination small { color: #52636c; font-size: 12px; }
-.field-notes-pagination > div { display: flex; gap: 16px; }
-.field-notes-pagination button:disabled { opacity: .45; cursor: default; text-decoration: none; }
-.field-front-note-empty, .field-note-readonly { color: #52636c; font-size: 13px; line-height: 1.5; }
+#field-front-note-display { max-height: 260px; overflow-y: auto; color: var(--muted); font-size: 13px; }
+#field-front-note-display .field-observation-text { color: var(--text); }
+.field-front-note-empty { margin: 0; }
 @media (max-width: 680px) {
   .field-front-edit-row { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .field-front-note-actions button { width: 100%; }
@@ -1537,9 +1530,6 @@ select.eq-status { cursor: pointer; }
 .fd-data-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
 .fd-data-list dt { color: #7a8a90; font-size: 11px; font-weight: 800; text-transform: uppercase; }
 .fd-data-list dd { margin: 3px 0 0; color: #263f38; font-size: 14px; font-weight: 700; }
-.fd-notes .field-front-note-form { padding-bottom: 12px; border-bottom: 1px solid #edf2ef; }
-.fd-notes .field-front-note-form textarea { min-height: 64px; }
-.fd-notes #field-front-note-history { max-height: 220px; overflow-y: auto; }
 .fd-section .eq-table-wrap { max-height: 300px; }
 .fd-section .eq-empty { font-size: 12px; }
 @media (max-width: 900px) {
@@ -1588,7 +1578,6 @@ select.eq-status { cursor: pointer; }
    estica nem espalha os campos); observações livres, sem selo de pontos. */
 .fd-cols { align-items: start; }
 .fd-section, .fd-data-form { align-content: start; }
-.fd-notes #field-front-note-history { max-height: 260px; }
 .ffc-notes-label { color: #52636c; }
 
 

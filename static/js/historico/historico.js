@@ -20,8 +20,8 @@ function historyItemHtml(item) {
         <span>${escapeHtml(formatServerTimestamp(item.created_at, 'America/Sao_Paulo'))}${item.shift ? ` · Turno ${escapeHtml(item.shift)}` : ''}</span>
       </div>
       ${isNote ? `<div class="history-occurrence-content">
-        <span class="history-occurrence-label">Acontecimento da frente · ${item.resolved_at ? 'Concluído' : item.highlighted ? 'Em destaque no painel' : 'Registrado no histórico'}</span>
-        <p>${escapeHtml(item.text || '')}</p>
+        <span class="history-occurrence-label">${escapeHtml(item.action || 'Acompanhamento da frente')}${item.resolved_at ? ' · Concluído' : ''}</span>
+        ${item.text ? `<p>${escapeHtml(item.text)}</p>` : ''}
       </div>` : ''}
     </article>`;
 }

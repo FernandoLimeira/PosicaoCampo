@@ -21,6 +21,10 @@ NOTE_KINDS = {
 }
 
 
+class FrontNoteConflictError(Exception):
+    pass
+
+
 def _unit(value):
     code = str(value or '').strip().upper()
     if code not in UNIT_CODES:
@@ -69,6 +73,7 @@ def initialize_front_notes(conn):
         ('resolved_at', 'INTEGER'),
         ('resolved_by', 'INTEGER'),
         ('work_date', "TEXT NOT NULL DEFAULT ''"),
+        ('replaces_previous', 'INTEGER NOT NULL DEFAULT 0'),
     ):
         if name not in columns:
             conn.execute(f'ALTER TABLE field_front_notes ADD COLUMN {name} {definition}')
@@ -76,6 +81,10 @@ def initialize_front_notes(conn):
         period = shift_at(row[1])
         conn.execute('UPDATE field_front_notes SET work_date=?,shift_code=? WHERE id=?',
                      (row[3] or period['work_date'], row[2] if row[2] in ('A', 'B', 'C') else period['shift'], row[0]))
+    conn.execute('''
+        CREATE INDEX IF NOT EXISTS ix_field_front_notes_replacements
+        ON field_front_notes(unit_code, front_key, id DESC) WHERE replaces_previous=1
+    ''')
 
 
 def _authorize(conn, actor, action):
@@ -101,18 +110,32 @@ def _item(row):
     }
 
 
+def _visible_note_rows(conn, code, *, key=None, before=None, since=None, after_id=0):
+    # Um salvamento substitui o texto exibido, inclusive quando o usuário limpa o campo.
+    return conn.execute('''
+        WITH replacements AS (
+            SELECT front_key, MAX(id) AS id FROM field_front_notes
+            WHERE unit_code=:unit AND replaces_previous=1
+              AND (:front IS NULL OR front_key=:front) AND (:before IS NULL OR created_at<:before)
+            GROUP BY front_key
+        )
+        SELECT n.* FROM field_front_notes n LEFT JOIN replacements r USING (front_key)
+        WHERE n.unit_code=:unit AND (:front IS NULL OR n.front_key=:front)
+          AND (:before IS NULL OR n.created_at<:before) AND (:since IS NULL OR n.created_at>=:since)
+          AND n.id>:after_id AND (r.id IS NULL OR n.id>=r.id)
+        ORDER BY n.front_key, n.id DESC
+    ''', {'unit': code, 'front': key, 'before': before, 'since': since, 'after_id': after_id})
+
+
 def front_notes_summary(unit, actor, *, before=None):
     code = _unit(unit)
     result = {}
     with connection() as conn:
         conn.execute('BEGIN')
         _authorize(conn, actor, 'view')
-        rows = conn.execute('''
-            SELECT * FROM field_front_notes
-            WHERE unit_code=?1 AND (?2 IS NULL OR created_at<?2)
-            ORDER BY front_key, id DESC
-        ''', (code, before))
-        for row in rows:
+        for row in _visible_note_rows(conn, code, before=before):
+            if not row['note']:
+                continue
             key = row['front_key']
             if key not in result:
                 result[key] = {
@@ -127,6 +150,20 @@ def front_notes_summary(unit, actor, *, before=None):
                 if len(summary['highlights']) < 3:
                     summary['highlights'].append(_item(row))
     return result
+
+
+def _note_text_state(conn, code, key, *, before=None):
+    rows = list(_visible_note_rows(conn, code, key=key, before=before))
+    return {'text': '\n\n'.join(row['note'] for row in rows if row['note']),
+            'revision': rows[0]['id'] if rows else 0}
+
+
+def get_front_note_text(unit, front, actor, *, before=None):
+    code, key = _unit(unit), _front_key(front)
+    with connection() as conn:
+        conn.execute('BEGIN')
+        _authorize(conn, actor, 'view')
+        return _note_text_state(conn, code, key, before=before)
 
 
 def list_front_notes(unit, front, actor, limit=100, before_id=None, open_only=False, *, before=None):
@@ -164,14 +201,11 @@ def front_notes_for_shift(unit, actor, work_date=None, shift=None, after_id=0):
     with connection() as conn:
         conn.execute('BEGIN')
         _authorize(conn, actor, 'view')
-        rows = conn.execute('''
-          SELECT * FROM field_front_notes WHERE unit_code=? AND created_at>=? AND created_at<? AND id>?
-          ORDER BY front_key,sector_snapshot,id
-        ''', (code, start, end, after_id)).fetchall()
-    # O histórico preserva todos os lançamentos. Só a sugestão elimina textos
-    # idênticos na mesma frente/setor, sem atribuir autores ao texto da imagem.
+        rows = list(_visible_note_rows(conn, code, before=end, since=start, after_id=after_id))
+    # A sugestão usa o texto vigente no corte e elimina duplicatas da mesma frente/setor.
     groups = {}
-    for row in rows:
+    notes = [row for row in reversed(rows) if row['note']]
+    for row in notes:
         group = groups.setdefault((row['front_key'], row['sector_snapshot']),
                                   {'front': row['front_label'], 'sector': row['sector_snapshot'], 'observations': {}})
         text = row['note'].strip()
@@ -182,7 +216,7 @@ def front_notes_for_shift(unit, actor, work_date=None, shift=None, after_id=0):
     sections = [f"Frente {group['front']} · Setor {group['sector']}\n" +
                 '\n\n'.join(group['observations'].values())
                 for group in sorted(groups.values(), key=order)]
-    return {'unit': code, 'work_date': work_date, 'shift': shift, 'total': len(rows),
+    return {'unit': code, 'work_date': work_date, 'shift': shift, 'total': len(notes),
             'suggested_text': '\n\n'.join(sections),
             'last_note_id': max((row['id'] for row in rows), default=after_id)}
 
@@ -206,29 +240,67 @@ def append_front_note(payload, actor):
     with connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
         user = _authorize(conn, actor, 'edit')
-        official = conn.execute('SELECT data_json FROM units WHERE code=?', (code,)).fetchone()
-        if not official:
-            raise ValueError('Unidade não cadastrada.')
-        unit_payload = json.loads(official['data_json'])
-        matches = [row for row in unit_payload.get('rows', [])
-                   if isinstance(row, list) and len(row) >= 2 and _safe_front_key(row[0]) == key]
-        if not matches:
-            raise ValueError('Frente não encontrada na posição oficial da unidade.')
-        selected = next((row for row in matches if str(row[1]).strip() == requested_sector), None)
-        if selected is None:
-            raise ValueError('O setor desta frente mudou. Atualize a tela antes de registrar.')
-        author = user['name']
-        timestamp = int(time.time())
-        period = shift_at(timestamp)
-        cursor = conn.execute('''
-          INSERT INTO field_front_notes (
-            unit_code, front_key, front_label, sector_snapshot, shift_code,
-            kind, note, author_user_id, author_name, created_at, highlighted, work_date
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (code, key, str(selected[0]).strip(), requested_sector, period['shift'],
-              kind, note, int(actor['id']), author, timestamp, int(highlighted), period['work_date']))
-        row = conn.execute('SELECT * FROM field_front_notes WHERE id=?', (cursor.lastrowid,)).fetchone()
+        front = _position_front_label(conn, code, key, requested_sector)
+        note_id = _insert_front_note(conn, code, key, front, requested_sector, kind, note,
+                                     actor['id'], user['name'], highlighted)
+        row = conn.execute('SELECT * FROM field_front_notes WHERE id=?', (note_id,)).fetchone()
     return _item(row)
+
+
+def _position_front_label(conn, code, key, sector):
+    official = conn.execute('SELECT data_json FROM units WHERE code=?', (code,)).fetchone()
+    if not official:
+        raise ValueError('Unidade não cadastrada.')
+    matches = [row for row in json.loads(official['data_json']).get('rows', [])
+               if isinstance(row, list) and len(row) >= 2 and _safe_front_key(row[0]) == key]
+    if not matches:
+        raise ValueError('Frente não encontrada na posição oficial da unidade.')
+    selected = next((row for row in matches if str(row[1]).strip() == sector), None)
+    if selected is None:
+        raise ValueError('O setor desta frente mudou. Atualize a tela antes de registrar.')
+    return str(selected[0]).strip()
+
+
+def _insert_front_note(conn, code, key, front, sector, kind, note, user_id, author, highlighted, *,
+                       replaces_previous=False):
+    timestamp = int(time.time())
+    period = shift_at(timestamp)
+    cursor = conn.execute('''
+        INSERT INTO field_front_notes (
+            unit_code, front_key, front_label, sector_snapshot, shift_code, kind,
+            note, author_user_id, author_name, created_at, highlighted, work_date, replaces_previous
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (code, key, front, sector, period['shift'], kind, note, int(user_id), author, timestamp,
+          int(highlighted), period['work_date'], int(replaces_previous)))
+    return cursor.lastrowid
+
+
+def save_front_note_text(payload, actor):
+    if not isinstance(payload, dict) or not isinstance(payload.get('text'), str):
+        raise ValueError('Informe o texto da observação.')
+    revision = payload.get('revision')
+    if type(revision) is not int or not 0 <= revision <= 2**63 - 1:
+        raise ValueError('Versão da observação inválida.')
+    code, key = _unit(payload.get('unit')), _front_key(payload.get('front'))
+    sector = str(payload.get('sector') or '').strip()
+    text = payload['text'].replace('\r\n', '\n').replace('\r', '\n').strip()
+    if any(ord(char) < 32 and char not in '\n\t' for char in text):
+        raise ValueError('Descrição contém caracteres inválidos.')
+    with connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        user = _authorize(conn, actor, 'edit')
+        front = _position_front_label(conn, code, key, sector)
+        current = _note_text_state(conn, code, key)
+        if text == current['text']:
+            return current
+        if revision != current['revision']:
+            raise FrontNoteConflictError('Outro analista alterou a observação. Reabra a frente para consultar o texto mais recente.')
+        limit = max(10_000, len(current['text']))
+        if len(text) > limit:
+            raise ValueError(f'A observação pode ter até {limit:,} caracteres.'.replace(',', '.'))
+        note_id = _insert_front_note(conn, code, key, front, sector, 'outros', text,
+                                     actor['id'], user['name'], bool(text), replaces_previous=True)
+        return {'text': text, 'revision': note_id}
 
 
 def update_front_note(note_id, payload, actor):

@@ -207,6 +207,20 @@ class PageTests(unittest.TestCase):
             self.assertEqual(self.request('/api/front-notes/shift', role='member', overrides={'QUERY_STRING': 'unit=PPT&date=2026-10-22&shift=D'})['status'], 400)
             self.assertEqual(self.request('/api/front-notes/shift', role='member', overrides={'QUERY_STRING': 'unit=PPT&after_id=-1'})['status'], 400)
             self.assertEqual(self.request(f'/api/front-notes/{note_id}', role='member', method='PUT', body={'resolved': 'false'})['status'], 400)
+            path = '/api/front-notes/text'
+            current = self.request(path, cookie=viewer_cookie, overrides=query)
+            self.assertEqual(current['status'], 200)
+            self.assertEqual(json.loads(current['body']), {'revision': note_id, 'text': payload['text']})
+            changed = {**payload, 'revision': note_id, 'text': 'Texto corrigido'}
+            self.assertEqual(self.request(path, cookie=viewer_cookie, method='PUT', body=changed)['status'], 403)
+            self.assertEqual(self.request(path, cookie=denied_cookie, overrides=query)['status'], 403)
+            edited = self.request(path, role='member', method='PUT', body=changed)
+            self.assertEqual(edited['status'], 200, edited['body'])
+            self.assertEqual(self.request(path, role='member', method='PUT', body={**changed, 'text': ''})['status'], 409)
+            cleared = {**changed, 'revision': json.loads(edited['body'])['revision'], 'text': ''}
+            self.assertEqual(self.request(path, role='member', method='PUT', body=cleared)['status'], 200)
+            summary = self.request('/api/front-notes', role='member', overrides=draft_query)
+            self.assertNotIn('91', json.loads(summary['body'])['summaries'])
         finally:
             self.db.save_unit(original, 0, self.admin['id'])
 

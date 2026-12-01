@@ -4,10 +4,13 @@ import time
 from http import HTTPStatus
 
 from ...models.front_notes import (
+    FrontNoteConflictError,
     append_front_note,
     front_notes_for_shift,
     front_notes_summary,
+    get_front_note_text,
     list_front_notes,
+    save_front_note_text,
     update_front_note,
 )
 from ...models.units import (
@@ -48,6 +51,18 @@ def _front_notes(req):
     path, method, user = req.path, req.method, req.user
 
     def run():
+        if path == "/api/front-notes/text":
+            if method == "GET":
+                cutoff = req.param("cutoff")
+                result = get_front_note_text(req.param("unit"), req.param("front"), user,
+                                             before=int(cutoff) if cutoff is not None else None)
+                return req.json(HTTPStatus.OK, result)
+            if method == "PUT":
+                try:
+                    result = save_front_note_text(req.body(), user)
+                except FrontNoteConflictError as exc:
+                    return req.error(HTTPStatus.CONFLICT, str(exc))
+                return req.json(HTTPStatus.OK, result)
         if path == "/api/front-notes/shift" and method == "GET":
             result = front_notes_for_shift(req.param("unit", ""), user,
                                            req.param("date"), req.param("shift"),

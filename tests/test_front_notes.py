@@ -181,6 +181,41 @@ class FrontNotesTests(unittest.TestCase):
         saved = next(entry for entry in db.list_history(unit_code='PPT') if entry['id'] == f"front-note:{first['id']}")
         self.assertEqual(saved['user_name'], 'Analista')
 
+    def test_editable_text_replaces_visible_notes_and_preserves_cutoffs(self):
+        first_time = int(datetime.fromisoformat('2026-10-22T07:00:00+00:00').timestamp())
+        with patch.object(notes.time, 'time', return_value=first_time):
+            self.add('Texto antigo')
+            last = self.add('Outro parágrafo')
+            self.add('Frente vizinha', front='02', sector='102')
+        current = notes.get_front_note_text('PPT', '01', self.analyst)
+        self.assertEqual(current, {'text': 'Outro parágrafo\n\nTexto antigo', 'revision': last['id']})
+        payload = {'unit': 'PPT', 'front': '1', 'sector': '101', 'revision': last['id'],
+                   'text': 'Corrigido\r\nPrevisão atual'}
+        with patch.object(notes.time, 'time', return_value=first_time + 1):
+            edited = notes.save_front_note_text(payload, self.analyst)
+        self.assertEqual(edited['text'], 'Corrigido\nPrevisão atual')
+        self.assertEqual(notes.save_front_note_text(payload, self.analyst), edited)
+        with self.assertRaises(notes.FrontNoteConflictError):
+            notes.save_front_note_text({**payload, 'text': ''}, self.admin)
+        self.assertEqual(notes.front_notes_summary('PPT', self.analyst)['1']['texts'], [edited['text']])
+        self.assertNotIn('Texto antigo', notes.front_notes_for_shift('PPT', self.analyst, '2026-10-22', 'A')['suggested_text'])
+
+        with patch.object(notes.time, 'time', return_value=first_time + 2):
+            cleared = notes.save_front_note_text({**payload, 'revision': edited['revision'], 'text': '  '}, self.admin)
+        self.assertEqual(cleared['text'], '')
+        self.assertEqual(notes.get_front_note_text('PPT', '1', self.analyst), cleared)
+        self.assertEqual(notes.front_notes_summary('PPT', self.analyst)['2']['texts'], ['Frente vizinha'])
+        self.assertNotIn('1', notes.front_notes_summary('PPT', self.analyst))
+        self.assertEqual(notes.get_front_note_text('PPT', '1', self.analyst, before=first_time + 1), current)
+        historical = notes.front_notes_summary('PPT', self.analyst, before=first_time + 2)
+        self.assertEqual(historical['1']['texts'], [edited['text']])
+        history = db.list_history(unit_code='PPT')
+        self.assertTrue(any(entry['text'] == 'Texto antigo' for entry in history))
+        self.assertTrue(any(entry['action'] == 'Observação da frente apagada' for entry in history))
+        self.assertNotIn('Corrigido', notes.front_notes_for_shift('PPT', self.analyst, '2026-10-22', 'A')['suggested_text'])
+        self.add('Novo lançamento pela API anterior')
+        self.assertEqual(notes.front_notes_summary('PPT', self.analyst)['1']['texts'], ['Novo lançamento pela API anterior'])
+
     def test_shift_draft_separates_occurrences_and_only_reviewed_text_updates_image_source(self):
         original = db.list_units_payload()
         def add_at(utc, text, **values):

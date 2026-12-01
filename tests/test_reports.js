@@ -243,16 +243,16 @@ async function main() {
   assert.equal(refresh.elements.get('#open-data-modal').hidden, true);
   refresh.ctx.openModal = () => {};
   refresh.ctx.apiRequest = async path => {
-    assert.match(path, /front=FT%2005&cutoff=1795032000/);
-    return { entries: [{ text: 'Detalhe no horário' }], total: 1 };
+    assert.match(path, /front=FT\+05&cutoff=1795032000/);
+    return { text: 'Detalhe no horário', revision: 1 };
   };
-  const loadClosingNotes = refresh.ctx.loadFieldFrontHistory;
+  const loadClosingNotes = refresh.ctx.loadFieldFrontObservation;
   let closingNotes;
-  refresh.ctx.loadFieldFrontHistory = (...args) => (closingNotes = loadClosingNotes(...args));
+  refresh.ctx.loadFieldFrontObservation = (...args) => (closingNotes = loadClosingNotes(...args));
   refresh.ctx.openFieldFrontDetails(0);
   assert.doesNotMatch(refresh.elements.get('#field-front-detail-content').innerHTML, /field-front-note-form/);
   await closingNotes;
-  assert.match(refresh.elements.get('#field-front-note-history').innerHTML, /Detalhe no horário/);
+  assert.match(refresh.elements.get('#field-front-note-display').innerHTML, /Detalhe no horário/);
 
   let resolveOld;
   refresh.ctx.apiRequest = path => path.includes('hora=17%3A00')

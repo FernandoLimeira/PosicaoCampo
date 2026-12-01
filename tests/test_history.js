@@ -15,6 +15,9 @@ async function main() {
   assert(html.includes('Parada para manutenção.\nRetorno às 15h. &lt;script&gt;'));
   assert(!html.includes('versão'));
   assert(ctx.historyItemHtml({ ...sample, resolved_at: 1 }).includes('Concluído'));
+  const cleared = ctx.historyItemHtml({ ...sample, action: 'Observação da frente apagada', text: '' });
+  assert.match(cleared, /Observação da frente apagada/);
+  assert.doesNotMatch(cleared, /Em destaque no painel|<p>/);
   assert(ctx.historyItemHtml({ kind: 'position', version: 3 }).includes('versão 3'));
   assert(ctx.historyItemHtml({ ...sample, shift: 'B' }).includes('Turno B'));
   ctx.entries = Array.from({ length: 7 }, (_, index) => ({ ...sample, id: index }));
