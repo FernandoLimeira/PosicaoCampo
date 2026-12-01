@@ -184,7 +184,7 @@ class FrontNotesTests(unittest.TestCase):
         self.assertEqual((first['work_date'], first['shift']), ('2026-10-22', 'A'))
         draft = notes.front_notes_for_shift('PPT', self.analyst, '2026-10-22', 'A')
         self.assertEqual(draft['total'], 2)
-        self.assertEqual(draft['suggested_text'], 'Frente 01 · Setor 101\n• Manutenção da frente')
+        self.assertEqual(draft['suggested_text'], 'Frente 01 · Setor 101\nManutenção da frente')
         self.assertGreaterEqual(draft['last_note_id'], first['id'])
         incremental = notes.front_notes_for_shift('PPT', self.analyst, '2026-10-22', 'A', after_id=draft['last_note_id'])
         self.assertEqual(incremental['total'], 0)

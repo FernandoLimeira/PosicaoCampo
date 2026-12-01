@@ -282,6 +282,19 @@ function fieldNoteContent(raw, label) {
   return `<p>${escapeHtml(value)}</p>`;
 }
 
+function fieldEmissionObservation(unit, view) {
+  if (view?.historical || !serverStateReady || !Number.isInteger(unitMeta[unit.code]?.version) || !canEditModule('dashboard')) {
+    return `<div class="text-panel"><h4>Observação para emissão</h4>${fieldNoteContent(unit.observation, 'observação')}</div>`;
+  }
+  const text = String(unit.observation ?? '').trim();
+  const empty = !text || text === '-';
+  const preview = empty ? 'Adicionar observação' : text.length > 230 ? `${text.slice(0, 180).trimEnd()}…` : text;
+  return `<button class="text-panel field-emission-observation" type="button" data-edit-emission-observation aria-haspopup="dialog" aria-controls="field-emission-observation-modal" aria-label="${empty ? 'Adicionar' : 'Editar'} observação para emissão">
+    <span class="field-emission-observation-title">Observação para emissão ${PENCIL_ICON}</span>
+    <span class="field-emission-observation-text">${escapeHtml(preview)}</span>
+  </button>`;
+}
+
 // A base cadastra descrições por Setor + Seção, mas a Posição de Campo
 // informa apenas Setor. Usamos o nome somente quando não há ambiguidade.
 function fieldFarmFromSector(sector) {
@@ -368,7 +381,7 @@ function unitCard(unit, view) {
     return `<button type="button" class="field-filter-button${selected ? ' is-selected' : ''}" data-field-filter="${filter}" aria-pressed="${selected}">
       <span>${label}</span><b class="field-filter-count">${count}</b></button>`;
   }).join('');
-  // Uma linha por frente: o clique abre os detalhes (onde ficam setor, ATR, situação, pontos e
+  // Uma linha por frente: o clique abre os detalhes (onde ficam setor, ATR, situação, observações e
   // equipamentos); a situação também muda no selo (menu). Só na posição atual.
   const statusEditable = canEditModule('dashboard') && serverStateReady && !view?.historical;
   const rows = unit.rows.length
@@ -393,7 +406,7 @@ function unitCard(unit, view) {
           <div><dt>ATR</dt><dd class="field-atr-cell"${weighedAtr ? ' title="ATR da balança (Entrega CTT)"' : ''}>${escapeHtml(atr || weighedAtr || '—')}</dd></div>
         </dl>
         <div class="ffc-maintenance" data-eq-front-cell="${escapeHtml(front)}">${fieldMaintenanceChips(unit.code, front)}</div>
-        <div class="field-observation-cell ffc-notes" data-field-summary-index="${index}" tabindex="0" aria-label="Ver acontecimentos${view?.historical ? '' : ' em aberto'} da Frente ${escapeHtml(front)}">${fieldNotePreview(front, view)}</div>
+        <div class="field-observation-cell ffc-notes" data-field-summary-index="${index}" role="button" tabindex="0" aria-label="Observações da Frente ${escapeHtml(front)}">${fieldNotePreview(front, view)}</div>
       </article>`;
     }).join('')
     : '';
@@ -434,10 +447,7 @@ function unitCard(unit, view) {
           ${indicators}
           <section class="dashboard-block notes-changes-block">
             <div class="notes-changes-grid">
-              <div class="text-panel">
-                <h4>Observação para emissão</h4>
-                ${fieldNoteContent(unit.observation, 'observação')}
-              </div>
+              ${fieldEmissionObservation(unit, view)}
               <div class="text-panel">
                 <h4>Mudanças registradas</h4>
                 ${fieldNoteContent(unit.changes, 'lista de mudanças')}
@@ -517,6 +527,11 @@ function setupFieldViewEvents() {
     applyFieldViewFilters();
   });
   fieldView?.addEventListener('click', event => {
+    const emissionObservation = event.target.closest('[data-edit-emission-observation]');
+    if (emissionObservation && fieldView.contains(emissionObservation)) {
+      openEmissionObservation();
+      return;
+    }
     const statusButton = event.target.closest('[data-field-status-index]');
     if (statusButton && fieldView.contains(statusButton)) {
       toggleFieldStatusMenu(statusButton);

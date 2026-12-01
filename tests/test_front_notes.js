@@ -9,6 +9,7 @@ function dashboard() {
   loadScripts(fixture.ctx, pageScripts('/'), withoutInitializeApp);
   vm.runInContext("moduleAccess.dashboard = { view: true, edit: true };", fixture.ctx);
   loadDemoUnits(vm, fixture.ctx);
+  fixture.ctx.requestAnimationFrame = callback => callback();
   fixture.ctx.document.querySelector('#units-grid').querySelectorAll = () => [];
   return fixture;
 }
@@ -23,8 +24,9 @@ async function main() {
   for (const text of ['Manutenção', 'Aguardar transbordo', 'Retorno às 15h', '+ 1 observação']) assert(preview.includes(text));
   assert(!preview.includes('<script>'));
   assert(preview.includes('&lt;script&gt;'));
-  assert(preview.includes('<ul class="field-observation-points"'));
-  assert.equal((preview.match(/<li class="field-observation-point"/g) || []).length, 3);
+  assert(preview.includes('<div class="field-observation-copy"'));
+  assert.equal((preview.match(/<p class="field-observation-text"/g) || []).length, 3);
+  assert(!preview.includes('<li'));
   assert(!preview.includes('<details'), 'Observações curtas aparecem completas');
   const extensive = 'Acompanhar manutenção. '.repeat(35) + '\nRetorno após liberação da equipe.';
   const expanded = ctx.fieldObservationText(extensive);
@@ -32,10 +34,10 @@ async function main() {
   assert(expanded.includes('Ler observação completa'));
   assert(expanded.includes('Recolher observação'));
   assert(expanded.includes(extensive), 'O conteúdo completo permanece acessível na própria coluna');
-  assert(!ctx.fieldObservationPoint({ text: extensive }).includes('<details'), 'A coluna apresenta o resumo e abre o popup ao clicar');
-  assert(!ctx.fieldObservationPoint({ text: extensive }).includes(extensive));
+  assert(!ctx.fieldObservationText(extensive, true).includes('<details'), 'A coluna apresenta o resumo e abre o popup ao clicar');
+  assert(!ctx.fieldObservationText(extensive, true).includes(extensive));
   assert(ctx.fieldObservationText('Primeiro ponto\nSegundo ponto\nTerceiro ponto\nQuarto ponto').includes('<details'));
-  assert(ctx.fieldObservationPoint({ text: 'Manutenção\r\nRetorno previsto às 15h' }).includes('Manutenção\nRetorno previsto às 15h'));
+  assert(ctx.fieldObservationText('Manutenção\r\nRetorno previsto às 15h', true).includes('Manutenção\nRetorno previsto às 15h'));
   assert(!ctx.fieldFrontNoteForm().includes('name="highlighted"'), 'A observação é livre e sempre aparece no painel');
   const history = ctx.fieldFrontNotesHistory({ entries: [{ id: 1, text: '<b>Observação</b>\nRetorno previsto às 15h.', author: 'Nome do analista oculto',
     sector: '101', shift: 'B', highlighted: true, resolved_at: 1, created_at: 1 }], total: 1 });
@@ -56,6 +58,7 @@ async function main() {
   const fullSummary = ctx.fieldFrontNotesHistory({ entries: pagedNotes, total: 7 }, 1, true);
   for (let index = 1; index <= 7; index += 1) assert(fullSummary.includes(`Ocorrência ${index}`));
   assert(!fullSummary.includes('data-field-notes-page'), 'Todas as observações em aberto aparecem juntas no resumo');
+  assert(ctx.fieldNotePreview('02').includes('Adicionar observação'));
   vm.runInContext('moduleAccess.dashboard.edit = false;', ctx);
   assert(!ctx.fieldNotePreview('02', 1).includes('Adicionar observação'));
   assert(!ctx.fieldFrontNoteForm().includes('<form'));
@@ -72,6 +75,10 @@ async function main() {
   assert.equal(openedContext.summaryOnly, true);
   assert(!elements.get('#field-front-detail-content').innerHTML.includes('<form'));
   assert(elements.get('#field-front-detail-content').innerHTML.includes('<h3>Observações</h3>'));
+  vm.runInContext('moduleAccess.dashboard.edit = true;', ctx);
+  ctx.openFieldFrontDetails(0, true);
+  assert.match(elements.get('#field-front-detail-content').innerHTML, /id="field-front-note-form"[\s\S]*<textarea/);
+  assert.equal(ctx.focused, '#field-front-note-text');
   ctx.openModal = openModal;
   ctx.loadFieldFrontHistory = loadHistory;
 
@@ -184,7 +191,7 @@ async function main() {
   ctx.console = { ...console, error() {} };
   await elements.get('#field-front-detail-modal').listeners.submit({ target: form, preventDefault() {} });
   assert.match(state.textContent, /Registro salvo/);
-  console.log('OK: pontos por frente, permissões, texto seguro, consultas concorrentes e gravação do acompanhamento.');
+  console.log('OK: observações por frente, permissões, texto seguro, consultas concorrentes e gravação do acompanhamento.');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

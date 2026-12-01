@@ -34,20 +34,17 @@ function fieldObservationText(value, previewOnly = false) {
     : `<p class="field-observation-text">${escapeHtml(text)}</p>`;
 }
 
-function fieldObservationPoint(entry) {
-  return `<li class="field-observation-point">${fieldObservationText(entry.text, true)}</li>`;
-}
-
 function fieldNotePreview(front, view) {
   const summary = fieldLatestNote(front, view?.notes);
   const historical = view?.historical;
   const highlights = summary?.highlights || [];
-  if (!highlights.length) return '';
-  const points = highlights.map(fieldObservationPoint).join('');
+  if (!highlights.length) return !historical && canEditModule('dashboard')
+    ? '<small class="field-observation-add">Adicionar observação</small>' : '';
+  const observations = highlights.map(entry => fieldObservationText(entry.text, true)).join('');
   const remaining = Math.max(0, summary.highlight_count - highlights.length);
   // Na lista de frentes: as observações mais recentes e o atalho para ver todas.
   return `<span class="ffc-notes-label">Observações</span>
-    <ul class="field-observation-points" aria-label="Observações da Frente ${escapeHtml(front)}">${points}</ul>
+    <div class="field-observation-copy">${observations}</div>
     <small>${remaining ? `+ ${remaining} observaç${remaining === 1 ? 'ão' : 'ões'} · ` : ''}${historical ? 'Ver observações até o fechamento' : 'Ver todas'}</small>`;
 }
 
@@ -90,7 +87,7 @@ function fieldFrontNoteForm() {
   if (!mayWrite) return '<p class="field-note-readonly">Você pode consultar o histórico, mas não possui permissão para adicionar observações.</p>';
   return `<form id="field-front-note-form" class="field-front-note-form">
     <label for="field-front-note-text">Nova observação
-      <textarea id="field-front-note-text" name="text" rows="2" maxlength="1500" required placeholder="Descreva a ocorrência, a ação necessária ou a previsão de retorno."></textarea>
+      <textarea id="field-front-note-text" name="text" rows="3" maxlength="1500" required placeholder="Digite a observação da frente"></textarea>
     </label>
     <div class="field-front-note-actions">
       <small id="field-front-note-state" role="status" aria-live="polite"></small>
@@ -335,7 +332,7 @@ function openFieldFrontDetails(index, summaryOnly = false) {
       </dl>`;
   const notes = `<section class="fd-section fd-notes" aria-label="Observações">
       <h3>Observações</h3>
-      ${summaryOnly || view.historical ? '' : fieldFrontNoteForm()}
+      ${view.historical || (summaryOnly && !canEditModule('dashboard')) ? '' : fieldFrontNoteForm()}
       <div id="field-front-note-history"></div>
     </section>`;
   content.innerHTML = `
@@ -359,6 +356,9 @@ function openFieldFrontDetails(index, summaryOnly = false) {
   const title = document.querySelector('#field-front-detail-title');
   if (title) title.textContent = summaryOnly ? `Observações da Frente ${front}` : `Frente ${front}`;
   openModal('field-front-detail-modal');
+  if (summaryOnly && !view.historical && canEditModule('dashboard')) {
+    requestAnimationFrame(() => document.querySelector('#field-front-note-text')?.focus());
+  }
   loadFieldFrontHistory(context);
 }
 
@@ -401,7 +401,7 @@ function setupFieldNotesEvents() {
     if (event.target?.id !== 'field-front-note-form') return;
     event.preventDefault();
     const context = activeFieldFrontContext;
-    if (!context) return;
+    if (!context || context.historical || !canEditModule('dashboard')) return;
     const form = event.target;
     const button = form.querySelector('[type="submit"]');
     const state = form.querySelector('#field-front-note-state');
@@ -421,7 +421,7 @@ function setupFieldNotesEvents() {
       context.historyPage = 1;
       const updates = await Promise.allSettled([loadFieldFrontHistory(context), refreshFieldFrontNotes(context.unit)]);
       const failed = updates.some(update => update.status === 'rejected');
-      if (failed && state) state.textContent = 'Registro salvo. Atualize a tela para consultar os destaques.';
+      if (failed && state) state.textContent = 'Registro salvo. Atualize a tela para consultar as observações.';
       showToast(failed ? 'Observação salva. Não foi possível atualizar a tabela agora.' : 'Observação salva no acompanhamento da frente.', failed);
     } catch (error) {
       console.error(error);

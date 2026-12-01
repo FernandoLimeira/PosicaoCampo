@@ -256,6 +256,19 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
   overflow-wrap: anywhere;
 }
 
+.field-emission-observation { display: grid; align-content: start; gap: 8px; width: 100%; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.field-emission-observation:hover { background: var(--data-hover); }
+.field-emission-observation:focus-visible { outline: 2px solid var(--control-text); outline-offset: -2px; }
+.field-emission-observation-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--control-text); font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; }
+.field-emission-observation-title svg { width: 14px; height: 14px; }
+.field-emission-observation-text { color: var(--muted); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.field-emission-observation-modal { width: min(640px, 100%); }
+.field-emission-observation-form { min-height: 0; overflow-y: auto; }
+.field-emission-observation-form > .field { margin: 16px 20px; }
+.field-emission-observation-form textarea { line-height: 1.5; }
+#field-emission-observation-state { color: var(--status-stop-text); }
+#field-emission-observation-state:empty { display: none; }
+
 .operation-form { min-height: 0; display: flex; flex-direction: column; }
 
 .form-content {
@@ -1088,9 +1101,8 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
   overflow-wrap: anywhere;
 }
 .field-observation-cell small { display: block; margin-top: 5px; font-size: 11px; color: #52636c; }
-.field-observation-points { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.field-observation-point { position: relative; padding-left: 12px; }
-.field-observation-point::before { content: ''; position: absolute; top: 7px; left: 0; width: 5px; height: 5px; border-radius: 50%; background: #60838d; }
+.field-observation-copy { display: grid; gap: 6px; }
+.field-observation-cell .field-observation-add { color: var(--control-text); font-weight: 700; }
 .field-observation-details summary { cursor: pointer; list-style: none; }
 .field-observation-details summary::-webkit-details-marker { display: none; }
 .field-observation-details summary:focus-visible { outline: 2px solid #81a2ac; outline-offset: 3px; }
@@ -1538,10 +1550,9 @@ select.eq-status { cursor: pointer; }
   .fd-hero { flex-wrap: wrap; }
 }
 
-/* Pontos em aberto na lista de frentes. */
+/* Observações em aberto na lista de frentes. */
 .ffc-notes-label { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 4px; color: #94711c; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .ffc-notes-label b { min-width: 18px; padding: 0 6px; color: #fff; background: #d5a326; border-radius: 999px; font-size: 10px; text-align: center; }
-.ffc-notes .field-observation-points { display: grid; gap: 2px; margin: 0; padding-left: 16px; }
 .ffc-notes small { display: block; margin-top: 3px; color: #6b7d84; font-size: 11px; }
 
 /* Equipamentos: implemento, frota clicável, O.S. sem cadastro. */

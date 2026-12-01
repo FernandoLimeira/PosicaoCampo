@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { context } = require('./test_reports.js');
 const { loadScripts, pageScripts, withoutInitializeApp } = require('./page_scripts.js');
+const { loadDemoUnits } = require('./fixtures_units.js');
 
 async function main() {
   const { ctx } = context('?unit=PPT');
@@ -12,7 +13,7 @@ async function main() {
   const observation = ctx.document.querySelector('#observation-input');
   observation.value = 'Observação anterior';
   const response = { unit: 'PPT', work_date: '2026-10-22', shift: 'A', total: 2, last_note_id: 12,
-    suggested_text: 'Frente 01 · Setor 101\n• Manutenção em andamento\n• Retorno previsto às 07h' };
+    suggested_text: 'Frente 01 · Setor 101\nManutenção em andamento\n\nRetorno previsto às 07h' };
   const requests = [];
   ctx.apiRequest = async (path, options) => { requests.push({ path, options }); return response; };
   ctx.resetEditorObservations({ code: 'PPT' });
@@ -31,9 +32,9 @@ async function main() {
   };
   await ctx.loadEditorObservations();
   assert.equal(observation.value, reviewed, 'Reabrir preserva a revisão sem repetir acontecimentos');
-  ctx.apiRequest = async () => ({ ...response, total: 1, last_note_id: 13, suggested_text: 'Frente 02 · Setor 102\n• Aguardar pipa' });
+  ctx.apiRequest = async () => ({ ...response, total: 1, last_note_id: 13, suggested_text: 'Frente 02 · Setor 102\nAguardar pipa' });
   await ctx.loadEditorObservations();
-  assert.equal(observation.value, reviewed + '\n\nFrente 02 · Setor 102\n• Aguardar pipa');
+  assert.equal(observation.value, reviewed + '\n\nFrente 02 · Setor 102\nAguardar pipa');
   assert.equal(vm.runInContext('editorObservationContext.appliedPeriod.last_note_id', ctx), 13);
   const latest = observation.value;
   ctx.apiRequest = async () => { throw new Error('Sem rede'); };
@@ -77,6 +78,61 @@ async function main() {
   await ctx.loadEditorObservations();
   assert.equal(observation.value.length, 10001, 'Texto extenso não pode ser cortado');
   assert(messages.some(message => message.includes('10.000')));
+
+  loadDemoUnits(vm, ctx);
+  vm.runInContext(`moduleAccess.dashboard = {view: true, edit: true};
+    units[0].observation = 'Texto da imagem'; units[0].observation_period = {shift: 'A', work_date: '2026-10-22', last_note_id: 12};
+    unitMeta = {PPT: {version: 1}}; selectedUnitIndex = 0; serverStateReady = true;`, ctx);
+  ctx.requestAnimationFrame = callback => callback();
+  ctx.openModal = id => { ctx.document.querySelector('#' + id).hidden = false; };
+  ctx.closeModal = id => { ctx.document.querySelector('#' + id).hidden = true; };
+  ctx.renderDashboard = () => {};
+  assert.match(vm.runInContext('fieldEmissionObservation(units[0], {historical: false})', ctx), /data-edit-emission-observation/);
+  assert.doesNotMatch(vm.runInContext('fieldEmissionObservation(units[0], {historical: true})', ctx), /data-edit-emission-observation/);
+  ctx.openEmissionObservation();
+  const modal = ctx.document.querySelector('#field-emission-observation-modal');
+  const input = ctx.document.querySelector('#field-emission-observation-input');
+  const form = ctx.document.querySelector('#field-emission-observation-form');
+  const button = { disabled: false };
+  const state = { textContent: '' };
+  form.elements = { observation: input };
+  form.querySelector = selector => selector === '[type="submit"]' ? button : state;
+  assert.equal(input.value, 'Texto da imagem');
+  assert.equal(modal.hidden, false);
+  input.value = 'Texto revisado\nRetorno às 15h';
+  const latestUnit = JSON.parse(vm.runInContext('JSON.stringify(units[0])', ctx));
+  latestUnit.changes = 'Mudança editada por outro analista';
+  const savedRequests = [];
+  ctx.apiRequest = async (path, options) => {
+    assert.equal(path, '/api/units/PPT');
+    const payload = JSON.parse(options.body);
+    savedRequests.push(payload);
+    if (savedRequests.length === 1) throw Object.assign(new Error('Conflito'), {
+      status: 409, payload: { current: { unit: latestUnit, meta: { version: 2 } } }
+    });
+    return { unit: payload.unit, meta: { version: 3 } };
+  };
+  await ctx.submitEmissionObservation({ preventDefault() {}, currentTarget: form });
+  assert.deepEqual(savedRequests.map(request => request.expected_version), [1, 2]);
+  assert.equal(savedRequests[1].unit.observation, 'Texto revisado\nRetorno às 15h');
+  assert.equal(savedRequests[1].unit.changes, latestUnit.changes);
+  assert.deepEqual(savedRequests[1].unit.observation_period, latestUnit.observation_period);
+  assert.equal(modal.hidden, true);
+
+  ctx.openEmissionObservation();
+  input.value = 'Minha alteração concorrente';
+  let contestedCalls = 0;
+  ctx.apiRequest = async () => {
+    contestedCalls += 1;
+    const unit = JSON.parse(vm.runInContext('JSON.stringify(units[0])', ctx));
+    unit.observation = 'Alteração de outro analista';
+    throw Object.assign(new Error('Conflito'), { status: 409, payload: { current: { unit, meta: { version: 4 } } } });
+  };
+  await ctx.submitEmissionObservation({ preventDefault() {}, currentTarget: form });
+  assert.equal(contestedCalls, 1);
+  assert.equal(input.value, 'Minha alteração concorrente');
+  assert.equal(modal.hidden, false);
+  assert.match(state.textContent, /Outro analista alterou a observação/);
   console.log('OK: observação direta, revisão preservada, novos acontecimentos, turnos e consultas concorrentes.');
 }
 

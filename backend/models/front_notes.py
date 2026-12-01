@@ -173,14 +173,14 @@ def front_notes_for_shift(unit, actor, work_date=None, shift=None, after_id=0):
     groups = {}
     for row in rows:
         group = groups.setdefault((row['front_key'], row['sector_snapshot']),
-                                  {'front': row['front_label'], 'sector': row['sector_snapshot'], 'points': {}})
+                                  {'front': row['front_label'], 'sector': row['sector_snapshot'], 'observations': {}})
         text = row['note'].strip()
-        group['points'].setdefault(' '.join(text.split()).casefold(), text)
+        group['observations'].setdefault(' '.join(text.split()).casefold(), text)
     def order(group):
         front = group['front']
         return (0, int(front), group['sector']) if front.isdecimal() else (1, front.casefold(), group['sector'])
     sections = [f"Frente {group['front']} · Setor {group['sector']}\n" +
-                '\n'.join(f'• {text}' for text in group['points'].values())
+                '\n\n'.join(group['observations'].values())
                 for group in sorted(groups.values(), key=order)]
     return {'unit': code, 'work_date': work_date, 'shift': shift, 'total': len(rows),
             'suggested_text': '\n\n'.join(sections),

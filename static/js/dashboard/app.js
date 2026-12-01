@@ -56,6 +56,7 @@ function setupEvents() {
 
   document.addEventListener('report-unit-change', () => {
     editorObservationContext = null;
+    emissionObservationContext = null;
     editorObservationRequest += 1;
     closeAllModals();
     activeFieldFrontContext = null;

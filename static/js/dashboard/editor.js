@@ -4,6 +4,7 @@ let editorInitialSnapshot = null;
 let editorUnitVersion = null;
 let editorObservationContext = null;
 let editorObservationRequest = 0;
+let emissionObservationContext = null;
 const editorSteps = ['Campo', 'Produção', 'Apontamentos e Mudanças'];
 
 function buildUnitSelect() {
@@ -68,6 +69,85 @@ async function loadEditorObservations() {
     if (editorObservationContext === context && request === editorObservationRequest) {
       showToast('Não foi possível carregar os acontecimentos. A observação salva foi mantida.', true);
     }
+  }
+}
+
+function emissionObservationText(value) {
+  const text = String(value ?? '').trim();
+  return text === '-' ? '' : text;
+}
+
+function openEmissionObservation() {
+  if (!canEditModule('dashboard') || managementReportHistorical()) return;
+  const unit = units[selectedUnitIndex];
+  if (!serverStateReady || !unit || !Number.isInteger(unitMeta[unit.code]?.version)) return;
+  const original = emissionObservationText(unit.observation);
+  emissionObservationContext = { unitCode: unit.code, original };
+  const input = document.querySelector('#field-emission-observation-input');
+  input.value = original;
+  document.querySelector('#field-emission-observation-unit').textContent = `${unit.code} · ${unit.name}`;
+  document.querySelector('#field-emission-observation-state').textContent = '';
+  document.querySelector('#field-emission-observation-form [type="submit"]').disabled = false;
+  openModal('field-emission-observation-modal');
+  requestAnimationFrame(() => input.focus());
+}
+
+function applyEmissionObservationUnit(index, code, result) {
+  if (result?.unit?.code !== code || !Number.isInteger(result.meta?.version)) return false;
+  if (result.meta.version >= (unitMeta[code]?.version ?? 0)) {
+    units[index] = normalizeDashboardUnit(result.unit, index);
+    unitMeta[code] = result.meta;
+  }
+  return true;
+}
+
+async function submitEmissionObservation(event) {
+  event.preventDefault();
+  const context = emissionObservationContext;
+  if (!context || !canEditModule('dashboard') || managementReportHistorical() || units[selectedUnitIndex]?.code !== context.unitCode) return;
+  const form = event.currentTarget;
+  const button = form.querySelector('[type="submit"]');
+  if (button.disabled) return;
+  const index = selectedUnitIndex;
+  const code = context.unitCode;
+  const state = form.querySelector('#field-emission-observation-state');
+  const observation = emissionObservationText(form.elements.observation.value);
+  if (observation === context.original) {
+    closeModal('field-emission-observation-modal');
+    return;
+  }
+  const modal = document.querySelector('#field-emission-observation-modal');
+  const isEditing = () => emissionObservationContext === context && !modal.hidden && units[selectedUnitIndex]?.code === code;
+  const save = () => {
+    const unit = units[index];
+    if (emissionObservationText(unit.observation) !== context.original) {
+      throw new Error('Outro analista alterou a observação. Copie seu texto e reabra o editor para conferir a versão atual.');
+    }
+    return saveUnitToServer(index, { ...unit, observation: observation || '-' }, unitMeta[code]?.version);
+  };
+  button.disabled = true;
+  state.textContent = 'Salvando…';
+  try {
+    let saved;
+    try {
+      saved = await save();
+    } catch (error) {
+      if (error.status !== 409 || !applyEmissionObservationUnit(index, code, error.payload?.current)) throw error;
+      renderDashboard();
+      if (!isEditing()) return;
+      saved = await save();
+    }
+    if (!applyEmissionObservationUnit(index, code, saved)) throw new Error('Não foi possível confirmar a gravação da observação.');
+    if (isEditing()) closeModal('field-emission-observation-modal');
+    renderDashboard();
+    showToast(`Observação para emissão salva em ${code}.`);
+  } catch (error) {
+    if (error.status === 409 && applyEmissionObservationUnit(index, code, error.payload?.current)) renderDashboard();
+    if (isEditing()) state.textContent = error.status === 409
+      ? 'A posição foi atualizada enquanto você editava. Confira os dados e tente novamente.'
+      : error.message || 'Não foi possível salvar a observação.';
+  } finally {
+    if (emissionObservationContext === context) button.disabled = false;
   }
 }
 
@@ -343,6 +423,7 @@ function collectMetrics() {
 
 // Assistente de preenchimento: etapas, linhas dinâmicas, proteção contra descarte e gravação.
 function setupEditorEvents() {
+  document.querySelector('#field-emission-observation-form')?.addEventListener('submit', submitEmissionObservation);
   const editorModal = document.querySelector('#data-modal');
   // O fechamento comum acontece em common.js; a captura evita descartes acidentais:
   // o fechamento é interrompido e só acontece se o usuário confirmar o descarte.

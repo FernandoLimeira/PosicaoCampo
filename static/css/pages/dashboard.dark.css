@@ -112,7 +112,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .field-observation-cell[data-field-summary-index]:focus-visible { outline: 2px solid #616161; }
 .field-observation-text, .field-observation-excerpt { color: #bbbbbb; }
 .field-observation-cell small { color: #a5a5a5; }
-.field-observation-point::before { background: #3d3d3d; }
 .field-observation-details summary:focus-visible { outline: 2px solid #616161; }
 .field-observation-expand, .field-observation-collapse { color: #a9c5cf; }
 .field-note-action { color: #a9c5cf; }
