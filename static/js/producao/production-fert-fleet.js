@@ -1,4 +1,4 @@
-// Fertirrigação: frota (quadro do dia, ficha do CV e cadastro). Depende de production-fert.js.
+// Fertirrigação: cadastro da frota e ficha operacional. Depende de production-fert.js.
 
 // Gás do CV: % do tanque (editável pelo analista) e as viagens que ainda faz no raio da frente.
 function fertGasHtml(item, editable) {
@@ -8,7 +8,7 @@ function fertGasHtml(item, editable) {
   const trips = item.gas_trips === null || item.gas_trips === undefined ? ''
     : `<small class="fert-gas-trips ${item.gas_trips < 1 ? 'is-low' : ''}">${item.gas_trips < 1 ? 'não completa 1 viagem' : `≈ ${item.gas_trips} ${item.gas_trips === 1 ? 'viagem' : 'viagens'}`}</small>`;
   return `<div class="fert-gas ${tone}"><span class="fert-fuel is-gas">Gás</span>
-    ${editable ? `<label class="fert-gas-input"><input type="number" min="0" max="100" step="1" inputmode="numeric" value="${level ?? ''}"
+    ${editable ? `<label class="fert-gas-input"><input type="number" min="0" max="100" step="any" inputmode="decimal" value="${level ?? ''}"
         data-fert-gas="${item.id}" aria-label="Gás do ${escapeHtml(item.prefix)} em %" placeholder="—" /><em>%</em></label>`
       : `<b>${level === null ? '—' : `${fertNumber(level, 0)}%`}</b>`}
     <i class="fert-gas-bar" data-gas-level="${level ?? 0}" aria-hidden="true"></i>${trips}</div>`;
@@ -18,32 +18,36 @@ function applyFertGasBars(root) {
   root.querySelectorAll('[data-gas-level]').forEach(bar => bar.style.setProperty('--gas', `${Math.max(0, Math.min(100, Number(bar.dataset.gasLevel)))}%`));
 }
 
-function renderFertBoard() {
+function renderFertRegistry() {
   const board = document.querySelector('#production-fert-board');
   if (!board) return;
   const editable = fertData.permissions.edit;
-  const fleet = fertData.fleet.truck;
-  const items = fertData.equipment.filter(item => item.kind === 'truck');
-  const chips = (fertData.statuses || []).filter(status => fleet.by_status[status.code])
-    .map(status => `<span class="fert-status is-${escapeHtml(status.group)}">${escapeHtml(status.name)} <b>${fleet.by_status[status.code]}</b></span>`).join('');
-  board.innerHTML = `<div class="fert-status-strip">${chips}</div>
-    <div class="fert-fleet-grid">${items.map(item => `<article class="fert-card fert-fleet-cv" data-fert-fleet-match="${escapeHtml(fertPlain(`${item.prefix} ${item.front?.front || ''}`))}">
-      <header>
-        <div><button type="button" class="fert-prefix" data-fert-cv="${item.id}" aria-label="Ver ficha do CV ${escapeHtml(item.prefix)}">${escapeHtml(item.prefix)}</button>
-          <small>${fertNumber(item.capacity_m3 ?? fertData.defaults.capacity_m3, 0)} m³</small></div>
-        ${editable ? `<button type="button" class="icon-delete-button" data-fert-delete="${item.id}" aria-label="Excluir CV ${escapeHtml(item.prefix)}" title="Excluir CV">${TRASH_ICON}</button>` : ''}
-      </header>
-      <dl class="fert-card-grid">
-        <div><dt>Situação</dt><dd>${editable ? `<select data-fert-status="${item.id}" aria-label="Situação do CV ${escapeHtml(item.prefix)}">${fertStatusOptions(item.status)}</select>` : fertStatusBadge(item)}</dd></div>
-        <div><dt>Frente</dt><dd>${escapeHtml(item.front?.front || 'Sem frente')}</dd></div>
-        <div><dt>Combustível</dt><dd>${fertGasHtml(item, editable)}</dd></div>
-        <div><dt>Última mudança</dt><dd>${item.status_changed_at ? `${escapeHtml(fertTime(item.status_changed_at))}${item.status_changed_by ? ` · ${escapeHtml(item.status_changed_by)}` : ''}` : '—'}</dd></div>
-        ${item.front?.recommendation?.length ? `<div class="is-wide"><dt>Recomendação</dt><dd>${fertRecommendationShortHtml(item.front.recommendation)}</dd></div>` : ''}
-        ${item.notes ? `<div class="is-wide"><dt>Observação</dt><dd>${escapeHtml(item.notes)}</dd></div>` : ''}
-      </dl>
-    </article>`).join('')}</div>
+  const group = kind => {
+    const items = fertData.equipment.filter(item => item.kind === kind).sort(compareFertPrefixes);
+    if (!items.length) return '';
+    const label = fertKindLabel(kind);
+    const title = fertKindLabel(kind, true);
+    return `<section class="fert-fleet-group" data-fert-fleet-group>
+      <h3>${title} <small>${items.length}</small></h3>
+      <ul class="fert-fleet-list">${items.map(item => {
+        const prefix = escapeHtml(item.prefix);
+        const name = `${label} ${prefix}`;
+        const capacity = item.capacity_m3 ?? fertData.defaults.capacity_m3;
+        return `<li class="fert-fleet-row" data-fert-fleet-match="${escapeHtml(fertPlain(`${item.prefix} ${label} ${title}`))}">
+          <div class="fert-fleet-record">
+            <button type="button" class="fert-prefix" data-fert-cv="${item.id}" aria-label="Abrir ficha do ${name}">${prefix}</button>
+            ${kind === 'truck' ? `<span>${fertNumber(capacity, capacity % 1 ? 1 : 0)} m³ · ${item.fuel === 'gas' ? 'Biometano' : 'Diesel'}</span>` : ''}
+          </div>
+          ${editable ? `<div class="fert-fleet-row-actions">
+            <button type="button" class="production-secondary-button" data-fert-edit="${item.id}" aria-label="Editar ${name}">Editar</button>
+            <button type="button" class="icon-delete-button" data-fert-delete="${item.id}" aria-label="Excluir ${name}" title="Excluir">${TRASH_ICON}</button>
+          </div>` : ''}
+        </li>`;
+      }).join('')}</ul>
+    </section>`;
+  };
+  board.innerHTML = `${group('truck')}${group('tractor')}
     <p class="production-empty" data-fert-fleet-empty role="status" hidden></p>`;
-  applyFertGasBars(board);
   filterFertFleet();
 }
 
@@ -52,10 +56,11 @@ function filterFertFleet() {
   const empty = board?.querySelector('[data-fert-fleet-empty]');
   if (!empty) return;
   const query = fertPlain(document.querySelector('#production-fert-fleet-search')?.value.trim());
-  const cards = [...board.querySelectorAll('[data-fert-fleet-match]')];
-  for (const card of cards) card.hidden = !card.dataset.fertFleetMatch.includes(query);
-  empty.hidden = cards.some(card => !card.hidden);
-  if (!empty.hidden) empty.textContent = cards.length ? 'Nenhum CV encontrado.' : 'Nenhum CV cadastrado nesta unidade.';
+  const rows = [...board.querySelectorAll('[data-fert-fleet-match]')];
+  for (const row of rows) row.hidden = !row.dataset.fertFleetMatch.includes(query);
+  for (const group of board.querySelectorAll('[data-fert-fleet-group]')) group.hidden = !group.querySelector('li:not([hidden])');
+  empty.hidden = rows.some(row => !row.hidden);
+  if (!empty.hidden) empty.textContent = rows.length ? 'Nenhum equipamento encontrado.' : 'Nenhum equipamento cadastrado nesta unidade.';
 }
 
 // Destinos que a regra permite: qualquer frente para quem está livre; de uma frente para outra só
@@ -76,6 +81,8 @@ function openFertCv(equipmentId) {
   const item = fertData?.equipment.find(entry => entry.id === equipmentId);
   const body = document.querySelector('#production-fert-cv-body');
   if (!item || !body) return;
+  const modal = document.querySelector('#production-fert-cv-modal');
+  if (modal) modal.dataset.equipmentId = equipmentId;
   const editable = fertData.permissions.edit;
   const front = item.front ? fertData.fronts.find(entry => entry.service_front_id === item.front.front_id) : null;
   const stage = front ? fertCyclePositions(front, fertData.defaults)?.trucks.find(entry => entry.truck.id === item.id) : null;
@@ -111,22 +118,27 @@ function openFertCv(equipmentId) {
   openModal('production-fert-cv-modal');
 }
 
+function refreshFertEquipmentDetail(equipmentId, unit) {
+  const modal = document.querySelector('#production-fert-cv-modal');
+  if (modal && !modal.hidden && Number(modal.dataset.equipmentId) === equipmentId && fertData?.unit === unit) openFertCv(equipmentId);
+}
+
 // ---------------------------------------------------------------------------
-// Cadastro de CVs. O formulário fica aberto ao atualizar a lista, preservando o rascunho.
+// Cadastro da frota. Atualizar a lista preserva o rascunho de edição.
 // ---------------------------------------------------------------------------
 function renderFertFleet() {
   const registration = document.querySelector('#production-fert-fleet-body');
   const box = document.querySelector('#production-fert-fleet-form');
   const context = document.querySelector('#production-fert-fleet-context');
   if (!registration || !box || !context || !fertData) return;
-  const total = fertData.fleet.truck.total;
-  context.textContent = `${productionUnitLabel(fertData.unit)} · ${total} ${total === 1 ? 'CV' : 'CVs'}`;
+  const total = fertData.equipment.length;
+  context.textContent = `${productionUnitLabel(fertData.unit)} · ${total} ${total === 1 ? 'equipamento' : 'equipamentos'}`;
   const search = document.querySelector('#production-fert-fleet-search');
   if (search.dataset.unit !== fertData.unit) {
     search.value = '';
     search.dataset.unit = fertData.unit;
   }
-  renderFertBoard();
+  renderFertRegistry();
   registration.hidden = !fertData.permissions.edit;
   if (registration.hidden) {
     registration.open = false;
@@ -136,13 +148,44 @@ function renderFertFleet() {
   if (box.querySelector('form')?.dataset.unit === fertData.unit) return;
   registration.open = false;
   box.innerHTML = `<form id="production-fert-equipment-form" class="fert-equipment-form" data-unit="${escapeHtml(fertData.unit)}">
+      <label class="field"><span>Tipo</span><select name="kind"><option value="truck">CV</option><option value="tractor">Trator</option></select></label>
       <label class="field"><span>Prefixo</span><input name="prefix" maxlength="20" required autocomplete="off" placeholder="Ex.: 612" /></label>
-      <label class="field"><span>Capacidade (m³)</span><input name="capacity_m3" inputmode="decimal" autocomplete="off" placeholder="${fertNumber(fertData.defaults.capacity_m3, 0)}" /></label>
-      <label class="field"><span>Combustível</span><select name="fuel"><option value="diesel">Diesel</option><option value="gas">Gás (biometano)</option></select></label>
-      <label class="field" data-fert-register-gas hidden><span>Gás no tanque (%)</span><input name="gas_level_pct" type="number" min="0" max="100" step="1" inputmode="numeric" disabled /></label>
-      <label class="field"><span>Situação</span><select name="status">${fertStatusOptions((fertData.statuses || []).find(status => status.group === 'waiting')?.code)}</select></label>
-      <button class="production-primary-button" type="submit">Salvar CV</button>
+      <label class="field" data-fert-truck-field><span>Capacidade (m³)</span><input name="capacity_m3" inputmode="decimal" autocomplete="off" placeholder="${fertNumber(fertData.defaults.capacity_m3, 0)}" /></label>
+      <label class="field" data-fert-truck-field><span>Combustível</span><select name="fuel"><option value="diesel">Diesel</option><option value="gas">Biometano</option></select></label>
+      <label class="field fert-equipment-notes"><span>Observação</span><input name="notes" maxlength="120" /></label>
+      <div class="fert-equipment-actions">
+        <button class="production-secondary-button" type="button" data-fert-cancel-edit>Cancelar</button>
+        <button class="production-primary-button" type="submit">Salvar cadastro</button>
+      </div>
     </form>`;
+}
+
+function syncFertRegistryFields(form) {
+  const isTruck = form.elements.kind.value === 'truck';
+  form.querySelectorAll('[data-fert-truck-field]').forEach(label => {
+    label.hidden = !isTruck;
+    label.querySelector('input, select').disabled = !isTruck;
+  });
+}
+
+function setFertRegistryEditor(form, item = null) {
+  const registration = form.closest('details');
+  const summary = registration.querySelector('summary');
+  form.reset();
+  form.dataset.equipmentId = item?.id ?? '';
+  form.elements.kind.disabled = Boolean(item);
+  summary.textContent = item ? `Editar ${fertKindLabel(item.kind)} ${item.prefix}` : 'Cadastrar equipamento';
+  if (item) {
+    form.elements.kind.value = item.kind;
+    form.elements.prefix.value = item.prefix;
+    form.elements.notes.value = item.notes || '';
+    form.elements.capacity_m3.value = item.capacity_m3 ?? '';
+    form.elements.fuel.value = item.fuel === 'gas' ? 'gas' : 'diesel';
+  }
+  syncFertRegistryFields(form);
+  form.dataset.original = item ? JSON.stringify(Object.fromEntries(new FormData(form))) : '';
+  registration.open = Boolean(item);
+  (item ? form.elements.prefix : summary).focus();
 }
 
 async function fertEquipmentRequest(url, options, success) {
@@ -166,21 +209,31 @@ document.querySelector('#production-fert-board')?.addEventListener('click', asyn
     openFertCv(Number(cv.dataset.fertCv));
     return;
   }
-  const button = event.target.closest('[data-fert-delete]');
-  if (!button || !fertData?.permissions.edit) return;
+  const edit = event.target.closest('[data-fert-edit]');
+  const remove = event.target.closest('[data-fert-delete]');
+  if ((!edit && !remove) || !fertData?.permissions.edit) return;
   const unit = fertData.unit;
-  const item = fertData.equipment.find(entry => entry.kind === 'truck' && entry.id === Number(button.dataset.fertDelete));
-  if (!item || !await askConfirmation({ kicker: 'Frota', title: `Excluir CV ${item.prefix}?`,
-    message: 'O CV sai da frota e das frentes onde estava alocado.', confirmLabel: 'Excluir' })) return;
+  const id = Number(edit ? edit.dataset.fertEdit : remove.dataset.fertDelete);
+  const item = fertData.equipment.find(entry => entry.id === id);
+  const form = document.querySelector('#production-fert-equipment-form');
+  if (!item || form?.querySelector('button[type="submit"]').disabled) return;
+  if (edit) {
+    if (form) setFertRegistryEditor(form, item);
+    return;
+  }
+  const label = `${fertKindLabel(item.kind)} ${item.prefix}`;
+  if (!await askConfirmation({ kicker: 'Frota', title: `Excluir ${label}?`,
+    message: 'O equipamento sai da frota e das frentes onde estava alocado.', confirmLabel: 'Excluir' })) return;
   if (fertData?.unit !== unit || !fertData.permissions.edit) return;
-  await fertEquipmentRequest(`/api/production/fert/equipment/${item.id}?unit=${encodeURIComponent(unit)}`, { method: 'DELETE' }, `CV ${item.prefix} excluído.`);
+  const saved = await fertEquipmentRequest(`/api/production/fert/equipment/${id}?unit=${encodeURIComponent(unit)}`, { method: 'DELETE' }, `${label} excluído.`);
+  if (saved && form?.isConnected && Number(form.dataset.equipmentId) === id) setFertRegistryEditor(form);
 });
-document.querySelector('#production-fert-board')?.addEventListener('change', onFertEquipmentChange);
 document.querySelector('#production-fert-fleet-body')?.addEventListener('change', event => {
-  if (event.target.name !== 'fuel') return;
-  const gas = event.target.form.querySelector('[data-fert-register-gas]');
-  gas.hidden = event.target.value !== 'gas';
-  gas.querySelector('input').disabled = gas.hidden;
+  if (event.target.name === 'kind') syncFertRegistryFields(event.target.form);
+});
+document.querySelector('#production-fert-fleet-body')?.addEventListener('click', event => {
+  const cancel = event.target.closest('[data-fert-cancel-edit]');
+  if (cancel && !cancel.form.querySelector('button[type="submit"]').disabled) setFertRegistryEditor(cancel.form);
 });
 document.querySelector('#production-fert-fleet-body')?.addEventListener('submit', async event => {
   event.preventDefault();
@@ -188,19 +241,26 @@ document.querySelector('#production-fert-fleet-body')?.addEventListener('submit'
   if (form.id !== 'production-fert-equipment-form' || !fertData?.permissions.edit || form.dataset.unit !== fertData.unit) return;
   const button = form.querySelector('button[type="submit"]');
   if (button.disabled) return;
+  const id = form.dataset.equipmentId;
+  const kind = form.elements.kind.value;
   const data = Object.fromEntries(new FormData(form));
+  if (id) {
+    const original = JSON.parse(form.dataset.original);
+    for (const field of Object.keys(data)) {
+      if (data[field] === original[field]) delete data[field];
+    }
+    if (!Object.keys(data).length) {
+      setFertRegistryEditor(form);
+      return;
+    }
+  }
+  const url = id ? `/api/production/fert/equipment/${id}` : '/api/production/fert/equipment';
   button.disabled = true;
   try {
-    const saved = await fertEquipmentRequest('/api/production/fert/equipment', { method: 'POST',
-      body: JSON.stringify({ ...data, kind: 'truck', unit_code: fertData.unit, work_date: fertData.work_date }) },
-      `CV ${data.prefix} cadastrado.`);
-    if (saved && form.isConnected) {
-      form.reset();
-      form.elements.fuel.dispatchEvent(new Event('change', { bubbles: true }));
-      const registration = form.closest('details');
-      registration.open = false;
-      registration.querySelector('summary').focus();
-    }
+    const saved = await fertEquipmentRequest(url, { method: id ? 'PATCH' : 'POST',
+      body: JSON.stringify({ ...data, kind, unit_code: fertData.unit, work_date: fertData.work_date }) },
+      `${fertKindLabel(kind)} ${data.prefix} ${id ? 'atualizado' : 'cadastrado'}.`);
+    if (saved && form.isConnected) setFertRegistryEditor(form);
   } finally {
     button.disabled = false;
   }
@@ -208,29 +268,35 @@ document.querySelector('#production-fert-fleet-body')?.addEventListener('submit'
 
 // Ficha do CV: situação, gás e abrir a frente.
 function fertSaveEquipment(item, changes, message) {
-  return fertEquipmentRequest(`/api/production/fert/equipment/${item.id}`, { method: 'PUT', body: JSON.stringify({
-    unit_code: fertData.unit, work_date: fertData.work_date, kind: item.kind, prefix: item.prefix,
-    capacity_m3: item.capacity_m3, status: item.status, notes: item.notes, ...changes
+  return fertEquipmentRequest(`/api/production/fert/equipment/${item.id}`, { method: 'PATCH', body: JSON.stringify({
+    unit_code: fertData.unit, work_date: fertData.work_date, kind: item.kind, ...changes
   }) }, message);
 }
 async function onFertEquipmentChange(event) {
   const status = event.target.closest('[data-fert-status]');
   const gas = event.target.closest('[data-fert-gas]');
-  if (!fertData || (!status && !gas)) return;
-  const item = fertData.equipment.find(entry => entry.id === Number((status || gas).dataset[status ? 'fertStatus' : 'fertGas']));
+  const field = status || gas;
+  if (!fertData?.permissions.edit || !field || field.disabled || !field.reportValidity()) return;
+  const unit = fertData.unit;
+  const item = fertData.equipment.find(entry => entry.id === Number(field.dataset[status ? 'fertStatus' : 'fertGas']));
   if (!item) return;
-  const inModal = Boolean(event.target.closest('#production-fert-cv-modal'));
-  if (status) {
-    await fertSaveEquipment(item, { status: status.value },
-      `${item.kind === 'truck' ? 'CV' : 'Trator'} ${item.prefix}: ${(status.selectedOptions[0]?.textContent || '').toLocaleLowerCase('pt-BR')}.`);
-  } else {
-    await fertSaveEquipment(item, { gas_level_pct: gas.value }, `CV ${item.prefix}: gás ${gas.value || '—'}%.`);
+  field.disabled = true;
+  try {
+    if (status) {
+      await fertSaveEquipment(item, { status: status.value },
+        `${fertKindLabel(item.kind)} ${item.prefix}: ${(status.selectedOptions[0]?.textContent || '').toLocaleLowerCase('pt-BR')}.`);
+    } else {
+      await fertSaveEquipment(item, { gas_level_pct: gas.value }, `CV ${item.prefix}: gás ${gas.value || '—'}%.`);
+    }
+    refreshFertEquipmentDetail(item.id, unit);
+  } finally {
+    field.disabled = false;
   }
-  if (inModal) openFertCv(item.id);
 }
 document.querySelector('#production-fert-cv-body')?.addEventListener('change', onFertEquipmentChange);
 // Etapa do CV no ciclo (ficha): grava a etapa com a hora; "Indo carregado" conta como envio da frente.
 async function saveFertStage(equipmentId, stage) {
+  const unit = fertData.unit;
   try {
     await apiRequest('/api/production/fert/stage', { method: 'PUT', body: JSON.stringify({
       unit_code: fertData.unit, work_date: fertData.work_date, equipment_id: equipmentId, stage }) });
@@ -239,7 +305,7 @@ async function saveFertStage(equipmentId, stage) {
     showToast(error.message || 'Não foi possível mudar a etapa.', true);
   }
   await loadFertOverview();
-  openFertCv(equipmentId);
+  refreshFertEquipmentDetail(equipmentId, unit);
 }
 document.querySelector('#production-fert-cv-body')?.addEventListener('click', event => {
   const stageButton = event.target.closest('[data-fert-stage]');

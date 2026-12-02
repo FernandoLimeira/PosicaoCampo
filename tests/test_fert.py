@@ -208,6 +208,21 @@ class FertTests(unittest.TestCase):
                 fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "truck", "prefix": "603",
                                                            "gas_level_pct": bad}, equipment_id=gas)
 
+    def test_registry_edit_and_operational_edit_preserve_each_others_fields(self):
+        truck = self.equipment("truck", "603", fuel="gas", capacity_m3="54", notes="Oficial", gas_level_pct=80)
+        self.plan(0, trucks=[truck])
+        context = {"unit_code": "NRD", "work_date": DAY, "kind": "truck"}
+        def edit(**changes):
+            return fert.save_fert_equipment(self.user["id"], {**context, **changes}, equipment_id=truck, partial=True)
+
+        edit(gas_level_pct=62.5, status=self.BUSY)
+        registered = edit(prefix="635", capacity_m3="55", notes="Revisado")
+        self.assertEqual((registered["prefix"], registered["capacity_m3"], registered["notes"]), ("635", 55.0, "Revisado"))
+        self.assertEqual((registered["fuel"], registered["gas_level_pct"], registered["status"]), ("gas", 62.5, self.BUSY))
+        refreshed = edit(gas_level_pct=41)
+        self.assertEqual((refreshed["prefix"], refreshed["capacity_m3"], refreshed["notes"]), ("635", 55.0, "Revisado"))
+        self.assertEqual(self.front(self.overview(), 0)["trucks"], [truck])
+
     def test_ha_per_hour_is_always_the_typed_one(self):
         # Como na planilha: rendimento = horas × tratores × ha/hora digitado (6,19 de padrão). O antigo
         # "ha/hora pela velocidade" saiu: um plano gravado com ele usa o ha/hora digitado.

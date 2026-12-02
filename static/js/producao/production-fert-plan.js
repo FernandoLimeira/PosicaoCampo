@@ -5,17 +5,9 @@ let fertPlanPicker = false;
 let fertPlanNewTractor = false;
 let fertPlanSearch = '';
 
-function fertKindLabel(kind, plural = false) {
-  return kind === 'truck' ? (plural ? 'CVs' : 'CV') : (plural ? 'Tratores' : 'Trator');
-}
-
-function compareFertTractorPrefixes(a, b) {
-  return String(a.prefix).localeCompare(String(b.prefix), 'pt-BR', { numeric: true });
-}
-
 function fertTractorCandidates(front) {
   const available = fertData.equipment.filter(item => item.kind === 'tractor' && item.working
-    && !fertPlanSelection.tractor.includes(item.id)).sort(compareFertTractorPrefixes);
+    && !fertPlanSelection.tractor.includes(item.id)).sort(compareFertPrefixes);
   return {
     available: available.filter(item => !item.front || item.front.front_id === front.service_front_id),
     elsewhere: available.filter(item => item.front && item.front.front_id !== front.service_front_id),
@@ -69,7 +61,7 @@ function filterFertTractorPicker() {
 
 function fertTeamHtml(front, editable) {
   const selected = fertData.equipment.filter(item => item.kind === 'tractor' && fertPlanSelection.tractor.includes(item.id))
-    .sort(compareFertTractorPrefixes);
+    .sort(compareFertPrefixes);
   const group = (label, items) => items.length ? `<div class="fert-team-group">
     <h4>${label} <span>${items.length}</span></h4>
     <ul class="fert-team-list">${items.map(item => fertTeamRowHtml(item, front, editable)).join('')}</ul>
@@ -295,6 +287,7 @@ async function saveFertPlan(event) {
   event.preventDefault();
   const front = fertEditing;
   if (!front || !fertData?.permissions.edit) return;
+  const selection = fertPlanSelection;
   const state = fertFormState();
   const button = document.querySelector('#production-fert-plan-save');
   if (button.disabled) return;
@@ -308,14 +301,16 @@ async function saveFertPlan(event) {
         gas_pct_per_trip: state.gasPerTrip },
       tractors: state.tractors, trucks: state.trucks
     }) });
-    closeModal('production-fert-plan-modal');
+    if (fertPlanSelection === selection) closeModal('production-fert-plan-modal');
     showToast(result.moved ? `Plano salvo · ${result.moved} equipamento(s) mudou(aram) de frente.` : 'Plano da frente salvo.');
     await loadFertOverview();
   } catch (error) {
-    status.classList.add('is-error');
-    status.textContent = error.message || 'Não foi possível salvar o plano.';
+    if (fertPlanSelection === selection) {
+      status.classList.add('is-error');
+      status.textContent = error.message || 'Não foi possível salvar o plano.';
+    }
   } finally {
-    button.disabled = false;
+    if (fertPlanSelection === selection) button.disabled = false;
   }
 }
 

@@ -124,26 +124,40 @@ test('configura a frente e troca tratores no mesmo popup, preservando os CVs', a
   assert.equal(elements['#production-fert-plan-save'].hidden, true);
 });
 
-test('a frota exibe e filtra CVs e abre a ficha com os controles operacionais', async () => {
+test('o cadastro lista CVs e tratores e mantém a operação na ficha', async () => {
   const handlers = {};
   const empty = {};
-  const cards = ['612 FT.54', '615 FT.56'].map(fertFleetMatch => ({ dataset: { fertFleetMatch } }));
+  const rows = ['612 CV CVS', '615 CV CVS', '42001 TRATOR TRATORES'].map(fertFleetMatch => ({ dataset: { fertFleetMatch } }));
   const board = {
     addEventListener(event, handler) { handlers[event] = handler; },
     querySelector: () => empty,
-    querySelectorAll: selector => selector === '[data-fert-fleet-match]' ? cards : [],
+    querySelectorAll: selector => selector === '[data-fert-fleet-match]' ? rows : [],
   };
   const search = { value: '', addEventListener(event, handler) { handlers[event] = handler; } };
   const detail = { querySelectorAll: () => [], addEventListener() {} };
+  const summary = { focus() {} };
+  const registration = { addEventListener(event, handler) { handlers[`register-${event}`] = handler; }, querySelector: () => summary };
+  const inputs = Object.fromEntries(Object.entries({ kind: 'truck', prefix: '', capacity_m3: '', fuel: 'diesel', notes: '' })
+    .map(([name, value]) => [name, { value, defaultValue: value, focus() {} }]));
+  const truckFields = ['capacity_m3', 'fuel'].map(name => ({ querySelector: () => inputs[name] }));
+  const save = {};
+  const form = { id: 'production-fert-equipment-form', dataset: { unit: 'NRD' }, elements: inputs, isConnected: true,
+    querySelector: () => save, querySelectorAll: () => truckFields, closest: () => registration,
+    reset() { Object.values(inputs).forEach(field => { field.value = field.defaultValue; }); } };
   const elements = { '#production-fert-board': board, '#production-fert-fleet-search': search, '#production-fert-cv-body': detail,
-    '#production-fert-cv-title': {}, '#production-fert-cv-context': {} };
+    '#production-fert-cv-title': {}, '#production-fert-cv-context': {}, '#production-fert-equipment-form': form,
+    '#production-fert-fleet-body': registration };
   const ctx = vm.createContext({
     document: { querySelector: selector => elements[selector] ?? null, addEventListener() {} },
     openModal: id => assert.equal(id, 'production-fert-cv-modal'),
     closeModal: id => assert.equal(id, 'production-fert-fleet-modal'),
+    FormData: function (form) {
+      return Object.entries(form.elements).filter(([, field]) => !field.disabled).map(([name, field]) => [name, field.value]);
+    },
   });
   loadScripts(ctx, ['core/format.js', 'producao/production-fert.js', 'producao/production-fert-fleet.js']);
   vm.runInContext(`fertData = {
+    unit: 'NRD', work_date: '2026-11-27',
     permissions: { edit: true }, defaults: { capacity_m3: 53 }, fleet: { truck: { by_status: { waiting: 2 } } },
     fronts: [{ service_front_id: 54, name: 'FT.54', radius_km: null,
       orders: { recommendation: ['FERTILIZANTE SOLO H1 = 0.5 L'] } }],
@@ -155,13 +169,34 @@ test('a frota exibe e filtra CVs e abre a ficha com os controles operacionais', 
       { id: 3, prefix: '42001', kind: 'tractor' }
     ]
   };`, ctx);
-  ctx.renderFertBoard();
-  assert.match(board.innerHTML, /data-fert-cv="1"[\s\S]+data-fert-status="1"[\s\S]+data-fert-gas="1"[\s\S]+Ana[\s\S]+Conferido/);
-  assert.doesNotMatch(board.innerHTML, /42001|data-fert-cv="3"/);
-  search.value = 'ft.54';
+  ctx.renderFertRegistry();
+  assert.match(board.innerHTML, /CVs[\s\S]+data-fert-cv="1"[\s\S]+53 m³ · Biometano[\s\S]+data-fert-edit="1"[\s\S]+Tratores[\s\S]+42001[\s\S]+data-fert-edit="3"/);
+  assert.doesNotMatch(board.innerHTML, /data-fert-status|data-fert-gas|FT\.54|Ana|Conferido/);
+  search.value = 'trator';
   handlers.input();
-  assert.deepEqual(cards.map(card => card.hidden), [false, true]);
+  assert.deepEqual(rows.map(row => row.hidden), [true, true, false]);
   await handlers.click({ target: { closest: selector => selector === '[data-fert-cv]' ? { dataset: { fertCv: '1' } } : null } });
   assert.match(detail.innerHTML, /data-fert-status="1"[\s\S]+data-fert-gas="1"/);
   assert.doesNotMatch(detail.innerHTML, /Última mudança|Recomendação que está levando/);
+
+  let request;
+  ctx.apiRequest = async (path, options) => { request = { path, method: options.method, data: JSON.parse(options.body) }; };
+  ctx.showToast = () => {};
+  ctx.loadFertOverview = async () => {};
+  await handlers.click({ target: { closest: selector => selector === '[data-fert-edit]' ? { dataset: { fertEdit: '1' } } : null } });
+  assert.equal(inputs.kind.disabled, true);
+  assert.equal(inputs.prefix.value, '612');
+  inputs.prefix.value = '628';
+  await handlers['register-submit']({ target: form, preventDefault() {} });
+  assert.deepEqual(request, { path: '/api/production/fert/equipment/1', method: 'PATCH',
+    data: { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', prefix: '628' } });
+  inputs.kind.value = 'tractor';
+  handlers['register-change']({ target: { name: 'kind', form } });
+  inputs.prefix.value = '42002';
+  await handlers['register-submit']({ target: form, preventDefault() {} });
+  assert.deepEqual(request, { path: '/api/production/fert/equipment', method: 'POST',
+    data: { unit_code: 'NRD', work_date: '2026-11-27', kind: 'tractor', prefix: '42002', notes: '' } });
+  vm.runInContext('fertData.permissions.edit = false;', ctx);
+  ctx.renderFertRegistry();
+  assert.doesNotMatch(board.innerHTML, /data-fert-edit|data-fert-delete/);
 });

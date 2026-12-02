@@ -36,7 +36,7 @@ def _gas_level(payload: dict[str, Any]) -> Any:
     return level
 
 
-def _clean_equipment(payload: Any) -> dict[str, Any]:
+def _clean_equipment(payload: Any, *, partial: bool = False) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Equipamento inválido.")
     kind = payload.get("kind")
@@ -48,12 +48,15 @@ def _clean_equipment(payload: Any) -> dict[str, Any]:
     if fuel is not None and fuel not in FUELS:
         raise ValueError("Combustível inválido.")
     capacity = None
-    if kind == "truck" and payload.get("capacity_m3") not in (None, ""):
+    if partial and "capacity_m3" not in payload:
+        capacity = _UNSET
+    elif kind == "truck" and payload.get("capacity_m3") not in (None, ""):
         capacity = clean_params({"capacity_m3": payload.get("capacity_m3")})["capacity_m3"]
     return {
         "unit": fert_unit(payload.get("unit_code")), "kind": kind, "status": status, "fuel": fuel, "capacity": capacity,
-        "prefix": _clean_text(payload.get("prefix"), "o prefixo", 20, required=True),
-        "notes": _clean_text(payload.get("notes"), "a observação", 120), "gas": _gas_level(payload),
+        "prefix": _UNSET if partial and "prefix" not in payload else _clean_text(payload.get("prefix"), "o prefixo", 20, required=True),
+        "notes": _UNSET if partial and "notes" not in payload else _clean_text(payload.get("notes"), "a observação", 120),
+        "gas": _gas_level(payload),
         "work_date": _normalize_work_date(payload.get("work_date") or today()),
     }
 
@@ -100,6 +103,9 @@ def _update(conn: sqlite3.Connection, data: dict[str, Any], equipment_id: int, u
         raise ValueError("Equipamento não encontrado nesta unidade.")
     if before["kind"] != data["kind"]:
         raise ValueError("O tipo (trator ou CV) não muda depois do cadastro: exclua e cadastre de novo.")
+    for field, column in (("prefix", "prefix"), ("capacity", "capacity_m3"), ("notes", "notes")):
+        if data[field] is _UNSET:
+            data[field] = before[column]
     status = catalog.resolve(data["status"]) if data["status"] else before["status"]
     changed = catalog.info(before["status"])["code"].casefold() != status.casefold()
     # Sem combustível/gás no envio, mantém o que já estava gravado.
@@ -132,9 +138,9 @@ def _update(conn: sqlite3.Connection, data: dict[str, Any], equipment_id: int, u
             _release_from_plans(conn, unit, data["work_date"], item, catalog.info(status)["name"], user_id)
 
 
-def save_fert_equipment(user_id: int, payload: Any, *, equipment_id: int | None = None) -> dict[str, Any]:
+def save_fert_equipment(user_id: int, payload: Any, *, equipment_id: int | None = None, partial: bool = False) -> dict[str, Any]:
     """Cadastro e situação do equipamento (com o histórico de quem mudou e quando)."""
-    data = _clean_equipment(payload)
+    data = _clean_equipment(payload, partial=partial and equipment_id is not None)
     now = int(time.time())
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")

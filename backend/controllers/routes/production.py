@@ -103,14 +103,15 @@ def handle(req):
             return req.unauthorized()
         return req.guarded(lambda: req.json(HTTPStatus.CREATED, {"ok": True, "equipment": save_fert_equipment(user["id"], req.body())}))
 
-    if path.startswith("/api/production/fert/equipment/") and method in {"PUT", "DELETE"}:
+    if path.startswith("/api/production/fert/equipment/") and method in {"PUT", "PATCH", "DELETE"}:
         if not user:
             return req.unauthorized()
 
         def fert_equipment():
             equipment_id = _last_id(path)
-            if method == "PUT":
-                return req.json(HTTPStatus.OK, {"ok": True, "equipment": save_fert_equipment(user["id"], req.body(), equipment_id=equipment_id)})
+            if method != "DELETE":
+                equipment = save_fert_equipment(user["id"], req.body(), equipment_id=equipment_id, partial=method == "PATCH")
+                return req.json(HTTPStatus.OK, {"ok": True, "equipment": equipment})
             delete_fert_equipment(user["id"], req.param("unit", ""), equipment_id)
             return req.json(HTTPStatus.OK, {"ok": True})
 

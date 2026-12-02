@@ -27,6 +27,14 @@ function fertPlain(text) {
   return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
 }
 
+function compareFertPrefixes(a, b) {
+  return String(a.prefix).localeCompare(String(b.prefix), 'pt-BR', { numeric: true });
+}
+
+function fertKindLabel(kind, plural = false) {
+  return kind === 'truck' ? (plural ? 'CVs' : 'CV') : (plural ? 'Tratores' : 'Trator');
+}
+
 function fertTime(seconds) {
   if (!seconds) return '';
   return new Date(seconds * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
@@ -174,7 +182,7 @@ function fertCyclePositions(front, defaults, now = new Date()) {
   const plan = fertCycleLegs(front, defaults);
   if (!plan) return null;
   const trucks = fertData.equipment.filter(item => front.trucks.includes(item.id) && item.working)
-    .sort((a, b) => a.prefix.localeCompare(b.prefix, 'pt-BR', { numeric: true }));
+    .sort(compareFertPrefixes);
   const nowSeconds = now.getTime() / 1000;
   return { ...plan, trucks: trucks.map(truck => {
     const stage = FERT_CYCLE_STAGES[truck.cycle_stage] ? truck.cycle_stage : 'loading';
@@ -332,6 +340,10 @@ async function loadFertOverview() {
   if (!fertPageActive()) return;
   const unit = currentProductionUnit();
   const seq = ++fertLoadSeq;
+  if (fertData && fertData.unit !== unit) {
+    fertData = null;
+    document.querySelectorAll('.modal-backdrop[id^="production-fert-"]:not([hidden])').forEach(modal => closeModal(modal.id));
+  }
   if (!FERT_UNITS.includes(unit)) {
     fertData = null;
     showFertMessage('A fertirrigação está disponível para o Polo SP: escolha PPT ou NRD no menu de unidades.');

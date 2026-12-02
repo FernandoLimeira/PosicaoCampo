@@ -58,7 +58,7 @@ function renderFertAlloc() {
     const search = fertPlain(fertAlloc.search.trim());
     const matches = search ? fertData.equipment.filter(entry => entry.kind === 'truck' && fertPlain(entry.prefix).includes(search))
       .sort((a, b) => Number(!fertPlain(a.prefix).startsWith(search)) - Number(!fertPlain(b.prefix).startsWith(search))
-        || a.prefix.localeCompare(b.prefix, 'pt-BR', { numeric: true })) : [];
+        || compareFertPrefixes(a, b)) : [];
     body.innerHTML = `<label class="field fert-send-search"><span>1. Qual CV?</span>
         <input type="search" data-fert-alloc-search value="${escapeHtml(fertAlloc.search)}" placeholder="Digite o prefixo do CV" autocomplete="off" aria-label="Buscar CV pelo prefixo" /></label>
       ${search ? `<ul class="fert-send-results">${matches.slice(0, FERT_ALLOC_RESULTS).map(fertAllocResultHtml).join('')
@@ -145,23 +145,36 @@ function pickFertAllocCv(id) {
 
 async function createFertAllocTruck() {
   const box = document.querySelector('[data-fert-alloc-form]');
-  if (!box) return;
+  if (!box || !fertData?.permissions.edit || !fertAlloc) return;
+  const overview = fertData;
+  const draft = fertAlloc;
+  const button = box.querySelector('[data-fert-alloc-create]');
+  if (button.disabled) return;
   const value = name => box.querySelector(`[data-new="${name}"]`)?.value.trim() ?? '';
   const status = box.querySelector('[data-fert-alloc-create-status]');
   if (!value('prefix')) {
     status.textContent = 'Informe o prefixo.';
     return;
   }
+  button.disabled = true;
   try {
     const result = await apiRequest('/api/production/fert/equipment', { method: 'POST', body: JSON.stringify({
       unit_code: fertData.unit, work_date: fertData.work_date, kind: 'truck', prefix: value('prefix'),
       capacity_m3: value('capacity_m3'), fuel: value('fuel') || 'diesel', gas_level_pct: value('gas_level_pct')
     }) });
-    fertData.equipment.push({ ...result.equipment, front: null, gas_trips: null });
+    if (fertData !== overview) {
+      if (fertData?.unit === overview.unit) await loadFertOverview();
+      return;
+    }
+    overview.equipment.push({ ...result.equipment, front: null, gas_trips: null });
     showToast(`CV ${result.equipment.prefix} cadastrado.`);
-    pickFertAllocCv(result.equipment.id);
+    if (fertAlloc === draft && box.isConnected && !document.querySelector('#production-fert-alloc-modal')?.hidden) {
+      pickFertAllocCv(result.equipment.id);
+    }
   } catch (error) {
     status.textContent = error.message || 'Não foi possível cadastrar.';
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -172,6 +185,9 @@ async function saveFertAlloc() {
   const front = item && fertData.fronts.find(entry => entry.service_front_id === fertAlloc.frontId);
   if (!front || !fertData.permissions.edit) return;
   const button = document.querySelector('#production-fert-alloc-save');
+  if (button.disabled) return;
+  const draft = fertAlloc;
+  const unit = fertData.unit;
   button.disabled = true;
   try {
     const result = await apiRequest('/api/production/fert/allocate', { method: 'PUT', body: JSON.stringify({
@@ -179,13 +195,16 @@ async function saveFertAlloc() {
     }) });
     showToast(`CV ${item.prefix} ${result.moved ? 'mudou para' : 'enviado para'} a ${front.name}.`);
     await loadFertOverview();
+    if (fertAlloc !== draft || fertData?.unit !== unit) return;
     fertAlloc = { search: '', cvId: null, frontId: null, creating: false };
     setFertAllocStatus(`CV ${item.prefix} enviado para a ${front.name}. Escolha o próximo.`);
     renderFertAlloc();
-    focusFertAllocSearch();
+    if (!document.querySelector('#production-fert-alloc-modal')?.hidden) focusFertAllocSearch();
   } catch (error) {
-    setFertAllocStatus(error.message || 'Não foi possível enviar o CV.', true);
-    button.disabled = false;
+    if (fertAlloc === draft && fertData?.unit === unit) {
+      setFertAllocStatus(error.message || 'Não foi possível enviar o CV.', true);
+      button.disabled = false;
+    }
   }
 }
 
@@ -194,6 +213,10 @@ async function fertAllocate(equipmentId, target) {
   const item = fertData?.equipment.find(entry => entry.id === equipmentId);
   if (!item || !fertData.permissions.edit) return;
   const front = target === 'pool' ? null : fertData.fronts.find(entry => entry.service_front_id === Number(target));
+  if (!front && target !== 'pool') {
+    showToast('Selecione uma frente válida.', true);
+    return;
+  }
   try {
     const result = await apiRequest('/api/production/fert/allocate', { method: 'PUT', body: JSON.stringify({
       unit_code: fertData.unit, work_date: fertData.work_date, equipment_id: equipmentId,
@@ -254,10 +277,16 @@ document.querySelector('#production-fert-alloc-save')?.addEventListener('click',
 // Ficha do CV: "Mudar de frente".
 document.querySelector('#production-fert-cv-body')?.addEventListener('change', async event => {
   const select = event.target.closest('[data-fert-allocate]');
-  if (!select || !select.value) return;
+  if (!select || !select.value || select.disabled || !fertData?.permissions.edit) return;
   const id = Number(select.dataset.fertAllocate);
-  await fertAllocate(id, select.value);
-  openFertCv(id);
+  const unit = fertData.unit;
+  select.disabled = true;
+  try {
+    await fertAllocate(id, select.value);
+    refreshFertEquipmentDetail(id, unit);
+  } finally {
+    select.disabled = false;
+  }
 });
 // Barra do painel: "Alocar CV" e os popups de Frota, Semana e Dimensionamento.
 document.querySelector('.fert-toolbar')?.addEventListener('click', event => {

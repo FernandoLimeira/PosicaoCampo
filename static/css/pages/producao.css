@@ -1279,7 +1279,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-plan-status { margin: 0; color: var(--status-stop-text); font-size: 12px; }
 /* Frota de CVs. */
 #production-fert-fleet-modal { padding: 12px; }
-.fert-fleet-modal { width: min(1180px, 100%); max-height: calc(100dvh - 24px); }
+.fert-fleet-modal { width: min(820px, 100%); max-height: calc(100dvh - 24px); }
 .fert-fleet-modal > .modal-header { padding-block: 12px; }
 .fert-fleet-modal .fert-fleet-content { align-content: start; min-height: 0; max-height: none; overscroll-behavior-y: contain; scrollbar-width: none; }
 .fert-fleet-content::-webkit-scrollbar { display: none; }
@@ -1289,18 +1289,22 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-fleet-registration > summary { cursor: pointer; color: var(--ink); font-size: 13px; font-weight: 800; }
 .fert-equipment-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; align-items: end; margin-top: 10px; }
 .fert-equipment-form .field { margin: 0; }
-.fert-fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 10px; }
-.fert-fleet-grid .fert-fleet-cv { min-width: 0; background: var(--data-surface); }
-.fert-fleet-cv > header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.fert-fleet-cv > header small { margin-left: 4px; color: var(--muted); }
-.fert-fleet-cv .fert-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.fert-fleet-cv .fert-card-grid > .is-wide { grid-column: 1 / -1; }
-.fert-fleet-cv :is(dd, select) { min-width: 0; overflow-wrap: anywhere; }
-.fert-fleet-cv select { width: 100%; min-height: 32px; font-size: 12px; }
-.fert-fleet-cv .fert-gas-input input { width: 50px; }
-.fert-fleet-cv .fert-gas-bar { width: min(120px, 100%); }
+.fert-equipment-form .field :is(input, select) { min-width: 0; }
+.fert-equipment-notes, .fert-equipment-actions { grid-column: 1 / -1; }
+.fert-equipment-actions, .fert-fleet-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.fert-fleet-group + .fert-fleet-group { margin-top: 14px; }
+.fert-fleet-group h3 { margin: 0 0 6px; color: var(--ink); font-size: 13px; font-weight: 800; }
+.fert-fleet-group h3 small { margin-left: 4px; color: var(--muted); }
+.fert-fleet-list { margin: 0; padding: 0; border: 1px solid var(--data-border); border-radius: 9px; background: var(--data-surface); list-style: none; }
+.fert-fleet-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 44px; padding: 5px 10px; }
+.fert-fleet-row ~ .fert-fleet-row { border-top: 1px solid var(--data-border); }
+.fert-fleet-record { display: grid; grid-template-columns: minmax(60px, 110px) minmax(0, 1fr); align-items: center; gap: 4px 12px; min-width: 0; }
+.fert-fleet-record .fert-prefix { justify-self: start; text-align: left; overflow-wrap: anywhere; }
+.fert-fleet-record span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.fert-fleet-row-actions .production-secondary-button { min-height: 32px; padding-inline: 10px; }
 @media (max-width: 640px) {
   .fert-fleet-modal .fert-fleet-content { padding-inline: 12px; }
+  .fert-fleet-record { grid-template-columns: minmax(0, 1fr); }
   .fert-kpi strong { font-size: 22px; }
 }
 
@@ -1311,8 +1315,6 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-status.is-waiting { background: #e6eef6; color: #2b5677; }
 .fert-status.is-stopped { background: var(--status-stop-soft); color: var(--status-stop-text); }
 .fert-status.is-wet { background: var(--status-wet-soft); color: var(--status-wet-text); }
-.fert-status-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.fert-status-strip:empty { display: none; }
 .fert-rec-cell { max-width: 280px; font-size: 12px; line-height: 1.4; }
 .fert-plan-status.is-error { font-weight: 700; }
 .fert-plan-status:not(.is-error) { color: var(--muted); }
