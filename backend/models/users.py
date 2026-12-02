@@ -7,7 +7,7 @@ from typing import Any
 from ..config import MIN_PASSWORD_LENGTH, REMEMBER_SESSION_TTL_SECONDS, SESSION_TTL_SECONDS
 from .constants import ALLOWED_ROLES, ALLOWED_UNIT_CODES, ROLE_ADMIN, ROLE_USER
 from .module_access import (
-    legacy_module_access, module_access_from_conn, normalize_module_access,
+    PRODUCTION_SCOPE_KEYS, legacy_module_access, legacy_production_scope, module_access_from_conn, normalize_module_access,
     validate_delegated_grants, validate_delegated_target, write_module_access,
 )
 from .production import (
@@ -64,6 +64,8 @@ def create_user(name: str, password: str, *, role: str = ROLE_USER,
         raise ValueError("Informe um e-mail válido (máximo de 254 caracteres).")
     access = normalize_user_access(production_access)
     permissions = normalize_module_access(module_access)
+    if permissions is not None and not PRODUCTION_SCOPE_KEYS.intersection(permissions):
+        permissions.update(legacy_production_scope(permissions, enabled=access["enabled"]))
     now = int(time.time())
     with auth_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -86,6 +88,7 @@ def create_user(name: str, password: str, *, role: str = ROLE_USER,
                 # Cadastro sem acessos informados (só o Administrador pode): grava o
                 # padrão legado explicitamente em vez de depender de ausência de registro.
                 permissions = legacy_module_access()
+                permissions.update(legacy_production_scope(permissions, enabled=access["enabled"]))
             write_module_access(conn, user_id, permissions, now=now)
         row = conn.execute(
             f"SELECT {USER_COLUMNS} FROM users WHERE id = ?",

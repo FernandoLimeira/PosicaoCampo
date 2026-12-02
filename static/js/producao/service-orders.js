@@ -239,9 +239,9 @@ document.querySelector('#production-orders-search')?.addEventListener('input', (
   serviceOrdersSearchTimer = window.setTimeout(() => loadServiceOrders(), 250);
 });
 // Troca de unidade: a lista é recarregada quando a aba estiver aberta.
-document.addEventListener('report-unit-change', () => {
-  serviceOrdersData = null;
-  serviceOrdersLoadedUnit = '';
-  if (serviceOrdersPageActive()) window.setTimeout(() => loadServiceOrders({ force: true }), 0);
-});
-if (serviceOrdersPageActive()) loadServiceOrders();
+if (serviceOrdersPageActive()) {
+  document.addEventListener('production-page-ready', () => {
+    loadServiceOrders();
+    document.addEventListener('report-unit-change', () => window.setTimeout(() => loadServiceOrders({ force: true }), 0));
+  }, { once: true });
+}

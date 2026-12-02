@@ -78,7 +78,7 @@ def _session_user(environ):
     try:
         user["module_access"] = get_module_access(int(user["id"]))
         user["production_access"] = get_production_user_access(int(user["id"]))
-        user["home_path"] = landing_page(user["module_access"], user["production_access"]["enabled"])
+        user["home_path"] = landing_page(user["module_access"], user["production_access"])
     except (ValueError, TypeError):
         user["module_access"] = {item["key"]: {"view": False, "edit": False} for item in MODULES}
         user["production_access"] = {

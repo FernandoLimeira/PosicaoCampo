@@ -55,7 +55,7 @@ def handle(req):
         _clear_login_failures(environ, username)
         modules = get_module_access(logged["id"])
         production = get_production_user_access(logged["id"])
-        landing = landing_page(modules, production["enabled"])
+        landing = landing_page(modules, production)
         return req.json(HTTPStatus.OK, {"user": logged, "landing_page": landing},
                         [_auth_cookie(token, environ, remember_me=remember_me)])
 

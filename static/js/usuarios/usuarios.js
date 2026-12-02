@@ -108,10 +108,12 @@ async function loadUsers() {
 
 function collectModuleAccess(root) {
   const permissions = {};
+  const productionEnabled = Boolean(root.querySelector('[data-production-access-enabled]')?.checked);
   root.querySelectorAll('[data-module-view]').forEach(view => {
     const key = view.dataset.moduleView;
     const edit = root.querySelector(`[data-module-edit="${key}"]`);
-    permissions[key] = { view: Boolean(view.checked), edit: Boolean(view.checked && edit?.checked) };
+    const allowed = view.checked && (productionEnabled || !view.closest('[data-production-area]'));
+    permissions[key] = { view: Boolean(allowed), edit: Boolean(allowed && edit?.checked) };
   });
   // Emissão global não é um controle de acesso individual.
   permissions.emission = { view: true, edit: false };
@@ -133,9 +135,14 @@ const DEPENDENT_MODULE_PERMISSIONS = { sectors_purge: 'sectors', equipment_delet
 
 function syncModuleAccessDisabled(root) {
   if (!root) return;
+  const productionEnabled = Boolean(root.querySelector('[data-production-access-enabled]')?.checked);
   root.querySelectorAll('[data-module-view]').forEach(view => {
-    const edit = root.querySelector(`[data-module-edit="${view.dataset.moduleView}"]`);
-    if (edit) edit.disabled = !view.checked;
+    const key = view.dataset.moduleView;
+    const ownsView = currentUser?.role === 'admin' || Boolean(moduleAccess[key]?.view);
+    const ownsEdit = currentUser?.role === 'admin' || Boolean(moduleAccess[key]?.edit);
+    view.disabled = !ownsView || (!productionEnabled && Boolean(view.closest('[data-production-area]')));
+    const edit = root.querySelector(`[data-module-edit="${key}"]`);
+    if (edit) edit.disabled = view.disabled || !view.checked || !ownsEdit;
   });
   Object.entries(DEPENDENT_MODULE_PERMISSIONS).forEach(([key, parent]) => {
     const dependent = root.querySelector(`[data-module-view="${key}"]`);
@@ -168,6 +175,15 @@ function selectPermissionPanel(root, key = 'reports') {
   if (picker) picker.value = key;
 }
 
+function selectProductionSettings(root, key = 'areas') {
+  root.querySelectorAll('[data-production-settings-panel]').forEach(panel => {
+    panel.hidden = panel.dataset.productionSettingsPanel !== key;
+  });
+  root.querySelectorAll('[data-production-settings-target]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.productionSettingsTarget === key));
+  });
+}
+
 function updatePermissionSummaries(root) {
   const workspace = root?.querySelector('[data-permission-workspace]');
   if (!workspace) return;
@@ -180,8 +196,8 @@ function updatePermissionSummaries(root) {
     if (key === 'emission') { label.textContent = 'Liberado'; return; }
     if (key === 'production') {
       const enabled = Boolean(root.querySelector('[data-production-access-enabled]')?.checked);
-      const quantity = enabled ? visibleProductionRows(root).length : 0;
-      label.textContent = quantity ? `${quantity} ${quantity === 1 ? 'unidade' : 'unidades'}` : 'Sem acesso';
+      const quantity = enabled ? root.querySelectorAll('[data-production-area] [data-module-view]:checked').length : 0;
+      label.textContent = quantity ? `${quantity} ${quantity === 1 ? 'área' : 'áreas'}` : 'Sem acesso';
       return;
     }
     const panel = workspace.querySelector(`[data-permission-panel="${key}"]`);
@@ -256,8 +272,10 @@ function toggleProductionUnit(root, unit, active, flags = null) {
   if (!row) return;
   row.hidden = !active;
   if (flags) {
-    row.querySelector('[data-production-unit-fill]').checked = Boolean(flags.fill);
-    row.querySelector('[data-production-unit-summary]').checked = Boolean(flags.summary);
+    const fill = row.querySelector('[data-production-unit-fill]');
+    const summary = row.querySelector('[data-production-unit-summary]');
+    fill.checked = Boolean(flags.fill) && !fill.hasAttribute('data-unit-unavailable');
+    summary.checked = Boolean(flags.summary) && !summary.hasAttribute('data-unit-unavailable');
   }
   updateProductionPicker(root);
   syncProductionAccessDisabled(root);
@@ -276,10 +294,10 @@ function initializeProductionUnits(root, unit = 'PPT') {
   markProductionBaseUnit(root, unit);
   root.querySelectorAll('[data-production-unit-row]').forEach(row => {
     row.hidden = true;
-    row.querySelector('[data-production-unit-fill]').checked = true;
-    row.querySelector('[data-production-unit-summary]').checked = true;
+    row.querySelector('[data-production-unit-fill]').checked = false;
+    row.querySelector('[data-production-unit-summary]').checked = false;
   });
-  toggleProductionUnit(root, unit, true, { fill: true, summary: true });
+  toggleProductionUnit(root, unit, true, { fill: false, summary: false });
 }
 
 function collectProductionAccess(root = document) {
@@ -288,10 +306,12 @@ function collectProductionAccess(root = document) {
   const enabled = Boolean(master.checked);
   const unit_permissions = {};
   if (enabled) visibleProductionRows(root).forEach(row => {
+    const fill = row.querySelector('[data-production-unit-fill]');
+    const summary = row.querySelector('[data-production-unit-summary]');
     unit_permissions[row.dataset.productionUnitRow] = {
       view: true,
-      fill: Boolean(row.querySelector('[data-production-unit-fill]')?.checked),
-      summary: Boolean(row.querySelector('[data-production-unit-summary]')?.checked)
+      fill: Boolean(fill?.checked && !fill.disabled),
+      summary: Boolean(summary?.checked && !summary.disabled)
     };
   });
   return { enabled,
@@ -313,10 +333,13 @@ function validateProductionAccess(access) {
 function syncProductionAccessDisabled(root = document) {
   if (!root) return;
   const enabled = Boolean(root.querySelector('[data-production-access-enabled]')?.checked);
+  const fronts = Boolean(root.querySelector('[data-module-view="production_fronts"]')?.checked);
   root.querySelectorAll('[data-production-access-configure], [data-production-unit-picker], [data-production-add-unit], [data-production-unit-fill], [data-production-unit-summary], [data-production-remove-unit]').forEach(input => {
-    input.disabled = !enabled;
+    const unitAction = input.matches('[data-production-unit-fill], [data-production-unit-summary]');
+    input.disabled = !enabled || input.closest('label[hidden]') !== null || (unitAction && !fronts);
   });
   if (enabled) updateProductionPicker(root);
+  syncModuleAccessDisabled(root);
 }
 
 function resetCreateUserForm(form) {
@@ -325,25 +348,10 @@ function resetCreateUserForm(form) {
   // Recria somente a unidade base; evita herdar unidades de outro cadastro.
   initializeProductionUnits(form, form.querySelector('#quick-user-base-unit')?.value || 'PPT');
   syncProductionAccessDisabled(form);
-  // Usuários e equipamentos exigem liberação explícita; gestores delegados
-  // iniciam com os próprios limites, sem possibilidade de escalada.
-  form.querySelectorAll('[data-module-view]').forEach(view => {
-    const key = view.dataset.moduleView;
-    const explicit = key === 'users' || key === 'equipment';
-    if (explicit || key in DEPENDENT_MODULE_PERMISSIONS) view.checked = false;
-    else if (currentUser?.role !== 'admin' && typeof moduleAccess !== 'undefined') view.checked = Boolean(moduleAccess[key]?.view);
-    const edit = form.querySelector(`[data-module-edit="${key}"]`);
-    if (edit && (explicit || currentUser?.role !== 'admin')) {
-      edit.checked = !explicit && Boolean(typeof moduleAccess !== 'undefined' && moduleAccess[key]?.edit);
-    }
-  });
-  if (currentUser?.role !== 'admin') {
-    const master = form.querySelector('[data-production-access-enabled]');
-    if (master) master.checked = false;
-    syncProductionAccessDisabled(form);
-  }
-  syncModuleAccessDisabled(form);
+  form.querySelectorAll('[data-module-view], [data-module-edit]').forEach(input => { input.checked = false; });
+  syncProductionAccessDisabled(form);
   selectPermissionPanel(form, 'reports');
+  selectProductionSettings(form);
   setCreateStep(form, 'identity');
   updatePermissionSummaries(form);
   const status = document.querySelector('#user-create-status');
@@ -540,6 +548,7 @@ function applyAccessToForm(form, access, baseUnit = 'PPT') {
   Object.entries(unitPermissions).forEach(([unit, flags]) => toggleProductionUnit(form, unit, true, flags));
   updateProductionPicker(form);
   syncProductionAccessDisabled(form);
+  selectProductionSettings(form);
   updatePermissionSummaries(form);
 }
 
@@ -644,17 +653,19 @@ document.querySelector('#users-list')?.addEventListener('click', event => {
 for (const selector of ['#quick-user-form', '#user-access-form']) {
   const form = document.querySelector(selector);
   form?.addEventListener('change', event => {
-    if (event.target.matches('[data-production-access-enabled]')) syncProductionAccessDisabled(form);
+    if (event.target.matches('[data-production-access-enabled], [data-module-view="production_fronts"]')) syncProductionAccessDisabled(form);
     if (event.target.matches('[data-module-view], [data-module-edit]')) syncModuleAccessDisabled(form);
     if (event.target.matches('[data-permission-picker]')) selectPermissionPanel(form, event.target.value);
     updatePermissionSummaries(form);
   });
   form?.addEventListener('click', event => {
     const nav = event.target.closest('[data-permission-target]');
+    const productionSettings = event.target.closest('[data-production-settings-target]');
     const step = event.target.closest('[data-user-step-button]');
     const add = event.target.closest('[data-production-add-unit]');
     const remove = event.target.closest('[data-production-remove-unit]');
     if (nav) selectPermissionPanel(form, nav.dataset.permissionTarget);
+    if (productionSettings) selectProductionSettings(form, productionSettings.dataset.productionSettingsTarget);
     if (step) {
       if (step.dataset.userStepButton === 'permissions' && !validateCreateFields(form)) return;
       setCreateStep(form, step.dataset.userStepButton);
@@ -664,7 +675,7 @@ for (const selector of ['#quick-user-form', '#user-access-form']) {
     }
     if (event.target.closest('[data-user-step-back]')) setCreateStep(form, 'identity', true);
     if (add) toggleProductionUnit(form, form.querySelector('[data-production-unit-picker]')?.value, true,
-      { fill: true, summary: true });
+      { fill: false, summary: false });
     if (remove) toggleProductionUnit(form, remove.closest('[data-production-unit-row]')?.dataset.productionUnitRow, false);
   });
 }

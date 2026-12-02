@@ -305,6 +305,8 @@
 
 /* As áreas ficam acima do painel de acesso, mantendo todos os controles alcançáveis. */
 #user-access-modal { align-items: safe center; overflow-y: auto; scrollbar-width: none; }
+#user-access-modal::-webkit-scrollbar, .user-create-modal-body::-webkit-scrollbar { display: none; }
+.user-create-modal-body { scrollbar-width: none; }
 #user-access-modal .user-access-modal { max-height: none; }
 .user-access-modal .user-access-modal-body { overflow: visible; padding: 14px clamp(14px, 2vw, 22px); }
 .user-access-modal .user-permission-workspace { grid-template-columns: minmax(0, 1fr); gap: 10px; min-height: 0; }
@@ -320,6 +322,9 @@
 .user-access-modal .user-unit-toolbar { margin: 10px 0 6px; }
 .user-access-modal .user-unit-row { padding: 8px 10px; }
 .user-access-modal .user-unit-heading { margin-bottom: 6px; }
+.user-production-header, .user-production-settings-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.user-production-header { justify-content: space-between; }
+.user-production-settings-nav [aria-pressed="true"] { background: var(--data-alternate); color: var(--ink); font-weight: 800; }
 @media (min-width: 780px) {
   .user-access-modal .user-module-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .user-access-modal .user-module-row { flex-direction: column; align-items: flex-start; gap: 8px; }

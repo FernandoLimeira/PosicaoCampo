@@ -147,9 +147,10 @@ def list_catalog(user_id: int, *, unit_code: Any | None = None, include_inactive
         conditions = []
         if not include_inactive:
             conditions.append("f.is_active=1")
-        if unit:
-            conditions.append("EXISTS (SELECT 1 FROM production_service_front_units fu WHERE fu.service_front_id=f.id AND fu.unit_code=?)")
-            params.append(unit)
+        units = [unit] if unit else access["units"]
+        unit_placeholders = ",".join("?" for _ in units)
+        conditions.append(f"EXISTS (SELECT 1 FROM production_service_front_units fu WHERE fu.service_front_id=f.id AND fu.unit_code IN ({unit_placeholders}))")
+        params.extend(units)
         where = "WHERE " + " AND ".join(conditions) if conditions else ""
         rows = conn.execute(
             f"""
@@ -168,7 +169,8 @@ def list_catalog(user_id: int, *, unit_code: Any | None = None, include_inactive
                 f"SELECT service_front_id,unit_code FROM production_service_front_units WHERE service_front_id IN ({placeholders}) ORDER BY unit_code",
                 front_ids,
             ).fetchall():
-                units_by_front.setdefault(int(mapping["service_front_id"]), []).append(mapping["unit_code"])
+                if mapping["unit_code"] in access["units"]:
+                    units_by_front.setdefault(int(mapping["service_front_id"]), []).append(mapping["unit_code"])
             for row in rows:
                 group = by_group.get(int(row["group_id"]))
                 if not group:

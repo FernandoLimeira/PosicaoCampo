@@ -1175,9 +1175,54 @@ class PageTests(unittest.TestCase):
         self.assertEqual(response['status'], 200, response['body'])
         self.assertTrue(json.loads(response['body'])['access']['production']['permissions']['configure'])
 
+    def test_production_pages_and_api_are_restricted_to_the_granted_area(self):
+        from backend.models.module_access import MODULES
+
+        modules = {spec["key"]: {"view": False, "edit": False} for spec in MODULES}
+        modules["fert"]["view"] = True
+        access = {"enabled": True, "units": ["NRD", "RBR"], "permissions": {"fill": True, "summary": True}}
+        analyst = self.db.create_user("FertScopeOnly", "Test-password-42", role="analyst", module_access=modules, production_access=access)
+        cookie = f"{config.SESSION_COOKIE}={self.db.create_session(analyst['id'])}"
+        page = self.request('/producao/fertirrigacao', cookie=cookie)
+        self.assertEqual(page['status'], 200, page['body'])
+        html = page['body']
+        self.assertIn('href="/producao/fertirrigacao"', html)
+        self.assertIn('id="production-fert-fleet-modal"', html)
+        self.assertIn('data-report-unit="NRD"', html)
+        for unit in ('PPT', 'RBR', 'PST'):
+            self.assertNotIn(f'data-report-unit="{unit}"', html)
+        for path in ('/producao', '/producao/ordens-servico', '/producao/consultas', '/producao/cadastros'):
+            self.assertNotIn(f'href="{path}"', html)
+            self.assertEqual(self.request(path, cookie=cookie)['status'], 403)
+        for panel in ('entries', 'orders', 'queries', 'catalog'):
+            self.assertNotIn(f'id="production-{panel}-panel"', html)
+        for resource in ('catalog', 'statuses', 'operations', 'queries', 'service-orders', 'my-items', 'daily-summary', 'sector-base'):
+            self.assertEqual(self.request(f'/api/production/{resource}', cookie=cookie,
+                                          overrides={'QUERY_STRING': 'unit=NRD&sector=42&summary=1'})['status'], 403, resource)
+        self.assertEqual(self.request('/api/production/fert', cookie=cookie, overrides={'QUERY_STRING': 'unit=NRD&date=2026-10-16'})['status'], 200)
+        self.assertEqual(self.request('/api/production/fert', cookie=cookie, overrides={'QUERY_STRING': 'unit=PPT&date=2026-10-16'})['status'], 403)
+        self.assertEqual(self.request('/api/production/fert/equipment/1', cookie=cookie, method='PATCH', body={})['status'], 403)
+        emission = self.request('/emitir-posicao-global', cookie=cookie)['body']
+        self.assertNotIn('id="emit-global-production"', emission)
+
+        modules['fert']['view'] = False
+        modules['production_queries']['view'] = True
+        reply = self.request(f"/api/users/{analyst['id']}/access", role='admin', method='PUT',
+                             body={'access': {'modules': modules, 'production': access}})
+        self.assertEqual(reply['status'], 200, reply['body'])
+        self.assertEqual(self.request('/producao/fertirrigacao', cookie=cookie)['status'], 403)
+        self.assertEqual(self.request('/api/production/fert', cookie=cookie, overrides={'QUERY_STRING': 'unit=NRD'})['status'], 403)
+        queries = self.request('/producao/consultas', cookie=cookie)
+        self.assertEqual(queries['status'], 200)
+        self.assertNotIn('id="production-fert-panel"', queries['body'])
+        self.assertIn('href="/producao/consultas"', queries['body'])
+        self.assertEqual(self.request('/api/production/queries', cookie=cookie)['status'], 200)
+        self.assertEqual(self.request('/api/production/catalog', cookie=cookie, overrides={'QUERY_STRING': 'unit=NRD'})['status'], 403)
+
     def test_production_unit_permissions_are_enforced_by_http_routes(self):
         from backend.models.module_access import MODULES
         modules = {spec["key"]: {"view": False, "edit": False} for spec in MODULES}
+        modules["production_fronts"]["view"] = True
         created = self.db.create_user(
             "UnitMatrixAnalyst", "Test-password-42", role="analyst", base_unit="PPT",
             module_access=modules,

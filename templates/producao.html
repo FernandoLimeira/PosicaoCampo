@@ -24,6 +24,7 @@
   <div id="production-access-message" class="production-access-message" hidden></div>
 
   {# Lançamentos (/producao) e Ordem de serviço (/producao/ordens-servico) usam a mesma página. #}
+{% if 'production_fronts' in production_areas %}
   <div id="production-entries-panel" class="production-tab-panel"{% if page in ('service_orders', 'production_queries', 'production_catalog', 'production_fert') %} hidden{% endif %}>
   <div class="pdash-sector-bar">
     <form id="production-sector-form" class="pdash-sector-form" role="search" aria-label="Ordens de serviço por setor">
@@ -42,7 +43,7 @@
   <div class="production-view-bar">
     <nav id="production-group-tabs" class="pdash-group-tabs" aria-label="Filtrar grupos de operações" hidden></nav>
     <div class="production-toolbar-actions">
-      <button id="production-add-button" class="production-primary-button pdash-action" type="button">
+      <button id="production-add-button" class="production-primary-button pdash-action" type="button" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         <span>Adicionar frente</span>
       </button>
@@ -57,6 +58,8 @@
 
   </div>
 
+{% endif %}
+{% if 'production_orders' in production_areas %}
   <div id="production-orders-panel" class="production-tab-panel"{% if page != 'service_orders' %} hidden{% endif %}>
     <section id="production-orders-import" class="production-orders-import" hidden>
       <div>
@@ -106,6 +109,8 @@
       </div>
     </section>
   </div>
+{% endif %}
+{% if 'production_catalog' in production_areas %}
   <div id="production-catalog-panel" class="production-tab-panel production-catalog-panel"{% if page != 'production_catalog' %} hidden{% endif %}>
     <p id="production-catalog-readonly" class="production-access-message" hidden>Somente quem tem a configuração global da Produção pode alterar os cadastros.</p>
 
@@ -123,9 +128,9 @@
     <section id="production-config-pane" class="catalog-section" data-catalog-section="groups" role="tabpanel">
       <header class="catalog-section-header">
         <h2>Grupos, frentes e serviços</h2>
-        <button class="production-primary-button catalog-new" type="button" data-catalog-new="groups">+ Novo grupo</button>
+        <button class="production-primary-button catalog-new" type="button" data-catalog-new="groups" hidden>+ Novo grupo</button>
       </header>
-      <details id="production-group-editor" class="production-config-editor catalog-editor">
+      <details id="production-group-editor" class="production-config-editor catalog-editor" hidden>
         <summary class="production-config-editor-summary">
           <span id="production-group-editor-title">Adicionar grupo</span>
           <span class="production-config-editor-hint">Nome e ordem</span>
@@ -140,7 +145,7 @@
           </div>
         </form>
       </details>
-      <details id="production-front-editor" class="production-config-editor catalog-editor">
+      <details id="production-front-editor" class="production-config-editor catalog-editor" hidden>
         <summary class="production-config-editor-summary">
           <span id="production-front-editor-title">Nova frente / serviço</span>
         </summary>
@@ -167,8 +172,8 @@
       <header class="catalog-section-header">
         <h2>Escalas por responsável</h2>
         <div class="catalog-responsibility-buttons">
-          <button id="production-responsibility-add" class="production-primary-button catalog-new" type="button" data-catalog-new="responsibilities" data-responsibility-permission="edit_schedules" disabled>+ Cadastrar responsável</button>
-          <button id="production-responsibility-role-add" class="production-secondary-button catalog-new" type="button" data-catalog-new="responsibility-roles" data-responsibility-permission="edit_roles" disabled>+ Cadastrar cargo</button>
+          <button id="production-responsibility-add" class="production-primary-button catalog-new" type="button" data-catalog-new="responsibilities" data-responsibility-permission="edit_schedules" hidden disabled>+ Cadastrar responsável</button>
+          <button id="production-responsibility-role-add" class="production-secondary-button catalog-new" type="button" data-catalog-new="responsibility-roles" data-responsibility-permission="edit_roles" hidden disabled>+ Cadastrar cargo</button>
         </div>
       </header>
       <div id="production-responsibility-feedback" class="catalog-responsibility-feedback">
@@ -231,9 +236,9 @@
     <section class="catalog-section" data-catalog-section="operations" role="tabpanel" hidden>
       <header class="catalog-section-header">
         <div><h2>Operações</h2><p>Código da O.S., descrição e frente/serviço. As operações novas do arquivo de O.S. entram automaticamente.</p></div>
-        <button class="production-primary-button catalog-new" type="button" data-catalog-new="operations">+ Nova operação</button>
+        <button class="production-primary-button catalog-new" type="button" data-catalog-new="operations" hidden>+ Nova operação</button>
       </header>
-      <details id="production-operation-editor" class="production-config-editor catalog-editor">
+      <details id="production-operation-editor" class="production-config-editor catalog-editor" hidden>
         <summary class="production-config-editor-summary">
           <span id="production-operation-editor-title">Nova operação</span>
           <span class="production-config-editor-hint">Clique para preencher</span>
@@ -258,9 +263,9 @@
     <section id="production-status-config-pane" class="catalog-section" data-catalog-section="status" role="tabpanel" hidden>
       <header class="catalog-section-header">
         <div><h2>Status</h2><p>Opções do status do setor: nome, cor e ordem. A cor aparece na tabela e nos cartões de resumo.</p></div>
-        <button class="production-primary-button catalog-new" type="button" data-catalog-new="status">+ Novo status</button>
+        <button class="production-primary-button catalog-new" type="button" data-catalog-new="status" hidden>+ Novo status</button>
       </header>
-      <details id="production-status-editor" class="production-config-editor catalog-editor">
+      <details id="production-status-editor" class="production-config-editor catalog-editor" hidden>
         <summary class="production-config-editor-summary">
           <span id="production-status-editor-title">Novo status</span>
           <span class="production-config-editor-hint">Clique para preencher</span>
@@ -280,7 +285,9 @@
       <div id="production-status-list" class="production-config-list catalog-list" data-catalog-list="status"></div>
     </section>
   </div>
+{% endif %}
   {# Fertirrigação (Polo SP): dimensionamento de CVs por frente e frota. #}
+{% if 'fert' in production_areas %}
   <div id="production-fert-panel" class="production-tab-panel fert-panel"{% if page != 'production_fert' %} hidden{% endif %}>
     <div id="production-fert-message" class="production-access-message" hidden></div>
     <section id="production-fert-kpis" class="fert-kpis" aria-label="Resumo da fertirrigação"></section>
@@ -299,6 +306,8 @@
     </div>
   </div>
 
+{% endif %}
+{% if 'production_queries' in production_areas %}
   <div id="production-queries-panel" class="production-tab-panel"{% if page != 'production_queries' %} hidden{% endif %}>
     <section class="catalog-section">
       <header class="catalog-section-header">
@@ -308,10 +317,12 @@
       <div id="production-queries-list" class="production-queries-list"></div>
     </section>
   </div>
+{% endif %}
 </section>
 {% endblock %}
 
 {% block modals %}
+{% if 'fert' in production_areas %}
 <div id="production-fert-plan-modal" class="modal-backdrop" hidden>
   <section class="editor-modal fert-plan-modal" role="dialog" aria-modal="true" aria-labelledby="production-fert-plan-title">
     <header class="modal-header production-modal-header">
@@ -453,6 +464,8 @@
   </section>
 </div>
 
+{% endif %}
+{% if 'production_queries' in production_areas %}
 <div id="production-query-modal" class="modal-backdrop" hidden>
   <section class="editor-modal production-query-modal" role="dialog" aria-modal="true" aria-labelledby="production-query-modal-title">
     <header class="modal-header production-modal-header">
@@ -477,6 +490,8 @@
   </section>
 </div>
 
+{% endif %}
+{% if 'production_fronts' in production_areas %}
 <div id="production-sheet-modal" class="modal-backdrop" hidden>
   <section class="editor-modal production-sheet-modal" role="dialog" aria-modal="true" aria-labelledby="production-sheet-title">
     <header class="modal-header production-sheet-header">
@@ -532,6 +547,8 @@
   </section>
 </div>
 
+{% endif %}
+{% if 'production_fronts' in production_areas or 'production_orders' in production_areas %}
 <div id="production-order-modal" class="modal-backdrop" hidden>
   <section class="editor-modal production-order-modal" role="dialog" aria-modal="true" aria-labelledby="production-order-modal-title">
     <header class="modal-header production-modal-header">
@@ -546,6 +563,8 @@
   </section>
 </div>
 
+{% endif %}
+{% if 'production_fronts' in production_areas %}
 <div id="production-front-detail-modal" class="modal-backdrop" hidden>
   <section class="editor-modal production-order-modal" role="dialog" aria-modal="true" aria-labelledby="production-front-detail-title">
     <header class="modal-header production-modal-header">
@@ -569,7 +588,7 @@
         <p id="production-modal-subtitle" class="production-modal-subtitle" hidden></p>
       </div>
       <div class="production-modal-header-actions">
-        <a id="production-config-toggle" class="production-config-toggle" href="/producao/cadastros" hidden>Cadastros</a>
+        {% if 'production_catalog' in production_areas %}<a id="production-config-toggle" class="production-config-toggle" href="/producao/cadastros" hidden>Cadastros</a>{% endif %}
         <button class="modal-close" type="button" data-close-modal="production-entry-modal" aria-label="Fechar">×</button>
       </div>
     </header>
@@ -662,6 +681,7 @@
     </footer>
   </section>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

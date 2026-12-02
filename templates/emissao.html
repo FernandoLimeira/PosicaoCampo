@@ -37,7 +37,7 @@
       </div>
     </article>
 
-    {% if user.role == 'admin' or (user.production_access is defined and user.production_access.enabled) %}
+    {% if 'production_fronts' in production_areas %}
     <article class="emission-card">
       <div class="emission-card-copy">
         <span class="emission-card-kicker">Produção Agrícola</span>

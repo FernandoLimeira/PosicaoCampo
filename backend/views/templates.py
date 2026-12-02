@@ -6,7 +6,7 @@ from hashlib import sha256
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 
 from ..config import STATIC_DIR, TEMPLATE_DIR
-from ..models.module_access import MODULES
+from ..models.module_access import MODULES, production_pages
 from ..services.field_status import FIELD_STATUSES
 
 @lru_cache(maxsize=1)
@@ -40,7 +40,9 @@ environment = Environment(
 def render_template(name: str, *, user=None, page="login") -> bytes:
     if user is not None and "module_access" not in user:
         user = {**user, "module_access": {item["key"]: {"view": False, "edit": False} for item in MODULES}}
+    production = (user or {}).get("production_access", {})
+    pages = production_pages((user or {}).get("module_access", {}), production)
     return environment.get_template(name).render(
         user=user, page=page, asset_version=get_asset_version(), modules=MODULES,
-        field_statuses=FIELD_STATUSES,
+        field_statuses=FIELD_STATUSES, production_pages=pages, production_areas={entry[0] for entry in pages},
     ).encode("utf-8")

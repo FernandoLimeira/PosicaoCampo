@@ -19,7 +19,11 @@ MODULES = (
     {"key": "equipment", "name": "Equipamentos", "description": "Acesso próprio às frotas, situações e transferências do CTT. A consulta também está disponível pela Posição de Campo.", "edit": True, "group": "CTT"},
     {"key": "equipment_delete", "name": "Excluir equipamentos", "description": "Remover frotas do cadastro do CTT.", "edit": False, "group": "CTT"},
     {"key": "sacarose", "name": "Sacarose", "description": "Consultar e atualizar indicadores de sacarose.", "edit": True, "group": "CTT"},
+    {"key": "production_fronts", "name": "Frentes e serviços", "description": "Consultar os lançamentos. O preenchimento e o resumo são definidos por unidade.", "edit": False, "group": "Produção Agrícola"},
+    {"key": "production_orders", "name": "Ordem de serviço", "description": "Consultar o painel de O.S. A importação exige configuração global.", "edit": False, "group": "Produção Agrícola"},
     {"key": "fert", "name": "Fertirrigação", "description": "Painel, quadro de alocação dos CVs e configuração das frentes do Polo SP. Vale para PPT e NRD liberadas na Produção Agrícola.", "edit": True, "group": "Produção Agrícola"},
+    {"key": "production_queries", "name": "Consultas SQL", "description": "Consultar os comandos cadastrados. A edição exige configuração global.", "edit": False, "group": "Produção Agrícola"},
+    {"key": "production_catalog", "name": "Cadastros", "description": "Consultar grupos, frentes, responsáveis, operações e status. A edição exige configuração global.", "edit": False, "group": "Produção Agrícola"},
     {"key": "emission", "name": "Emissão Global", "description": "Emissão consolidada liberada para todos os analistas.", "edit": False, "group": "Emissão Global"},
     {"key": "sectors", "name": "Cadastro de Setores", "description": "Consultar, cadastrar, importar e excluir setores.", "edit": True, "group": "Cadastro de Setores"},
     {"key": "sectors_purge", "name": "Apagar base de setores", "description": "Apagar toda a base ou substituí-la ao importar o Excel. Requer a edição do cadastro.", "edit": False, "group": "Cadastro de Setores"},
@@ -27,8 +31,17 @@ MODULES = (
     {"key": "users", "name": "Usuários", "description": "Consultar contas ou administrar cadastros e acessos.", "edit": True, "group": "Usuários"},
 )
 MODULE_BY_KEY = {module["key"]: module for module in MODULES}
+PRODUCTION_PAGES = (
+    ("production_fronts", "production", "/producao", "Frentes e serviços", "production"),
+    ("production_orders", "service_orders", "/producao/ordens-servico", "Ordem de serviço", "service-orders"),
+    ("fert", "production_fert", "/producao/fertirrigacao", "Fertirrigação", "fert"),
+    ("production_queries", "production_queries", "/producao/consultas", "Consultas SQL", "sql"),
+    ("production_catalog", "production_catalog", "/producao/cadastros", "Cadastros", "catalog"),
+)
+PRODUCTION_AREA_KEYS = {module for module, *_ in PRODUCTION_PAGES}
+PRODUCTION_SCOPE_KEYS = PRODUCTION_AREA_KEYS - {"fert"}
 # Módulos que podem faltar no payload (integrações antigas); ausentes valem como negados.
-OPTIONAL_MODULE_KEYS = {"users", "sectors_purge", "fert", "equipment", "equipment_delete"}
+OPTIONAL_MODULE_KEYS = {"users", "sectors_purge", "fert", "equipment", "equipment_delete"} | PRODUCTION_SCOPE_KEYS
 MODULE_EDIT_DEPENDENCIES = {"sectors_purge": "sectors", "equipment_delete": "equipment"}
 # Módulos que existiam antes da personalização de acessos. Somente para eles
 # vale o acesso legado (ver e editar, exceto Usuários); é gravado de forma
@@ -65,10 +78,26 @@ MODULE_ROUTES = (
 )
 
 
-def landing_page(modules: dict, production_enabled: bool) -> str:
+def production_area_allowed(modules: dict, production: dict, area: str) -> bool:
+    units = production.get("units") or ()
+    return (bool(production.get("enabled") and units and modules.get(area, {}).get("view"))
+            and (area != "fert" or bool({"PPT", "NRD"}.intersection(units))))
+
+
+def production_pages(modules: dict, production: dict) -> list[tuple[str, str, str, str, str]]:
+    return [entry for entry in PRODUCTION_PAGES if production_area_allowed(modules, production, entry[0])]
+
+
+def landing_page(modules: dict, production: dict) -> str:
     # Módulos atribuídos têm prioridade sobre a emissão, que é universal.
+    areas = production_pages(modules, production)
     return next((route for key, route in MODULE_ROUTES if key != "emission" and modules[key]["view"]),
-                "/producao" if production_enabled else "/emitir-posicao-global")
+                areas[0][2] if areas else "/emitir-posicao-global")
+
+
+def legacy_production_scope(modules: dict, *, enabled: bool) -> dict:
+    general = enabled and not modules.get("fert", {}).get("view", False)
+    return {key: {"view": general, "edit": False} for key in PRODUCTION_SCOPE_KEYS}
 
 
 def normalize_module_access(payload: Any) -> dict[str, dict[str, bool]] | None:
@@ -77,7 +106,10 @@ def normalize_module_access(payload: Any) -> dict[str, dict[str, bool]] | None:
     if not isinstance(payload, dict) or not set(payload).issubset(MODULE_BY_KEY) or set(payload) - OPTIONAL_MODULE_KEYS != set(MODULE_BY_KEY) - OPTIONAL_MODULE_KEYS:
         raise ValueError("Envie as permissões de todos os módulos.")
     result = {}
+    scoped = bool(PRODUCTION_SCOPE_KEYS.intersection(payload))
     for key, spec in MODULE_BY_KEY.items():
+        if key in PRODUCTION_SCOPE_KEYS and not scoped:
+            continue  # Um cliente legado não apaga as áreas já configuradas.
         entry = payload.get(key, {"view": False, "edit": False})
         if not isinstance(entry, dict) or not isinstance(entry.get("view"), bool) or not isinstance(entry.get("edit"), bool):
             raise ValueError(f"Permissões inválidas: {spec['name']}.")
@@ -117,6 +149,10 @@ def module_access_from_conn(conn, user_id: int, *, role: str) -> dict[str, dict[
         result[key] = {"view": True if key == "emission" else view, "edit": view and edit and spec["edit"]}
     for key, parent in MODULE_EDIT_DEPENDENCIES.items():
         result[key]["view"] = result[key]["view"] and result[parent]["edit"]
+    if not PRODUCTION_SCOPE_KEYS.intersection(rows):
+        # Contas da Fertirrigação usavam a Produção apenas para vincular unidades.
+        # Os demais usuários legados mantêm as áreas gerais até a primeira configuração individual.
+        result.update(legacy_production_scope(result, enabled=bool("production" in rows and rows["production"]["can_view"])))
     return result
 
 
@@ -210,10 +246,13 @@ def save_full_user_access(user_id: int, payload: Any, *, actor_id: int) -> dict:
     with auth_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         _validate_manager(conn, user_id, actor_id)
+        role = conn.execute("SELECT role FROM users WHERE id=?", (user_id,)).fetchone()["role"]
+        if not PRODUCTION_SCOPE_KEYS.intersection(modules):
+            current = module_access_from_conn(conn, user_id, role=role)
+            modules.update({key: current[key] for key in PRODUCTION_SCOPE_KEYS})
         validate_delegated_grants(conn, actor_id, modules, production)
         write_module_access(conn, user_id, modules)
         write_user_access(conn, user_id, production)
-        role = conn.execute("SELECT role FROM users WHERE id=?", (user_id,)).fetchone()["role"]
         return {
             "modules": module_access_from_conn(conn, user_id, role=role),
             "production": _access_from_conn(conn, user_id, role=role),
@@ -280,11 +319,6 @@ def required_permission(path: str, method: str):
         return (("reports",), "view")
     if path == "/api/history" and method == "GET":
         return (("history",), "view")
-    # Fertirrigação: módulo próprio (as unidades continuam as liberadas na Produção Agrícola).
-    if path == "/api/production/fert" and method == "GET":
-        return (("fert",), "view")
-    if path.startswith("/api/production/fert/") and method in {"POST", "PUT", "DELETE"}:
-        return (("fert",), "edit")
     return None
 
 

@@ -3,7 +3,7 @@ from http import HTTPStatus
 from pathlib import Path
 
 from ...config import STATIC_DIR
-from ...models.module_access import user_can
+from ...models.module_access import PRODUCTION_PAGES, production_area_allowed, user_can
 from ..http import _file, _page, _redirect, _respond
 
 STATIC_ROOTS = {"css", "js", "assets"}
@@ -35,6 +35,7 @@ PUBLIC_STATIC_FILES = {
     ("assets", "login-field-sunrise-v1.png"),
     ("assets", "inter-variable-latin.woff2"),
 }
+PRODUCTION_PAGE_AREAS = {page: area for area, page, *_ in PRODUCTION_PAGES}
 
 
 def handle(req):
@@ -58,18 +59,16 @@ def handle(req):
             return _redirect(start_response, "/login")
         if path in {"/usuarios", "/usuarios/cadastro"} and not user_can(user, "users", "view"):
             return req.error(HTTPStatus.FORBIDDEN, "Sem acesso ao módulo Usuários.")
-        if path in {"/producao", "/producao/ordens-servico", "/producao/consultas", "/producao/cadastros",
-                    "/producao/fertirrigacao"} and not user.get("production_access", {}).get("enabled"):
-            return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso à Produção Agrícola.")
         page_key = PAGE_ROUTES[path][1]
-        if page_key == "production_fert" and not user_can(user, "fert"):
-            return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso à Fertirrigação.")
+        area = PRODUCTION_PAGE_AREAS.get(page_key)
+        if area and not production_area_allowed(user["module_access"], user["production_access"], area):
+            return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso a esta área da Produção Agrícola.")
         # Consultas SQL da Entrega CTT fazem parte do módulo Posição de Campo (CTT).
         if page_key == "delivery_queries" and not user_can(user, "dashboard"):
             return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso à Entrega CTT.")
         if page_key == "equipment" and not (user_can(user, "equipment") or user_can(user, "dashboard")):
             return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso aos Equipamentos do CTT.")
-        if page_key not in {"delivery_queries", "equipment", "production", "service_orders", "production_queries", "production_catalog", "production_fert", "users"} and not user_can(user, page_key):
+        if not area and page_key not in {"delivery_queries", "equipment", "users"} and not user_can(user, page_key):
             return req.error(HTTPStatus.FORBIDDEN, "Você não possui acesso a este módulo.")
         if path == "/usuarios/cadastro":
             return _redirect(start_response, "/usuarios?novo=1")

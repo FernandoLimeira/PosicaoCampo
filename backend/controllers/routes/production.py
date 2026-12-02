@@ -1,6 +1,7 @@
 """Produção Agrícola: acesso, status, catálogo, opções de setor e apontamentos diários."""
 from http import HTTPStatus
 
+from ...models.module_access import production_area_allowed, production_pages, user_can
 from ...models.service_orders import (
     require_service_order_import,
     delete_operation,
@@ -32,7 +33,6 @@ from ...models.production import (
     get_daily_summary as get_production_daily_summary,
     get_responsibility_catalog,
     get_rain_overview as get_production_rain_overview,
-    get_user_access as get_production_user_access,
     list_catalog as list_production_catalog,
     list_my_items as list_production_my_items,
     list_sector_base_entries as list_production_sector_base,
@@ -61,10 +61,37 @@ def _last_id(path):
     return value
 
 
+def _can_view_area(user, area):
+    return production_area_allowed(user["module_access"], user["production_access"], area)
+
+
+def _permitted_area(req) -> bool:
+    resource = req.path.removeprefix("/api/production/").split("/", 1)[0]
+    areas = {
+        "fert": ("fert",), "service-orders": ("production_orders",), "queries": ("production_queries",),
+        "catalog": ("production_catalog",), "statuses": ("production_catalog",), "operations": ("production_catalog",),
+        "my-items": ("production_fronts",), "daily-summary": ("production_fronts",), "rain-overview": ("production_fronts",),
+        "sector-base": ("production_fronts",), "sector-options": ("production_fronts",),
+    }.get(resource, ())
+    if req.method == "GET":
+        if req.path in {"/api/production/catalog", "/api/production/statuses"}:
+            areas += ("production_fronts",)
+        if req.path == "/api/production/service-orders" and req.param("summary") == "1" and req.param("sector", "").strip():
+            areas += ("production_fronts",)
+    user = req.user
+    if resource == "fert" and req.method != "GET" and not user_can(user, "fert", "edit"):
+        return False
+    return any(_can_view_area(user, area) for area in areas)
+
+
 def handle(req):
     path, method, user = req.path, req.method, req.user
     if not path.startswith("/api/production/"):
         return None
+    if not user:
+        return req.unauthorized()
+    if path != "/api/production/access" and not _permitted_area(req):
+        return req.error(HTTPStatus.FORBIDDEN, "Você não possui permissão para esta área da Produção Agrícola.")
 
     # Fertirrigação (Polo SP): painel, plano da frente, frota e raio setor × base.
     if path == "/api/production/fert" and method == "GET":
@@ -120,12 +147,15 @@ def handle(req):
     if path == "/api/production/service-orders" and method == "GET":
         if not user:
             return req.unauthorized()
-        return req.guarded(
-            lambda: req.json(HTTPStatus.OK, list_service_orders(user["id"], req.param("unit", ""), req.param("search"),
-                                                                summary=req.param("summary") == "1",
-                                                                sector=req.param("sector"), section=req.param("section"))),
-            bad_request=ValueError,
-        )
+        def orders():
+            data = list_service_orders(user["id"], req.param("unit", ""), req.param("search"),
+                                       summary=req.param("summary") == "1", sector=req.param("sector"),
+                                       section=req.param("section"), all_sections=req.param("all_sections") == "1")
+            if not _can_view_area(user, "production_orders"):
+                data = {"unit": data["unit"], "orders": data["orders"]}
+            return req.json(HTTPStatus.OK, data)
+
+        return req.guarded(orders, bad_request=ValueError)
 
     if path == "/api/production/service-orders/import" and method == "POST":
         if not user:
@@ -188,12 +218,9 @@ def handle(req):
         return req.guarded(operation, bad_request=(ValueError, TypeError, OverflowError))
 
     if path == "/api/production/access" and method == "GET":
-        if not user:
-            return req.unauthorized()
-        return req.guarded(
-            lambda: req.json(HTTPStatus.OK, {"access": get_production_user_access(user["id"])}),
-            bad_request=ValueError, forbidden=False,
-        )
+        access = user["production_access"]
+        areas = [entry[0] for entry in production_pages(user["module_access"], access)]
+        return req.json(HTTPStatus.OK, {"access": {**access, "areas": areas}})
 
     if path == "/api/production/statuses":
         if not user:
@@ -201,8 +228,10 @@ def handle(req):
 
         def statuses():
             if method == "GET":
-                include_inactive = req.param("include_inactive", "0") == "1"
-                return req.json(HTTPStatus.OK, list_production_statuses(user["id"], include_inactive=include_inactive))
+                can_view_catalog = _can_view_area(user, "production_catalog")
+                include_inactive = can_view_catalog and req.param("include_inactive", "0") == "1"
+                data = list_production_statuses(user["id"], include_inactive=include_inactive)
+                return req.json(HTTPStatus.OK, {**data, "can_configure": can_view_catalog and data["can_configure"]})
             if method == "POST":
                 status = save_production_status(user["id"], req.body())
                 return req.json(HTTPStatus.CREATED, {"ok": True, "status": status})
@@ -236,8 +265,10 @@ def handle(req):
 
         def catalog():
             unit_code = req.param("unit")
-            include_inactive = req.param("include_inactive", "0") == "1"
-            return req.json(HTTPStatus.OK, list_production_catalog(user["id"], unit_code=unit_code, include_inactive=include_inactive))
+            can_view_catalog = _can_view_area(user, "production_catalog")
+            include_inactive = can_view_catalog and req.param("include_inactive", "0") == "1"
+            data = list_production_catalog(user["id"], unit_code=unit_code, include_inactive=include_inactive)
+            return req.json(HTTPStatus.OK, {**data, "can_configure": can_view_catalog and data["can_configure"]})
 
         return req.guarded(catalog, bad_request=ValueError)
 

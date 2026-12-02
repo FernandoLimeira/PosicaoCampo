@@ -1,7 +1,8 @@
 {# Campos de autorização compartilhados pelo cadastro e pela gestão; nenhum estado é duplicado. #}
 {% macro module_row(module) %}
 {% set sensitive = module.key in ('sectors_purge', 'equipment_delete') %}
-<div class="user-module-row{% if sensitive %} is-sensitive{% endif %}" data-module-row="{{ module.key }}">
+{% set production_area = module.group == 'Produção Agrícola' %}
+<div class="user-module-row{% if sensitive %} is-sensitive{% endif %}" data-module-row="{{ module.key }}"{% if production_area %} data-production-area{% endif %}{% if user.role != 'admin' and not user.module_access[module.key].view %} hidden{% endif %}>
   <div class="user-module-description">
     <strong>{{ module.name }}{% if sensitive %} <em class="user-module-badge">Ação sensível</em>{% endif %}</strong>
     <small>{{ module.description }}</small>
@@ -9,8 +10,8 @@
     {% if module.key == 'equipment_delete' %}<small class="user-module-lock-hint">Libere “Editar” em Equipamentos para habilitar.</small>{% endif %}
   </div>
   <div class="user-module-controls">
-    <label><input type="checkbox" data-module-view="{{ module.key }}" {% if not sensitive and module.key not in ('users', 'fert', 'equipment') %}checked{% endif %} /><span>{% if sensitive %}Permitir{% else %}Consultar{% endif %}</span></label>
-    {% if module.edit %}<label><input type="checkbox" data-module-edit="{{ module.key }}" {% if module.key not in ('users', 'fert', 'equipment') %}checked{% endif %} /><span>{% if module.key == 'users' %}Gerenciar{% else %}Editar{% endif %}</span></label>{% endif %}
+    <label><input type="checkbox" data-module-view="{{ module.key }}" /><span>{% if sensitive %}Permitir{% else %}Consultar{% endif %}</span></label>
+    {% if module.edit %}<label{% if user.role != 'admin' and not user.module_access[module.key].edit %} hidden{% endif %}><input type="checkbox" data-module-edit="{{ module.key }}" /><span>{% if module.key == 'users' %}Gerenciar{% else %}Editar{% endif %}</span></label>{% endif %}
   </div>
 </div>
 {% endmacro %}
@@ -71,38 +72,43 @@
     {{ module_panel('Relatório', 'Escolha o que o analista pode consultar ou editar.', 'reports', mode) }}
     {{ module_panel('CTT', 'Configure os acessos de Posição de Campo, Sacarose e Equipamentos.', 'ctt', mode) }}
     <section class="user-permission-panel" data-permission-panel="production" aria-labelledby="permission-heading-{{ mode }}-production" hidden>
-      <header class="user-panel-heading"><span class="modal-kicker">Acesso por unidade</span><h3 id="permission-heading-{{ mode }}-production">Produção Agrícola</h3><p>Configure diferentes operações para cada unidade do analista.</p></header>
-      <div class="user-production-access" aria-label="Permissões da Produção Agrícola">
+      <header class="user-panel-heading"><h3 id="permission-heading-{{ mode }}-production">Produção Agrícola</h3><p>Escolha as áreas disponíveis e as unidades em que podem ser usadas.</p></header>
+      <div class="user-production-access user-production-header">
+        <label class="user-production-toggle"><input {% if mode == 'create' %}id="production-access-enabled"{% endif %} data-production-access-enabled type="checkbox" /><span><strong>Acessar Produção Agrícola</strong></span></label>
+        <div class="user-production-settings-nav" role="group" aria-label="Permissões da Produção Agrícola">
+          <button type="button" class="user-unit-add" data-production-settings-target="areas" aria-pressed="true">Áreas</button>
+          <button type="button" class="user-unit-add" data-production-settings-target="units" aria-pressed="false">Unidades</button>
+        </div>
+      </div>
+      <div class="user-production-access" data-production-settings-panel="units" hidden aria-label="Unidades da Produção Agrícola">
         <div class="user-production-top">
-          <label class="user-production-toggle"><input {% if mode == 'create' %}id="production-access-enabled"{% endif %} data-production-access-enabled type="checkbox" {% if mode == 'create' %}checked{% endif %}/><span><strong>Acessar Produção Agrícola</strong><small>Habilita a consulta às unidades vinculadas</small></span></label>
-          <label class="user-production-toggle user-production-configure"><input data-production-access-configure type="checkbox" /><span><strong>Configuração global</strong><small>Gerenciar frentes, grupos e status; requer as quatro unidades</small></span></label>
+          <label class="user-production-toggle user-production-configure"{% if not user.production_access.permissions.configure %} hidden{% endif %}><input data-production-access-configure type="checkbox" /><span><strong>Configuração global</strong><small>Permite alterações nas áreas autorizadas e exige as quatro unidades.</small></span></label>
         </div>
         <div class="user-unit-toolbar">
           <div><strong>Operações por unidade</strong><p>A unidade base inicia o cadastro. Adicione outras unidades e defina cada operação separadamente.</p></div>
           <div class="user-unit-add-control">
             <label class="user-visually-hidden" for="production-unit-picker-{{ mode }}">Unidade para adicionar</label>
             <select id="production-unit-picker-{{ mode }}" data-production-unit-picker aria-label="Unidade para adicionar">
-              {% for code, name in [('PPT','Paraguaçu Paulista'),('NRD','Narandiba'),('RBR','Rio Brilhante'),('PST','Passa Tempo')] %}<option value="{{ code }}">{{ code }} · {{ name }}</option>{% endfor %}
+              {% for code, name in [('PPT','Paraguaçu Paulista'),('NRD','Narandiba'),('RBR','Rio Brilhante'),('PST','Passa Tempo')] if code in user.production_access.units %}<option value="{{ code }}">{{ code }} · {{ name }}</option>{% endfor %}
             </select>
             <button type="button" data-production-add-unit class="user-unit-add">+ Adicionar</button>
           </div>
         </div>
         <div class="user-unit-list" data-production-unit-list>
-          {% for code, name in [('PPT','Paraguaçu Paulista'),('NRD','Narandiba'),('RBR','Rio Brilhante'),('PST','Passa Tempo')] %}
+          {% for code, name in [('PPT','Paraguaçu Paulista'),('NRD','Narandiba'),('RBR','Rio Brilhante'),('PST','Passa Tempo')] if code in user.production_access.units %}
           <div class="user-unit-row" data-production-unit-row="{{ code }}" hidden>
             <div class="user-unit-heading"><div><strong>{{ code }} <span data-unit-base-label hidden>· Base</span></strong><small>{{ name }}</small></div><button type="button" data-production-remove-unit aria-label="Remover {{ name }}">Remover</button></div>
             <div class="user-unit-operations">
               <span class="user-unit-view"><span aria-hidden="true">✓</span> Consultar</span>
-              <label><input type="checkbox" data-production-unit-fill checked /> Preencher frentes</label>
-              <label><input type="checkbox" data-production-unit-summary checked /> Resumo diário</label>
+              <label{% if not user.production_access.unit_permissions[code].fill %} hidden{% endif %}><input type="checkbox" data-production-unit-fill{% if not user.production_access.unit_permissions[code].fill %} data-unit-unavailable{% endif %} /> Preencher frentes</label>
+              <label{% if not user.production_access.unit_permissions[code].summary %} hidden{% endif %}><input type="checkbox" data-production-unit-summary{% if not user.production_access.unit_permissions[code].summary %} data-unit-unavailable{% endif %} /> Resumo diário</label>
             </div>
           </div>
           {% endfor %}
         </div>
         <p data-production-unit-empty class="user-unit-empty" hidden>Nenhuma unidade vinculada. Adicione a unidade base para permitir o acesso.</p>
       </div>
-      <div class="user-permission-section user-production-modules">
-        <div class="user-unit-toolbar"><div><strong>Módulos da Produção Agrícola</strong><p>Valem para as unidades liberadas acima (a Fertirrigação, para PPT e NRD).</p></div></div>
+      <div class="user-permission-section user-production-modules" data-production-settings-panel="areas">
         <div class="user-module-grid">{% for module in modules if module.group == 'Produção Agrícola' %}{{ module_row(module) }}{% endfor %}</div>
       </div>
     </section>

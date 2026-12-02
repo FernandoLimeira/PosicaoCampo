@@ -458,7 +458,7 @@ function sectorRow(sector, operation = '') {
   // A busca mostra apenas O.S. do setor digitado e esconde o cartão ao limpar.
   context.URLSearchParams = URLSearchParams;
   context.apiRequest = async url => {
-    assert.match(url, /service-orders\?unit=NRD&search=42/);
+    assert.match(url, /service-orders\?unit=NRD&sector=42&summary=1&all_sections=1/);
     return { orders: [{ number: '7001', sector: '42', section: '1', operation: '101', operation_name: 'Gradagem', plots: ['1'] },
       { number: '7002', sector: '420', section: '1', operation: '205', operation_name: 'Calagem', plots: [] }] };
   };

@@ -386,11 +386,11 @@ document.querySelector('#production-fert-cycle')?.addEventListener('keydown', ev
   openFertPlan(Number(event.target.dataset.fertFrontOpen));
 });
 
-document.addEventListener('report-unit-change', () => {
-  if (fertPageActive()) window.setTimeout(loadFertOverview, 0);
-});
 if (fertPageActive()) {
-  loadFertOverview();
+  document.addEventListener('production-page-ready', () => {
+    loadFertOverview();
+    document.addEventListener('report-unit-change', () => window.setTimeout(loadFertOverview, 0));
+  }, { once: true });
   // O ciclo anda com o relógio: redesenha a cada minuto só na tela (sem consultar o servidor).
   globalThis.setInterval?.(() => { if (fertData && document.visibilityState !== 'hidden') renderFertCycle(); }, 60000);
 }

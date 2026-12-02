@@ -33,7 +33,8 @@ function isCurrentProductionRequest(unit, epoch) {
 const PRODUCTION_REFRESH_WARNING = 'Os dados foram salvos, mas não foi possível atualizar a tela. Recarregue a página para ver a versão mais recente.';
 
 function allowedProductionUnits() {
-  return Array.isArray(productionAccess?.units) ? productionAccess.units : [];
+  const units = Array.isArray(productionAccess?.units) ? productionAccess.units : [];
+  return document.body?.dataset?.page === 'production_fert' ? units.filter(unit => FERT_UNITS.includes(unit)) : units;
 }
 
 function canFillProduction() {
@@ -41,12 +42,12 @@ function canFillProduction() {
 }
 
 function canConfigureProduction() {
-  return Boolean(productionAccess?.permissions?.configure);
+  return Boolean(productionAccess?.permissions?.configure && (productionAccess.areas?.includes('production_catalog') ?? true));
 }
 
 function updateProductionAccessMessage() {
   const message = document.querySelector('#production-access-message');
-  if (!message) return;
+  if (!message || document.body?.dataset?.page !== 'production') return;
   message.hidden = canFillProduction();
   if (!message.hidden) message.textContent = 'Esta unidade está liberada somente para consulta.';
 }
@@ -520,10 +521,12 @@ async function removeProductionItem(itemId) {
 }
 
 async function refreshProductionPage(unit = currentProductionUnit(), { keepFilters = false } = {}) {
+  const page = document.body?.dataset?.page;
+  setProductionContext(unit);
+  if (page && page !== 'production' && page !== 'production_catalog') return;
   const epoch = ++productionPageEpoch;
   productionItems = [];
   productionCatalog = { groups: [] };
-  setProductionContext(unit);
   // Ao salvar, remover ou atualizar a página, os filtros escolhidos não voltam para "Todos".
   if (!keepFilters) renderProductionFilters();
   renderProductionItems();
@@ -531,7 +534,7 @@ async function refreshProductionPage(unit = currentProductionUnit(), { keepFilte
     await Promise.all([loadProductionCatalog(unit, epoch), loadProductionStatuses()]);
     if (!isCurrentProductionRequest(unit, epoch)) return;
     renderStatusOptions(defaultStatusCode());
-    if (document.body?.dataset?.page !== 'production_catalog') await loadProductionItems(unit, epoch);
+    if (page !== 'production_catalog') await loadProductionItems(unit, epoch);
   } catch (error) {
     if (!isCurrentProductionRequest(unit, epoch)) return;
     throw error;
@@ -539,6 +542,10 @@ async function refreshProductionPage(unit = currentProductionUnit(), { keepFilte
 }
 
 async function initializeProductionPage() {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initializeProductionPage, { once: true });
+    return;
+  }
   const accessMessage = document.querySelector('#production-access-message');
   try {
     const unit = await loadProductionAccess();

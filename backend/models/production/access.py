@@ -157,11 +157,13 @@ def save_user_access(user_id: int, payload: Any, *, actor_id: int) -> dict[str, 
     with auth_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         # Import local: module_access depende deste módulo no nível superior.
-        from ..module_access import _validate_manager, validate_delegated_grants
+        from ..module_access import PRODUCTION_SCOPE_KEYS, _validate_manager, module_access_from_conn, validate_delegated_grants, write_module_access
         _validate_manager(conn, user_id, actor_id)
         target = conn.execute("SELECT role FROM users WHERE id=?", (user_id,)).fetchone()
         # O endpoint legado altera somente a Produção, não outros módulos.
         validate_delegated_grants(conn, actor_id, {}, access)
+        modules = module_access_from_conn(conn, user_id, role=target["role"])
+        write_module_access(conn, user_id, {key: modules[key] for key in PRODUCTION_SCOPE_KEYS})
         write_user_access(conn, user_id, access)
         return _access_from_conn(conn, user_id, role=target["role"])
 

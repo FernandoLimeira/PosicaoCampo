@@ -35,6 +35,16 @@ function finishDependencies(requests, unit) {
 }
 
 async function main() {
+  const boot = setup();
+  boot.context.document.readyState = 'loading';
+  let startProduction;
+  boot.context.document.addEventListener = (event, callback) => {
+    if (event === 'DOMContentLoaded') startProduction = callback;
+  };
+  await boot.context.initializeProductionPage();
+  assert.equal(boot.pending.length, 0, 'Os módulos registram seus eventos antes da consulta de acesso');
+  assert.equal(startProduction, boot.context.initializeProductionPage);
+
   // Items already in flight must not overwrite a different unit, even if they finish last.
   const t = setup();
   const older = t.context.refreshProductionPage('PPT');
@@ -119,12 +129,13 @@ async function main() {
   const feedback = context.document.querySelector('#production-responsibility-feedback');
   const retry = context.document.querySelector('#production-responsibility-retry');
   const load = context.loadProductionResponsibilities();
-  assert.equal(scheduleButton.hidden, false);
+  assert.equal(scheduleButton.hidden, true, 'A ação fica oculta até a autorização ser carregada');
   assert.equal(scheduleButton.disabled, true);
   assert.match(status.textContent, /Carregando/);
   const data = { roles: [{ id: 1, name: 'Encarregado', role_type: 'lead' }], rules: [] };
   catalog.pending.at(-1).resolve({ ...data, permissions: { edit_schedules: true, edit_roles: true } });
   await load;
+  assert.equal(scheduleButton.hidden, false);
   assert.equal(scheduleButton.disabled, false);
   assert.equal(roleButton.disabled, false);
   assert.equal(feedback.hidden, true);
@@ -132,6 +143,8 @@ async function main() {
   const restricted = context.loadProductionResponsibilities();
   catalog.pending.at(-1).resolve({ ...data, permissions: { edit_schedules: false, edit_roles: false } });
   await restricted;
+  assert.equal(scheduleButton.hidden, true);
+  assert.equal(roleButton.hidden, true);
   assert.equal(scheduleButton.disabled, true);
   assert.equal(roleButton.disabled, true);
   assert.match(status.textContent, /acesso de consulta/);
@@ -146,6 +159,8 @@ async function main() {
   catalog.pending.at(-1).resolve({ ...data, permissions: { edit_schedules: true, edit_roles: false } });
   await retried;
   assert.equal(retry.hidden, true);
+  assert.equal(scheduleButton.hidden, false);
+  assert.equal(roleButton.hidden, true);
   assert.equal(scheduleButton.disabled, false);
   assert.equal(roleButton.disabled, true);
   console.log('OK: responses from obsolete production units/epochs cannot replace current data.');

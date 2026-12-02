@@ -121,10 +121,10 @@ function canEditProductionResponsibility(action) {
 function renderProductionResponsibilityControls() {
   document.querySelectorAll('[data-responsibility-permission]').forEach(control => {
     const allowed = canEditProductionResponsibility(control.dataset.responsibilityPermission);
+    control.hidden = !allowed;
     if (control.tagName === 'BUTTON') {
       control.disabled = !allowed;
     } else {
-      control.hidden = !allowed;
       if (!allowed && control.open) control.open = false;
     }
   });

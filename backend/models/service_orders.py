@@ -155,7 +155,7 @@ def import_service_orders(user_id: int, unit_code: Any, records: list[dict[str, 
 
 
 def list_service_orders(user_id: int, unit_code: Any, search: Any = None, *, summary: bool = False,
-                        sector: Any = None, section: Any = None) -> dict[str, Any]:
+                        sector: Any = None, section: Any = None, all_sections: bool = False) -> dict[str, Any]:
     """O.S. da base única (todas as unidades). A busca é aplicada antes de ler o detalhe
     de cada O.S.; ``summary`` devolve só o resumo (sem as linhas do arquivo)."""
     unit = _normalize_unit(unit_code)
@@ -169,7 +169,7 @@ def list_service_orders(user_id: int, unit_code: Any, search: Any = None, *, sum
             location = {"sector": sector, "section": section}
             rows = [row for row in conn.execute(f"SELECT {columns} FROM production_service_orders WHERE sector_key=?",
                                                 (sector_key(sector),))
-                    if order_matches_entry(row, location, require_section=unit in SECTION_UNIT_CODES)]
+                    if order_matches_entry(row, location, require_section=unit in SECTION_UNIT_CODES and not all_sections)]
         last = conn.execute(
             """SELECT o.import_file, o.imported_at, COALESCE(u.name, 'Usuário removido') AS imported_by_name
                FROM production_service_orders o LEFT JOIN auth.users u ON u.id=o.imported_by
