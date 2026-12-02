@@ -10,12 +10,9 @@ const FERT_PARAM_FIELDS = [
   ['load_h', 'Carga na base', 'h']
 ];
 const FERT_REDUCED_TRATOS = ['TRATOS RUA MAE', 'TRATOS PLANTIO', 'TRATOS MEIOSI'];
-const FERT_EVENT_LABELS = { allocate: 'Alocado', move: 'Troca de frente', release: 'Saiu da frente', status: 'Situação', gas: 'Gás',
-  create: 'Cadastro', delete: 'Exclusão', dispatch: 'Saiu carregado', stage: 'Etapa' };
 let fertData = null;
 let fertEditing = null;
 let fertLoadSeq = 0;
-let fertFleetKind = 'truck';
 
 function fertPageActive() {
   return String(globalThis.location?.pathname || '').startsWith('/producao/fertirrigacao');
@@ -147,20 +144,6 @@ function renderFertFronts() {
     </tr>`;
   }).join('');
   document.querySelector('#production-fert-empty').hidden = fertData.fronts.length > 0;
-}
-
-function renderFertEvents() {
-  const box = document.querySelector('#production-fert-events');
-  if (!box) return;
-  const events = fertData.events;
-  box.innerHTML = `<header class="catalog-section-header"><div><h2>Movimentações do dia</h2>
-      <p class="fert-meta">Alocações, trocas de frente e mudanças de situação, com quem fez.</p></div></header>
-    ${events.length ? `<ol class="fert-events">${events.map(event => `<li>
-      <time>${escapeHtml(fertTime(event.created_at).slice(-5))}</time>
-      <strong>${escapeHtml(event.kind === 'truck' ? 'CV' : event.kind === 'tractor' ? 'Trator' : '')} ${escapeHtml(event.prefix)}</strong>
-      <span class="fert-event-type is-${escapeHtml(event.action)}">${escapeHtml(FERT_EVENT_LABELS[event.action] || event.action)}</span>
-      <span>${escapeHtml(event.detail)}</span><small>${escapeHtml(event.user)}</small></li>`).join('')}</ol>`
-    : '<p class="production-empty">Nenhuma movimentação hoje.</p>'}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -332,8 +315,6 @@ function renderFertOverview() {
   renderFertCycle();
   renderFertFronts();
   renderFertWeek();
-  renderFertBoard();
-  renderFertEvents();
 }
 
 function showFertMessage(message) {

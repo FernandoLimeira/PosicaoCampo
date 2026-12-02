@@ -101,15 +101,6 @@ function renderFertTeam() {
   renderFertPreview();
 }
 
-// Item da recomendação para a tela: "FERTILIZANTE SOLO H1 · 0,5 L/ha" (dose no padrão brasileiro).
-function fertRecLabel(label) {
-  const match = String(label).match(/^(.*) = ([\d.]+) (\S+)$/);
-  if (!match) return label;
-  const amount = Number(match[2]);
-  const unit = { M3: 'm³/ha', L: 'L/ha', KG: 'kg/ha' }[match[3]] || match[3];
-  return `${match[1]} · ${fertNumber(amount, amount % 1 ? (Math.round(amount * 10) === amount * 10 ? 1 : 2) : 0)} ${unit}`;
-}
-
 function fertOrderOption(front, number) {
   return front.orders.options?.find(item => item.order === number) || front.orders;
 }
@@ -158,12 +149,11 @@ function fertMathHtml(calc, { flow, radius, params }) {
     `<tr><th scope="row">${escapeHtml(label)}<small>${escapeHtml(how)}</small></th><td class="is-number">${escapeHtml(result)}</td></tr>`).join('')}</tbody></table>`;
 }
 
-// Prévia ao vivo: números no topo, conta passo a passo e linha de CVs no rodapé.
+// Atualiza a memória de cálculo e indica no rodapé o que falta preencher.
 function renderFertPreview() {
   const front = fertEditing;
-  const head = document.querySelector('#production-fert-plan-kpis');
   const foot = document.querySelector('#production-fert-plan-preview');
-  if (!front || !head) return;
+  if (!front) return;
   const state = fertFormState();
   const info = fertOrderOption(front, state.order);
   const flow = state.flow !== '' ? Number(state.flow) : info.flow_m3_ha ?? null;
@@ -171,11 +161,6 @@ function renderFertPreview() {
   const active = ids => ids.filter(id => fertData.equipment.find(item => item.id === id)?.working).length;
   const calc = fertCalculate({ tractors: active(state.tractors), trucks: active(state.trucks), flow, radius,
     tratos: info.tratos || '', params: state.params }, fertData.defaults);
-  // Seis indicadores do mesmo tamanho; o de CVs leva o saldo embaixo.
-  const kpi = (label, value, extra = '') => `<span class="fert-plan-kpi"><small>${escapeHtml(label)}</small><span class="fert-plan-kpi-value"><b>${value}</b>${extra}</span></span>`;
-  head.innerHTML = `${kpi('CVs alocados', `${calc.trucks} de ${calc.needed ?? '—'}`, fertBalanceHtml(calc.balance))}
-    ${kpi('Tratores na conta', calc.tractors)}${kpi('Área do dia', `${fertNumber(calc.yieldHa, 1)} ha`)}${kpi('Volume', `${fertNumber(calc.volume, 0)} m³`)}
-    ${kpi('Ciclo', calc.cycle !== null ? `${fertNumber(calc.cycle, 2)} h` : '—')}${kpi('Saída a cada', calc.interval !== null ? `${fertNumber(calc.interval, 0)} min` : '—')}`;
   const math = document.querySelector('#production-fert-plan-form [data-fert-plan-math]');
   if (math) math.innerHTML = fertMathHtml(calc, { flow, radius, params: state.params });
   // Obrigatórios para a necessidade de CVs (os outros têm o padrão da planilha): vermelho enquanto faltar.
@@ -214,12 +199,9 @@ function openFertPlan(frontId) {
     return input(key, `${label} (${unit})`, '', front.params[key], fertNumber(fertData.defaults[key], 2));
   };
   const many = orders.options?.length > 1;
-  form.innerHTML = `<div class="fert-plan-head">
-      <div class="fert-plan-place">
-        <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
-        <strong>Setor ${escapeHtml(front.sector || '—')}</strong>
-      </div>
-      <div class="fert-plan-kpis" id="production-fert-plan-kpis" aria-live="polite"></div>
+  form.innerHTML = `<div class="fert-plan-place">
+      <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
+      <strong>Setor ${escapeHtml(front.sector || '—')}</strong>
     </div>
     <div class="fert-plan-layout">
       <div class="fert-plan-column">

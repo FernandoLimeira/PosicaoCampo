@@ -259,7 +259,7 @@ document.querySelector('#production-fert-cv-body')?.addEventListener('change', a
   await fertAllocate(id, select.value);
   openFertCv(id);
 });
-// Barra do painel: "Alocar CV" e os popups de Frota, Semana, Dimensionamento e Movimentações.
+// Barra do painel: "Alocar CV" e os popups de Frota, Semana e Dimensionamento.
 document.querySelector('.fert-toolbar')?.addEventListener('click', event => {
   if (!fertData) return;
   if (event.target.closest('[data-fert-alloc-open]')) return openFertAlloc();

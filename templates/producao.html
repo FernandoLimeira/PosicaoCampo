@@ -287,13 +287,12 @@
     <div id="production-fert-views" class="fert-views">
       <div class="fert-view-bar">
         <div><h2>CVs indo e voltando</h2>
-          <p class="fert-meta">Posição estimada pelo ciclo de cada frente (sem GPS). Clique na frente para ver os detalhes e no CV para ver a ficha.</p></div>
+        </div>
         <div class="fert-toolbar" aria-label="Alocação, cadastros e consultas">
           <button id="production-fert-alloc-open" class="modal-button save" type="button" data-fert-alloc-open hidden>Alocar CV</button>
           <button class="production-secondary-button" type="button" data-fert-open="production-fert-fleet-modal">Frota</button>
           <button class="production-secondary-button" type="button" data-fert-open="production-fert-week-view-modal">Semana</button>
           <button class="production-secondary-button" type="button" data-fert-open="production-fert-fronts-modal">Dimensionamento</button>
-          <button class="production-secondary-button" type="button" data-fert-open="production-fert-events-modal">Movimentações</button>
         </div>
       </div>
       <section id="production-fert-cycle" class="catalog-section fert-cycle" aria-label="CVs indo e voltando por frente"></section>
@@ -431,29 +430,25 @@
   </section>
 </div>
 
-<div id="production-fert-events-modal" class="modal-backdrop" hidden>
-  <section class="editor-modal fert-view-modal" role="dialog" aria-modal="true" aria-labelledby="production-fert-events-title">
-    <header class="modal-header production-modal-header">
-      <div><span class="modal-kicker">Fertirrigação</span><h2 id="production-fert-events-title">Movimentações do dia</h2></div>
-      <button class="modal-close" type="button" data-close-modal="production-fert-events-modal" aria-label="Fechar">×</button>
-    </header>
-    <div class="fert-view-body"><section id="production-fert-events" class="fert-section-events" aria-label="Movimentações do dia"></section></div>
-  </section>
-</div>
-
 <div id="production-fert-fleet-modal" class="modal-backdrop" hidden>
   <section class="editor-modal fert-fleet-modal" role="dialog" aria-modal="true" aria-labelledby="production-fert-fleet-title">
     <header class="modal-header production-modal-header">
       <div>
         <span class="modal-kicker">Fertirrigação</span>
         <h2 id="production-fert-fleet-title">Frota</h2>
-        <p class="production-order-modal-context">Situação e gás de cada equipamento hoje e o cadastro de tratores e CVs.</p>
+        <p id="production-fert-fleet-context" class="production-order-modal-context"></p>
       </div>
       <button class="modal-close" type="button" data-close-modal="production-fert-fleet-modal" aria-label="Fechar">×</button>
     </header>
-    <div class="fert-view-body">
-      <section id="production-fert-board" class="fert-section-board" aria-label="Frota do dia"></section>
-      <div id="production-fert-fleet-body" class="fert-fleet-body"></div>
+    <div class="fert-view-body fert-fleet-content">
+      <div class="fert-fleet-tools">
+        <label class="field"><span>Buscar CV</span><input id="production-fert-fleet-search" type="search" placeholder="Prefixo ou frente" autocomplete="off" /></label>
+        <details id="production-fert-fleet-body" class="fert-fleet-registration" hidden>
+          <summary>Cadastrar CV</summary>
+          <div id="production-fert-fleet-form"></div>
+        </details>
+      </div>
+      <section id="production-fert-board" aria-label="CVs da unidade"></section>
     </div>
   </section>
 </div>
