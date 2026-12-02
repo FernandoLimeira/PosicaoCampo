@@ -8,14 +8,16 @@ antigo dela sem conferência (a tela mostra esse equipamento como disponível).
 from __future__ import annotations
 
 import sqlite3
+import time
 from typing import Any
 
 from ....services.fert_dimensioning import clean_params
+from ....services.front_identifiers import normalize_label
 from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import (
     EQUIPMENT_KINDS, MAX_EQUIPMENT, StatusCatalog, base_key, fert_access, fert_unit,
-    CYCLE_STAGES, front_names, log_event, parse_front_id, require_unit_front, set_stage, set_status, unit_equipment,
+    CYCLE_STAGES, cycle_stages, front_names, log_event, parse_front_id, require_unit_front, set_stage, set_status, unit_equipment,
 )
 from .sources import (
     OrderBook, fert_items, front_operations, plan_equipment, read_plans, save_sector_radius, sector_place,
@@ -233,6 +235,31 @@ def allocate_fert_equipment(user_id: int, payload: Any) -> dict[str, Any]:
     return {"ok": True, "moved": len(moved)}
 
 
+def save_fert_cycle_operation(user_id: int, payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError("Operação do ciclo inválida.")
+    unit = fert_unit(payload.get("unit_code"))
+    name = _clean_text(payload.get("name"), "o nome da operação", 60, required=True)
+    name_key = normalize_label(name)
+    phase = payload.get("phase")
+    if not isinstance(phase, str) or phase not in CYCLE_STAGES:
+        raise ValueError("Escolha uma fase do ciclo.")
+    if not name_key:
+        raise ValueError("Informe um nome válido para a operação.")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not fert_access(conn, user_id, unit, edit=True)["configure_cycle"]:
+            raise PermissionError("A configuração das etapas exige acesso à Fertirrigação em PPT e NRD.")
+        validate_actor(conn, user_id)
+        if any(normalize_label(stage["name"]) == name_key for stage in cycle_stages(conn).values()):
+            raise ValueError("Já existe uma etapa com esse nome.")
+        result = conn.execute(
+            "INSERT INTO production_fert_cycle_operations(name,name_key,phase,created_by,created_at) VALUES (?,?,?,?,?)",
+            (name, name_key, phase, user_id, int(time.time())),
+        )
+        return {"key": f"operation-{result.lastrowid}", "name": name, "phase": phase}
+
+
 def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
     """Etapa do CV no ciclo da frente (ficha do CV): carregando na base, indo carregado, descarregando
     na frente ou voltando vazio, com a hora. "Indo carregado" é uma saída da base: conta para o
@@ -243,12 +270,16 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
     work_date = _normalize_work_date(payload.get("work_date"))
     equipment_id = _ids([payload.get("equipment_id")], "equipamentos")[0]
     stage = payload.get("stage")
-    if stage not in CYCLE_STAGES:
+    if not isinstance(stage, str):
         raise ValueError("Etapa inválida.")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         fert_access(conn, user_id, unit, edit=True)
         validate_actor(conn, user_id)
+        stages = cycle_stages(conn)
+        selected = stages.get(stage)
+        if not selected:
+            raise ValueError("Etapa inválida.")
         item = next((entry for entry in unit_equipment(conn, unit) if entry["id"] == equipment_id), None)
         if not item or item["kind"] != "truck":
             raise ValueError("CV não encontrado na frota da unidade.")
@@ -261,10 +292,19 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
             raise ValueError(f"CV {item['prefix']} não está em nenhuma frente: aloque antes.")
         if item["cycle_stage"] == stage:
             return {"ok": True, "changed": False}
-        set_stage(conn, equipment_id, stage)
-        name = front_names(conn).get(owner, owner)
-        if stage == "loaded":
-            log_event(conn, unit, work_date, user_id, item, "dispatch", f"Saiu carregado para a {name}", front_id=owner)
+        previous_phase = stages.get(item["cycle_stage"], {}).get("phase")
+        phase = selected["phase"]
+        same_phase = previous_phase == phase and bool(item["cycle_stage_at"])
+        if same_phase:
+            conn.execute("UPDATE production_fert_equipment SET cycle_stage=? WHERE id=?", (stage, equipment_id))
         else:
-            log_event(conn, unit, work_date, user_id, item, "stage", f"{CYCLE_STAGES[stage]} · {name}")
+            set_stage(conn, equipment_id, stage)
+        name = front_names(conn).get(owner, owner)
+        if phase == "loaded" and not same_phase:
+            detail = f"Saiu carregado para a {name}"
+            if stage != "loaded":
+                detail += f" · {selected['name']}"
+            log_event(conn, unit, work_date, user_id, item, "dispatch", detail, front_id=owner)
+        else:
+            log_event(conn, unit, work_date, user_id, item, "stage", f"{selected['name']} · {name}")
     return {"ok": True, "changed": True}

@@ -1379,8 +1379,6 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-fuel.is-gas { background: #e3eef8; color: #2f6fa8; }
 .fert-gas { display: grid; grid-template-columns: auto auto; gap: 4px 8px; align-items: center; justify-content: start; }
 .fert-gas-input { display: inline-flex; align-items: center; gap: 3px; }
-.fert-gas-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fert-gas-form button { min-height: 32px; padding-inline: 9px; }
 .fert-gas-input input { width: 64px; min-height: 30px; padding: 0 6px; font-size: 13px; font-weight: 700; text-align: right; }
 .fert-gas-input em { color: var(--muted); font-size: 12px; font-style: normal; font-weight: 700; }
 .fert-gas-bar { --gas: 0%; grid-column: 1 / -1; display: block; width: 120px; height: 6px; border-radius: 999px;
@@ -1398,6 +1396,10 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-link { padding: 0; border: 0; background: transparent; color: #2f6fa8; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
 .fert-cv-modal { width: min(640px, calc(100vw - 30px)); }
 .fert-cv-body { display: grid; gap: 12px; padding: 16px 20px 18px; overflow-y: auto; }
+.fert-cycle-settings { padding-top: 8px; border-top: 1px solid var(--data-border); }
+.fert-cycle-settings > summary { font-size: 12px; font-weight: 800; cursor: pointer; }
+.fert-cycle-operation-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); align-items: end; gap: 8px; margin-top: 8px; }
+.fert-cycle-operation-form .field { min-width: 0; margin: 0; }
 
 /* Fertirrigação: planejamento da semana. */
 #production-fert-week[hidden] { display: none; }

@@ -19,6 +19,7 @@ from ...models.production.fert import (
     save_fert_stage,
     delete_fert_equipment,
     fert_overview,
+    save_fert_cycle_operation,
     save_fert_equipment,
     save_fert_plan,
     save_fert_settings,
@@ -109,6 +110,9 @@ def handle(req):
         if not user:
             return req.unauthorized()
         return req.guarded(lambda: req.json(HTTPStatus.OK, save_fert_stage(user["id"], req.body())))
+
+    if path == "/api/production/fert/cycle-operations" and method == "POST":
+        return req.guarded(lambda: req.json(HTTPStatus.CREATED, {"stage": save_fert_cycle_operation(user["id"], req.body())}))
 
     if path == "/api/production/fert/allocate" and method == "PUT":
         if not user:

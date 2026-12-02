@@ -165,6 +165,10 @@ const FERT_CYCLE_STAGES = {
   unloading: ['Descarregando na frente', 'is-unloading'], empty: ['Voltando vazio', 'is-empty']
 };
 
+function fertCycleStages() {
+  return fertData?.cycle_stages || Object.entries(FERT_CYCLE_STAGES).map(([key, [name]]) => ({ key, name, phase: key }));
+}
+
 // Etapas do ciclo da frente (horas), na ordem: base (carregamento), ida, frente (tempo auxiliar:
 // descarregar e manobrar) e volta. Somadas dão o ciclo da planilha.
 function fertCycleLegs(front, defaults) {
@@ -183,13 +187,15 @@ function fertCyclePositions(front, defaults, now = new Date()) {
   if (!plan) return null;
   const trucks = fertData.equipment.filter(item => front.trucks.includes(item.id) && item.working)
     .sort(compareFertPrefixes);
+  const stages = new Map(fertCycleStages().map(item => [item.key, item]));
   const nowSeconds = now.getTime() / 1000;
   return { ...plan, trucks: trucks.map(truck => {
-    const stage = FERT_CYCLE_STAGES[truck.cycle_stage] ? truck.cycle_stage : 'loading';
+    const selected = stages.get(truck.cycle_stage) || stages.get('loading');
+    const stage = selected.phase;
     const elapsed = truck.cycle_stage_at ? Math.max(0, (nowSeconds - truck.cycle_stage_at) / 3600) : 0;
     const length = plan.legs[stage] || 0;
     const left = Math.round((length - elapsed) * 60);
-    return { truck, stage, since: truck.cycle_stage_at || 0, progress: length > 0 ? Math.min(1, elapsed / length) : 1,
+    return { truck, stage, stageName: selected.name, since: truck.cycle_stage_at || 0, progress: length > 0 ? Math.min(1, elapsed / length) : 1,
       minutesLeft: Math.max(0, left), lateMinutes: truck.cycle_stage_at ? Math.max(0, -left) : 0 };
   }) };
 }
@@ -232,7 +238,7 @@ function fertTripsFor(item, front) {
 
 // Etapa do CV no ciclo e quanto falta: "Indo carregado · chega na frente em 12 min" (ou atrasado).
 function fertStageText(item) {
-  const label = FERT_CYCLE_STAGES[item.stage][0];
+  const label = item.stageName || FERT_CYCLE_STAGES[item.stage][0];
   if (!item.since) return `${label} · sem hora informada`;
   if (item.lateMinutes > 0) {
     const late = { loaded: 'devia ter chegado na frente', empty: 'devia ter chegado na base', loading: 'devia ter saído da base' }[item.stage]

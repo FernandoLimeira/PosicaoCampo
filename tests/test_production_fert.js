@@ -51,6 +51,12 @@ assert.equal(cycle.trucks[0].minutesLeft, Math.round((42 / 29.7 - 0.5) * 60));
 assert.equal(cycle.trucks[1].lateMinutes, Math.round((2 - 42 / 35.4) * 60));
 assert.match(context.fertStageText(cycle.trucks[1]), /devia ter chegado na base há/);
 assert.equal(context.fertStageText(cycle.trucks[2]), 'Carregando na base · sem hora informada');
+vm.runInContext(`fertData.cycle_stages = [...fertCycleStages(), { key: 'operation-1', phase: 'loaded', name: 'Conferência da carga' }];
+  fertData.equipment[0].cycle_stage = 'operation-1';`, context);
+const customStage = context.fertCyclePositions(front, defaults, now).trucks[0];
+assert.equal(customStage.stage, 'loaded');
+assert.match(context.fertStageText(customStage), /^Conferência da carga · chega na frente/);
+close(customStage.progress, cycle.trucks[0].progress, 'operação mantém a previsão da fase de ida');
 assert.equal(context.fertCyclePositions({ radius_km: null, trucks: [], params: {} }, defaults, now), null);
 // Controle de envio: próximo = último envio + "saída a cada".
 const sendFront = minutes => ({ calc: { balance: -2 }, last_sent_at: at(40), next_send_at: at(40) + minutes * 60 });
@@ -150,8 +156,10 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   const elements = { '#production-fert-board': board, '#production-fert-fleet-search': search, '#production-fert-cv-body': detail,
     '#production-fert-cv-title': {}, '#production-fert-cv-context': {}, '#production-fert-equipment-form': form,
     '#production-fert-fleet-body': registration };
+  const gasPanels = ['fleet', 'detail'].map(fertGasView => ({ dataset: { fertGasView }, querySelector: () => null, querySelectorAll: () => [] }));
   const ctx = vm.createContext({
-    document: { querySelector: selector => elements[selector] ?? null, addEventListener() {} },
+    document: { querySelector: selector => elements[selector] ?? null,
+      querySelectorAll: selector => selector === '[data-fert-gas-equipment="1"]' ? gasPanels : [], addEventListener() {} },
     openModal: id => assert.equal(id, 'production-fert-cv-modal'),
     closeModal: id => assert.equal(id, 'production-fert-fleet-modal'),
     FormData: function (form) {
@@ -175,18 +183,21 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   ctx.renderFertRegistry();
   assert.match(board.innerHTML, /CVs[\s\S]+data-fert-cv="1"[\s\S]+53 m³ · Biometano[\s\S]+data-fert-edit="1"[\s\S]+Tratores[\s\S]+42001[\s\S]+data-fert-edit="3"/);
   assert.match(board.innerHTML, /Gás: ≈ 60,0 kg de 100 kg/);
-  assert.match(board.innerHTML, /data-fert-gas-form[\s\S]+value="60"[\s\S]+data-fert-gas="1"/);
+  assert.match(board.innerHTML, /value="60" data-fert-gas="1"/);
   assert.doesNotMatch(board.innerHTML, /data-fert-status|data-fert-gas="2"|data-fert-gas="3"|FT\.54|Ana|Conferido/);
   search.value = 'trator';
   handlers.input();
   assert.deepEqual(rows.map(row => row.hidden), [true, true, false]);
   await handlers.click({ target: { closest: selector => selector === '[data-fert-cv]' ? { dataset: { fertCv: '1' } } : null } });
-  assert.match(detail.innerHTML, /data-fert-status="1"[\s\S]+data-fert-gas="1"/);
-  assert.match(detail.innerHTML, /Salvar nível[\s\S]+≈ 60,0 kg de 100 kg/);
+  assert.match(detail.innerHTML, /Gás no tanque[\s\S]+data-fert-gas="1"[\s\S]+≈ 60,0 kg de 100 kg[\s\S]+data-fert-status="1"/);
+  assert.doesNotMatch(board.innerHTML + detail.innerHTML, /Salvar nível/);
   assert.doesNotMatch(detail.innerHTML, /Última mudança|Recomendação que está levando/);
 
   let request;
-  ctx.apiRequest = async (path, options) => { request = { path, method: options.method, data: JSON.parse(options.body) }; };
+  ctx.apiRequest = async (path, options) => {
+    request = { path, method: options.method, data: JSON.parse(options.body) };
+    return { equipment: { gas_level_pct: request.data.gas_level_pct } };
+  };
   ctx.showToast = () => {};
   ctx.loadFertOverview = async () => {};
   await handlers.click({ target: { closest: selector => selector === '[data-fert-edit]' ? { dataset: { fertEdit: '1' } } : null } });
@@ -201,22 +212,39 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   inputs.gas_tank_capacity.value = '120,5';
   await handlers['register-submit']({ target: form, preventDefault() {} });
   assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_tank: { capacity: '120,5', unit: 'kg' } });
-  const gasReading = { value: '72.5', dataset: { fertGas: '1' }, reportValidity: () => true };
-  const gasForm = { matches: () => true, closest: () => null,
-    querySelector: selector => selector === '[data-fert-gas]' ? gasReading : {} };
-  await handlers.submit({ type: 'submit', target: gasForm, preventDefault() {} });
-  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_level_pct: '72.5' });
+  let blurred = false;
+  const gasReading = { value: '72.5', defaultValue: '60', dataset: { fertGas: '1' }, reportValidity: () => true,
+    matches: selector => selector === '[data-fert-gas]', closest(selector) { return this.matches(selector) ? this : null; },
+    blur() { blurred = true; } };
+  handlers['detail-keydown']({ key: 'Enter', target: gasReading, preventDefault() {} });
+  assert.equal(blurred, true);
+  await handlers.change({ target: gasReading });
+  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_level_pct: 72.5 });
+  gasPanels.forEach(panel => assert.match(panel.innerHTML, /72,5 kg de 100 kg/));
   gasReading.value = '0';
-  await handlers['detail-submit']({ type: 'submit', target: gasForm, preventDefault() {} });
-  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_level_pct: '0' });
+  await handlers['detail-change']({ target: gasReading });
+  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_level_pct: 0 });
+  const savedReading = request;
+  gasReading.value = '';
+  gasReading.defaultValue = '0';
+  await handlers['detail-change']({ target: gasReading });
+  assert.equal(request, savedReading);
   inputs.kind.value = 'tractor';
   handlers['register-change']({ target: { name: 'kind', form } });
   inputs.prefix.value = '42002';
   await handlers['register-submit']({ target: form, preventDefault() {} });
   assert.deepEqual(request, { path: '/api/production/fert/equipment', method: 'POST',
     data: { unit_code: 'NRD', work_date: '2026-11-27', kind: 'tractor', prefix: '42002', notes: '' } });
-  vm.runInContext('fertData.permissions.edit = false;', ctx);
+  vm.runInContext(`fertData.permissions.configure_cycle = true;
+    fertData.cycle_stages = [...fertCycleStages(), { key: 'operation-1', name: 'Conferência da carga', phase: 'loaded' }];
+    Object.assign(fertData.equipment[0], { working: true, cycle_stage: 'operation-1' });`, ctx);
+  ctx.openFertCv(1);
+  assert.match(detail.innerHTML, /data-fert-stage="operation-1" aria-pressed="true">Conferência da carga/);
+  assert.match(detail.innerHTML, /Configurar etapas[\s\S]+disponíveis em PPT e NRD/);
+  vm.runInContext('fertData.permissions = { edit: false, configure_cycle: false };', ctx);
+  ctx.openFertCv(1);
+  assert.doesNotMatch(detail.innerHTML, /Configurar etapas|data-fert-gas="/);
   ctx.renderFertRegistry();
-  assert.doesNotMatch(board.innerHTML, /data-fert-edit|data-fert-delete|data-fert-gas-form/);
-  assert.match(board.innerHTML, /Gás: 60% do tanque · ≈ 60,0 kg de 100 kg/);
+  assert.doesNotMatch(board.innerHTML, /data-fert-edit|data-fert-delete|data-fert-gas="/);
+  assert.match(board.innerHTML, /Gás: 0% do tanque · ≈ 0,0 kg de 100 kg/);
 });

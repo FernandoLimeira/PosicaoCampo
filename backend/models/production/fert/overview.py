@@ -11,7 +11,7 @@ from ....services.front_identifiers import natural_key
 from ...storage import connection
 from ..common import _normalize_work_date
 from .common import (
-    EQUIPMENT_KINDS, StatusCatalog, base_key, fert_access, fert_unit, plan_params, unit_equipment,
+    EQUIPMENT_KINDS, StatusCatalog, base_key, cycle_stages, fert_access, fert_unit, plan_params, unit_equipment,
 )
 from .sources import OrderBook, base_options, fert_items, front_operations, read_plans, sector_place
 from .week import week_plan
@@ -23,7 +23,7 @@ def _source(planned: Any, value: Any, fallback: str) -> str:
 
 def _front(conn: sqlite3.Connection, unit: str, selected_date: str, front_id: int, entry: dict[str, Any],
            plan: dict[str, Any], orders: dict[str, Any], by_id: dict[int, dict[str, Any]]) -> dict[str, Any]:
-    bases = base_options(conn, unit, entry["sector"])
+    bases = base_options(conn, entry["sector"])
     with_radius = [option for option in bases if option["radius_km"] is not None]
     base = plan.get("base") or (with_radius[0]["base"] if len(with_radius) == 1 else "")
     table_radius = next((option["radius_km"] for option in bases if base_key(option["base"]) == base_key(base)), None)
@@ -121,8 +121,9 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
             (unit, selected_date),
         )]
         week = week_plan(conn, unit, selected_date, fronts, plans, book)
+        stages = list(cycle_stages(conn).values())
     return {
         "unit": unit, "work_date": selected_date, "fronts": fronts, "totals": totals(fronts),
         "equipment": equipment, "fleet": fleet, "statuses": catalog.options(), "events": events, "defaults": DEFAULTS, "week": week,
-        "permissions": {"edit": access["edit"]},
+        "cycle_stages": stages, "permissions": {"edit": access["edit"], "configure_cycle": access["configure_cycle"]},
     }

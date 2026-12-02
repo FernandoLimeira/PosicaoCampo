@@ -127,7 +127,7 @@ class FertTests(unittest.TestCase):
         # Bases: as da unidade (com o raio quando a tabela tem) e as do raio importado.
         ft56 = self.front(overview, 1)
         self.assertEqual([(item["base"], item["radius_km"]) for item in ft56["base_options"]],
-                         [("SANTA CRUZ", 44.98), ("BIÉ", 55.84), ("CASA BRANCA", None)])
+                         [("SANTA CRUZ", 44.98), ("BIÉ", 55.84), ("CASA BRANCA", None), ("RAPOSO", None), ("USINA", None)])
         # Setor com duas bases com raio: não escolhe sozinho (raio pendente).
         self.assertEqual((ft56["base"], ft56["radius_km"], ft56["calc"]["trucks_needed"]), ("", None, None))
         self.assertEqual(overview["totals"]["incomplete"], 2)
@@ -424,7 +424,7 @@ class FertTests(unittest.TestCase):
             fert.save_fert_equipment(self.viewer["id"], {"unit_code": "NRD", "kind": "truck", "prefix": "700"})
         with self.assertRaisesRegex(ValueError, "Polo SP"):
             fert.fert_overview(self.admin["id"], "PST", DAY)
-        self.assertEqual(fert.fert_overview(self.viewer["id"], "NRD", DAY)["permissions"], {"edit": False})
+        self.assertEqual(fert.fert_overview(self.viewer["id"], "NRD", DAY)["permissions"], {"edit": False, "configure_cycle": False})
         self.equipment("truck", "612")
         with self.assertRaisesRegex(ValueError, "O CV 612 já está cadastrado"):
             self.equipment("truck", "612")
@@ -560,6 +560,28 @@ class FertTests(unittest.TestCase):
         return fert.save_fert_stage(self.user["id"], {"unit_code": "NRD", "work_date": DAY,
                                                       "equipment_id": equipment_id, "stage": stage})
 
+    def test_shared_cycle_operation_reuses_the_phase_and_send_clock(self):
+        params = {"unit_code": "NRD", "name": "Conferência da carga", "phase": "loaded"}
+        with self.assertRaises(PermissionError):
+            fert.save_fert_cycle_operation(self.user["id"], params)
+        custom = fert.save_fert_cycle_operation(self.admin["id"], {**params, "unit_code": "PPT"})
+        with self.assertRaisesRegex(ValueError, "Já existe"):
+            fert.save_fert_cycle_operation(self.admin["id"], {**params, "name": "conferencia da carga"})
+        for unit in ("PPT", "NRD"):
+            self.assertIn(custom, fert.fert_overview(self.admin["id"], unit, DAY)["cycle_stages"])
+
+        truck = self.equipment("truck", "612")
+        self.plan(0, tractors=[self.equipment("tractor", "846")])
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_000):
+            self.allocate(truck, 0)
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_060):
+            self.stage(truck, custom["key"])
+        overview = self.overview()
+        cv = next(item for item in overview["equipment"] if item["id"] == truck)
+        self.assertEqual((cv["cycle_stage"], cv["cycle_stage_at"]), (custom["key"], 1_000_000))
+        self.assertEqual(self.front(overview, 0)["last_sent_at"], 1_000_000)
+        self.assertTrue(any(event["action"] == "stage" and custom["name"] in event["detail"] for event in overview["events"]))
+
     def test_cv_stage_and_send_control(self):
         # Alocar = o CV sai da base carregado para a frente: etapa "indo carregado" e conta como envio.
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
@@ -627,14 +649,14 @@ class FertTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "acesso à Fertirrigação"):
             self.equipment("truck", "700")
         self.grant_fert(self.user["id"], edit=False)
-        self.assertEqual(self.overview()["permissions"], {"edit": False})
+        self.assertEqual(self.overview()["permissions"], {"edit": False, "configure_cycle": False})
         with self.assertRaisesRegex(PermissionError, "somente para consulta na Fertirrigação"):
             self.plan(0, params={"base": "SANTA CRUZ"})
         self.grant_fert(self.user["id"], edit=True)
-        self.assertEqual(self.overview()["permissions"], {"edit": True})
+        self.assertEqual(self.overview()["permissions"], {"edit": True, "configure_cycle": False})
         with self.assertRaisesRegex(PermissionError, "PPT não está liberada"):
             fert.fert_overview(self.user["id"], "PPT", DAY)
-        self.assertEqual(fert.fert_overview(self.admin["id"], "NRD", DAY)["permissions"], {"edit": True})
+        self.assertEqual(fert.fert_overview(self.admin["id"], "NRD", DAY)["permissions"], {"edit": True, "configure_cycle": True})
 
     def test_stale_equipment_table_is_upgraded(self):
         # Banco de uma versão intermediária: frota sem situação/gás. Vazia, é recriada.

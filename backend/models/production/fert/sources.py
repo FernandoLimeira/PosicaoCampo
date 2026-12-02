@@ -170,13 +170,13 @@ def _apply_components(detail: dict[str, Any], lines: list[dict[str, Any]]) -> No
         f"{normalize_label(name).upper()}={amount:g}{unit}" for name, amount, unit in sorted(components.values()))
 
 
-def base_options(conn: sqlite3.Connection, unit: str, sector: str) -> list[dict[str, Any]]:
-    """Bases da unidade e as que já têm raio para o setor, com o raio de cada uma."""
+def base_options(conn: sqlite3.Connection, sector: str) -> list[dict[str, Any]]:
+    """Bases disponíveis para PPT e NRD, com o raio de cada base até o setor."""
     _, sector_key = _keys()
     rows = conn.execute("SELECT base,radius_km FROM production_fert_radius WHERE sector_key=?",
                         (sector_key(sector),)).fetchall()
     radius = {base_key(row["base"]): row["radius_km"] for row in rows}
-    names = {base_key(name): name for name in FERT_BASES.get(unit, ())}
+    names = {base_key(name): name for bases in FERT_BASES.values() for name in bases}
     for row in rows:
         names.setdefault(base_key(row["base"]), row["base"])
     options = [{"base": name, "radius_km": radius.get(key)} for key, name in names.items()]

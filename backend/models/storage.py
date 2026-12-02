@@ -25,7 +25,7 @@ PRODUCTION_TABLES = (
     "production_user_items", "production_daily_entries", "production_daily_summaries",
     "production_service_orders", "production_operations", "production_sql_queries",
     "production_fert_equipment", "production_fert_radius", "production_fert_plans", "production_fert_events",
-    "production_fert_week", "production_fert_settings",
+    "production_fert_week", "production_fert_settings", "production_fert_cycle_operations",
 )
 DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_statuses", "field_equipment_orders", "field_weighings", "field_sql_queries") + PRODUCTION_TABLES
 USER_REFERENCES = (
@@ -50,7 +50,7 @@ OPTIONAL_USER_REFERENCES = (
     ("production_fert_radius", "imported_by"), ("production_fert_plans", "updated_by"),
     ("production_fert_equipment", "status_changed_by"), ("production_fert_events", "created_by"),
     ("production_fert_equipment", "gas_updated_by"), ("production_fert_week", "updated_by"),
-    ("production_fert_settings", "updated_by"),
+    ("production_fert_settings", "updated_by"), ("production_fert_cycle_operations", "created_by"),
 )
 ALL_USER_REFERENCES = USER_REFERENCES + OPTIONAL_USER_REFERENCES
 _INIT_LOCK = threading.Lock()
@@ -669,6 +669,16 @@ def _create_production_tables(conn):
             budget_radius_km REAL NOT NULL DEFAULT 30,
             updated_by INTEGER,
             updated_at INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS main.production_fert_cycle_operations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL UNIQUE,
+            phase TEXT NOT NULL CHECK (phase IN ('loading', 'loaded', 'unloading', 'empty')),
+            created_by INTEGER,
+            created_at INTEGER NOT NULL
         )
         """,
         "CREATE INDEX IF NOT EXISTS main.idx_production_fert_events_day ON production_fert_events(unit_code, work_date, id)",
@@ -1342,6 +1352,15 @@ CREATE TABLE IF NOT EXISTS production_fert_settings (
     budget_radius_km REAL NOT NULL DEFAULT 30,
     updated_by INTEGER,
     updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS production_fert_cycle_operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL UNIQUE,
+    phase TEXT NOT NULL CHECK (phase IN ('loading', 'loaded', 'unloading', 'empty')),
+    created_by INTEGER,
+    created_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS production_fert_events (

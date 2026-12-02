@@ -48,7 +48,7 @@ def fert_access(conn: sqlite3.Connection, user_id: int, unit: str, *, edit: bool
     (Consultar / Editar) na tela de Usuários. Administrador tem tudo."""
     access = _require_access(conn, user_id, unit=unit)
     if access["role"] == "admin":
-        return {"view": True, "edit": True}
+        return {"view": True, "edit": True, "configure_cycle": True}
     row = conn.execute("SELECT can_view,can_fill FROM auth.user_module_permissions WHERE user_id=? AND module_key='fert'",
                        (user_id,)).fetchone()
     view = bool(row and row["can_view"])
@@ -57,7 +57,15 @@ def fert_access(conn: sqlite3.Connection, user_id: int, unit: str, *, edit: bool
         raise PermissionError("Você não possui acesso à Fertirrigação.")
     if edit and not can_edit:
         raise PermissionError("Você possui acesso somente para consulta na Fertirrigação.")
-    return {"view": True, "edit": can_edit}
+    return {"view": True, "edit": can_edit, "configure_cycle": can_edit and set(FERT_UNITS).issubset(access["units"])}
+
+
+def cycle_stages(conn: sqlite3.Connection) -> dict[str, dict[str, str]]:
+    stages = {key: {"key": key, "name": name, "phase": key} for key, name in CYCLE_STAGES.items()}
+    for row in conn.execute("SELECT id,name,phase FROM production_fert_cycle_operations ORDER BY id"):
+        key = f"operation-{row['id']}"
+        stages[key] = {"key": key, "name": row["name"], "phase": row["phase"]}
+    return stages
 
 
 def today() -> str:
