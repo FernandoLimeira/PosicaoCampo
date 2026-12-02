@@ -174,8 +174,9 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   };`, ctx);
   ctx.renderFertRegistry();
   assert.match(board.innerHTML, /CVs[\s\S]+data-fert-cv="1"[\s\S]+53 m³ · Biometano[\s\S]+data-fert-edit="1"[\s\S]+Tratores[\s\S]+42001[\s\S]+data-fert-edit="3"/);
-  assert.match(board.innerHTML, /Gás: 60% do tanque · ≈ 60,0 kg de 100 kg/);
-  assert.doesNotMatch(board.innerHTML, /data-fert-status|data-fert-gas|FT\.54|Ana|Conferido/);
+  assert.match(board.innerHTML, /Gás: ≈ 60,0 kg de 100 kg/);
+  assert.match(board.innerHTML, /data-fert-gas-form[\s\S]+value="60"[\s\S]+data-fert-gas="1"/);
+  assert.doesNotMatch(board.innerHTML, /data-fert-status|data-fert-gas="2"|data-fert-gas="3"|FT\.54|Ana|Conferido/);
   search.value = 'trator';
   handlers.input();
   assert.deepEqual(rows.map(row => row.hidden), [true, true, false]);
@@ -203,8 +204,11 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   const gasReading = { value: '72.5', dataset: { fertGas: '1' }, reportValidity: () => true };
   const gasForm = { matches: () => true, closest: () => null,
     querySelector: selector => selector === '[data-fert-gas]' ? gasReading : {} };
-  await handlers['detail-submit']({ type: 'submit', target: gasForm, preventDefault() {} });
+  await handlers.submit({ type: 'submit', target: gasForm, preventDefault() {} });
   assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_level_pct: '72.5' });
+  gasReading.value = '0';
+  await handlers['detail-submit']({ type: 'submit', target: gasForm, preventDefault() {} });
+  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_level_pct: '0' });
   inputs.kind.value = 'tractor';
   handlers['register-change']({ target: { name: 'kind', form } });
   inputs.prefix.value = '42002';
@@ -213,5 +217,6 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
     data: { unit_code: 'NRD', work_date: '2026-11-27', kind: 'tractor', prefix: '42002', notes: '' } });
   vm.runInContext('fertData.permissions.edit = false;', ctx);
   ctx.renderFertRegistry();
-  assert.doesNotMatch(board.innerHTML, /data-fert-edit|data-fert-delete/);
+  assert.doesNotMatch(board.innerHTML, /data-fert-edit|data-fert-delete|data-fert-gas-form/);
+  assert.match(board.innerHTML, /Gás: 60% do tanque · ≈ 60,0 kg de 100 kg/);
 });

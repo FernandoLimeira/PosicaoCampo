@@ -10,6 +10,15 @@ function fertGasTankQuantity(item) {
   return `≈ ${fertNumber(remaining, 1)} ${unit} de ${capacity} ${unit}`;
 }
 
+function fertGasEditorHtml(item) {
+  return `<form class="fert-gas-form" data-fert-gas-form>
+    <label class="fert-gas-input"><input type="number" min="0" max="100" step="any" inputmode="decimal"
+      value="${item.gas_level_pct ?? ''}" data-fert-gas="${item.id}"
+      aria-label="Gás no tanque do CV ${escapeHtml(item.prefix)} em percentual" placeholder="—" /><em>%</em></label>
+    <button type="submit" class="production-secondary-button">Salvar nível</button>
+  </form>`;
+}
+
 // Gás do CV: % do tanque (editável pelo analista) e as viagens que ainda faz no raio da frente.
 function fertGasHtml(item, editable) {
   if (item.fuel !== 'gas') return '<span class="fert-fuel">Diesel</span>';
@@ -19,11 +28,7 @@ function fertGasHtml(item, editable) {
     : `<small class="fert-gas-trips ${item.gas_trips < 1 ? 'is-low' : ''}">${item.gas_trips < 1 ? 'não completa 1 viagem' : `≈ ${item.gas_trips} ${item.gas_trips === 1 ? 'viagem' : 'viagens'}`}</small>`;
   const quantity = fertGasTankQuantity(item);
   return `<div class="fert-gas ${tone}"><span class="fert-fuel is-gas">Gás</span>
-    ${editable ? `<form class="fert-gas-form" data-fert-gas-form>
-      <label class="fert-gas-input"><input type="number" min="0" max="100" step="any" inputmode="decimal" value="${level ?? ''}"
-        data-fert-gas="${item.id}" aria-label="Gás do ${escapeHtml(item.prefix)} em %" placeholder="—" /><em>%</em></label>
-      <button type="submit" class="production-secondary-button">Salvar nível</button>
-    </form>`
+    ${editable ? fertGasEditorHtml(item)
       : `<b>${level === null ? '—' : `${fertNumber(level, 0)}%`}</b>`}
     <i class="fert-gas-bar" data-gas-level="${level ?? 0}" aria-hidden="true"></i>
     ${quantity ? `<small class="fert-gas-trips">${escapeHtml(quantity)}</small>` : ''}${trips}</div>`;
@@ -48,16 +53,20 @@ function renderFertRegistry() {
         const prefix = escapeHtml(item.prefix);
         const name = `${label} ${prefix}`;
         const capacity = item.capacity_m3 ?? fertData.defaults.capacity_m3;
-        const gas = item.fuel === 'gas';
+        const gas = kind === 'truck' && item.fuel === 'gas';
         const quantity = gas ? fertGasTankQuantity(item) : '';
         const level = item.gas_level_pct;
         const reading = level == null ? 'Gás sem leitura' : `Gás: ${fertNumber(level, level % 1 ? 1 : 0)}% do tanque`;
+        const gasLabel = editable ? (quantity ? `Gás: ${quantity}` : 'Gás no tanque') : [reading, quantity].filter(Boolean).join(' · ');
         return `<li class="fert-fleet-row" data-fert-fleet-match="${escapeHtml(fertPlain(`${item.prefix} ${label} ${title}`))}">
           <div class="fert-fleet-record">
             <button type="button" class="fert-prefix" data-fert-cv="${item.id}" aria-label="Abrir ficha do ${name}">${prefix}</button>
-            ${kind === 'truck' ? `<div class="fert-fleet-record-data"><span>Carga: ${fertNumber(capacity, capacity % 1 ? 1 : 0)} m³ · ${gas ? 'Biometano' : 'Diesel'}</span>
-              ${gas ? `<span>${escapeHtml(quantity ? `${reading} · ${quantity}` : reading)}</span>` : ''}</div>` : ''}
+            ${kind === 'truck' ? `<span>Carga: ${fertNumber(capacity, capacity % 1 ? 1 : 0)} m³ · ${gas ? 'Biometano' : 'Diesel'}</span>` : ''}
           </div>
+          ${gas ? `<div class="fert-fleet-gas">
+            <span>${escapeHtml(gasLabel)}</span>
+            ${editable ? fertGasEditorHtml(item) : ''}
+          </div>` : ''}
           ${editable ? `<div class="fert-fleet-row-actions">
             <button type="button" class="production-secondary-button" data-fert-edit="${item.id}" aria-label="Editar ${name}">Editar</button>
             <button type="button" class="icon-delete-button" data-fert-delete="${item.id}" aria-label="Excluir ${name}" title="Excluir">${TRASH_ICON}</button>
@@ -312,7 +321,7 @@ async function onFertEquipmentChange(event) {
   if (!fertData?.permissions.edit || !field || field.disabled || !field.reportValidity()) return;
   const unit = fertData.unit;
   const item = fertData.equipment.find(entry => entry.id === Number(field.dataset[status ? 'fertStatus' : 'fertGas']));
-  if (!item) return;
+  if (!item || (gas && (item.kind !== 'truck' || item.fuel !== 'gas'))) return;
   const save = gasForm?.querySelector('button[type="submit"]');
   field.disabled = true;
   if (save) save.disabled = true;
@@ -331,6 +340,7 @@ async function onFertEquipmentChange(event) {
 }
 document.querySelector('#production-fert-cv-body')?.addEventListener('change', onFertEquipmentChange);
 document.querySelector('#production-fert-cv-body')?.addEventListener('submit', onFertEquipmentChange);
+document.querySelector('#production-fert-board')?.addEventListener('submit', onFertEquipmentChange);
 // Etapa do CV no ciclo (ficha): grava a etapa com a hora; "Indo carregado" conta como envio da frente.
 async function saveFertStage(equipmentId, stage) {
   const unit = fertData.unit;

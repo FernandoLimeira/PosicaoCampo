@@ -1296,16 +1296,19 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-fleet-group h3 { margin: 0 0 6px; color: var(--ink); font-size: 13px; font-weight: 800; }
 .fert-fleet-group h3 small { margin-left: 4px; color: var(--muted); }
 .fert-fleet-list { margin: 0; padding: 0; border: 1px solid var(--data-border); border-radius: 9px; background: var(--data-surface); list-style: none; }
-.fert-fleet-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 44px; padding: 5px 10px; }
+.fert-fleet-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; align-items: center; gap: 8px 12px; min-height: 44px; padding: 5px 10px; }
 .fert-fleet-row ~ .fert-fleet-row { border-top: 1px solid var(--data-border); }
-.fert-fleet-record { display: grid; grid-template-columns: minmax(60px, 110px) minmax(0, 1fr); align-items: center; gap: 4px 12px; min-width: 0; }
+.fert-fleet-record { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
 .fert-fleet-record .fert-prefix { justify-self: start; text-align: left; overflow-wrap: anywhere; }
-.fert-fleet-record-data { display: grid; gap: 2px; min-width: 0; }
-.fert-fleet-record span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.fert-fleet-gas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.fert-fleet-record span, .fert-fleet-gas > span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.fert-fleet-row-actions { grid-column: 3; }
 .fert-fleet-row-actions .production-secondary-button { min-height: 32px; padding-inline: 10px; }
 @media (max-width: 640px) {
   .fert-fleet-modal .fert-fleet-content { padding-inline: 12px; }
-  .fert-fleet-record { grid-template-columns: minmax(0, 1fr); }
+  .fert-fleet-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .fert-fleet-row-actions { grid-area: 1 / 2; }
+  .fert-fleet-gas { grid-column: 1 / -1; }
   .fert-kpi strong { font-size: 22px; }
 }
 
