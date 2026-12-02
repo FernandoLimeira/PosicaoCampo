@@ -1300,6 +1300,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-fleet-row ~ .fert-fleet-row { border-top: 1px solid var(--data-border); }
 .fert-fleet-record { display: grid; grid-template-columns: minmax(60px, 110px) minmax(0, 1fr); align-items: center; gap: 4px 12px; min-width: 0; }
 .fert-fleet-record .fert-prefix { justify-self: start; text-align: left; overflow-wrap: anywhere; }
+.fert-fleet-record-data { display: grid; gap: 2px; min-width: 0; }
 .fert-fleet-record span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .fert-fleet-row-actions .production-secondary-button { min-height: 32px; padding-inline: 10px; }
 @media (max-width: 640px) {
@@ -1375,6 +1376,8 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-fuel.is-gas { background: #e3eef8; color: #2f6fa8; }
 .fert-gas { display: grid; grid-template-columns: auto auto; gap: 4px 8px; align-items: center; justify-content: start; }
 .fert-gas-input { display: inline-flex; align-items: center; gap: 3px; }
+.fert-gas-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fert-gas-form button { min-height: 32px; padding-inline: 9px; }
 .fert-gas-input input { width: 64px; min-height: 30px; padding: 0 6px; font-size: 13px; font-weight: 700; text-align: right; }
 .fert-gas-input em { color: var(--muted); font-size: 12px; font-style: normal; font-weight: 700; }
 .fert-gas-bar { --gas: 0%; grid-column: 1 / -1; display: block; width: 120px; height: 6px; border-radius: 999px;

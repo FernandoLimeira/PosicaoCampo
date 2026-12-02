@@ -209,18 +209,26 @@ class FertTests(unittest.TestCase):
                                                            "gas_level_pct": bad}, equipment_id=gas)
 
     def test_registry_edit_and_operational_edit_preserve_each_others_fields(self):
-        truck = self.equipment("truck", "603", fuel="gas", capacity_m3="54", notes="Oficial", gas_level_pct=80)
+        truck = self.equipment("truck", "603", fuel="gas", capacity_m3="54", notes="Oficial", gas_level_pct=80,
+                               gas_tank={"capacity": "120,5", "unit": "kg"})
         self.plan(0, trucks=[truck])
         context = {"unit_code": "NRD", "work_date": DAY, "kind": "truck"}
         def edit(**changes):
             return fert.save_fert_equipment(self.user["id"], {**context, **changes}, equipment_id=truck, partial=True)
 
-        edit(gas_level_pct=62.5, status=self.BUSY)
+        operation = edit(gas_level_pct=62.5, status=self.BUSY)
+        self.assertEqual(operation["gas_tank"], {"capacity": 120.5, "unit": "kg"})
         registered = edit(prefix="635", capacity_m3="55", notes="Revisado")
         self.assertEqual((registered["prefix"], registered["capacity_m3"], registered["notes"]), ("635", 55.0, "Revisado"))
         self.assertEqual((registered["fuel"], registered["gas_level_pct"], registered["status"]), ("gas", 62.5, self.BUSY))
         refreshed = edit(gas_level_pct=41)
         self.assertEqual((refreshed["prefix"], refreshed["capacity_m3"], refreshed["notes"]), ("635", 55.0, "Revisado"))
+        changed_tank = edit(gas_tank={"capacity": 80, "unit": "nm3"})
+        self.assertEqual(changed_tank["gas_tank"], {"capacity": 80.0, "unit": "nm3"})
+        self.assertEqual(changed_tank["gas_level_pct"], 41.0)
+        with self.assertRaisesRegex(ValueError, "capacidade de biometano"):
+            edit(gas_tank={"capacity": "inf", "unit": "kg"})
+        self.assertIsNone(edit(gas_tank=None)["gas_tank"])
         self.assertEqual(self.front(self.overview(), 0)["trucks"], [truck])
 
     def test_ha_per_hour_is_always_the_typed_one(self):
@@ -238,17 +246,26 @@ class FertTests(unittest.TestCase):
         # Trator da equipe que vai para a oficina continua na frente, mas sai da conta (rendimento,
         # volume e CVs necessários); volta a contar quando volta a operar.
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
-        self.plan(0, tractors=tractors)
-        full = self.front(self.overview(), 0)["calc"]
-        status = lambda item_id, value: fert.save_fert_equipment(  # noqa: E731
-            self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": {tractors[0]: "846", tractors[2]: "1056"}[item_id],
-                              "status": value, "work_date": DAY}, equipment_id=item_id)
+        truck = self.equipment("truck", "612")
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_000):
+            self.plan(0, tractors=tractors, trucks=[truck])
+        initial = self.front(self.overview(), 0)
+        full = initial["calc"]
+
+        def status(item_id, value):
+            return fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "tractor",
+                                                               "status": value, "work_date": DAY}, equipment_id=item_id, partial=True)
+
         status(tractors[0], self.STOPPED)
         ft54 = self.front(self.overview(), 0)
         self.assertEqual(ft54["tractors"], tractors)
         self.assertEqual(ft54["calc"]["tractors"], 2)
         self.assertAlmostEqual(ft54["calc"]["yield_ha"], full["yield_ha"] * 2 / 3, places=9)
         self.assertLessEqual(ft54["calc"]["trucks_needed"], full["trucks_needed"])
+        self.assertAlmostEqual(ft54["calc"]["interval_min"], full["interval_min"] * 3 / 2, places=9)
+        self.assertEqual(ft54["last_sent_at"], initial["last_sent_at"])
+        self.assertEqual(ft54["next_send_at"], int(1_000_000 + ft54["calc"]["interval_min"] * 60))
+        self.assertGreater(ft54["next_send_at"], initial["next_send_at"])
         status(tractors[0], self.BUSY)
         self.assertEqual(self.front(self.overview(), 0)["calc"], full)
         status(tractors[2], self.WET)
@@ -262,6 +279,12 @@ class FertTests(unittest.TestCase):
         overview = self.overview()
         tractor = next(item for item in overview["equipment"] if item["id"] == tractors[2])
         self.assertEqual((tractor["status_name"], tractor["working"], self.front(overview, 0)["calc"]["tractors"]), ("Oficina", False, 2))
+        for tractor_id in tractors[:2]:
+            status(tractor_id, self.STOPPED)
+        stopped = self.front(self.overview(), 0)
+        self.assertEqual(stopped["calc"]["tractors"], 0)
+        self.assertIsNone(stopped["calc"]["interval_min"])
+        self.assertIsNone(stopped["next_send_at"])
 
     def test_week_plan_projects_trucks_and_radius(self):
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
@@ -624,7 +647,7 @@ class FertTests(unittest.TestCase):
             storage._reset_stale_fert_tables(conn)
             storage._create_production_tables(conn)
             columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_equipment)")}
-        self.assertTrue({"status_changed_by", "fuel", "gas_level_pct", "gas_updated_at"} <= columns)
+        self.assertTrue({"status_changed_by", "fuel", "gas_level_pct", "gas_updated_at", "gas_tank_capacity", "gas_tank_unit"} <= columns)
         self.equipment("truck", "612", fuel="gas", gas_level_pct=50)
 
     def test_old_fixed_statuses_are_read_by_group(self):

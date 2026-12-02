@@ -1,6 +1,7 @@
 // Popup "Alocar CV": a frente sugerida para o CV é a que falta CV e está com o envio mais atrasado;
 // gás curto e outra receita ficam para o fim.
 const assert = require('node:assert/strict');
+const test = require('node:test');
 const vm = require('node:vm');
 const { loadScripts } = require('./page_scripts.js');
 
@@ -32,3 +33,42 @@ assert.equal(rank(fromFt57), 'FT.60,FT.56,FT.54,FT.59(outra receita),FT.57(já e
 vm.runInContext(`fertData.fronts[1].calc.tractors = 0;`, context);
 assert.equal(rank(freeGas), 'FT.59,FT.54,FT.57,FT.60,FT.56(sem trator em atividade: configure a frente)');
 console.log('OK: sugestão de frente do popup Alocar CV.');
+
+test('exibe o intervalo de envio e fecha a alocação após a confirmação', async () => {
+  const body = {};
+  const save = {};
+  const status = { classList: { toggle() {} } };
+  const elements = { '#production-fert-alloc-body': body, '#production-fert-alloc-save': save,
+    '#production-fert-alloc-status': status, '#production-fert-alloc-preview': {} };
+  context.document.querySelector = selector => elements[selector] ?? null;
+  context.frente = { ...front(1, 'FT.54', -3, 10), calc: { tractors: 2, balance: -3, interval_min: 48 },
+    orders: { recommendation_key: 'A', recommendation: [] } };
+  const events = [];
+  let rejected = true;
+  Object.assign(context, {
+    apiRequest: async (path, request) => {
+      assert.equal(path, '/api/production/fert/allocate');
+      assert.equal(JSON.parse(request.body).service_front_id, 1);
+      events.push('envio');
+      if (rejected) throw new Error('A frente mudou de situação.');
+      return { moved: 0 };
+    },
+    closeModal: id => { assert.equal(id, 'production-fert-alloc-modal'); events.push('fechou'); },
+    showToast: () => {},
+    loadFertOverview: async () => { events.push('atualizou'); },
+  });
+  vm.runInContext(`fertData = { unit: 'NRD', work_date: '2026-11-27', permissions: { edit: true }, fronts: [frente],
+    defaults: { capacity_m3: 53 }, equipment: [{ id: 9, kind: 'truck', prefix: '612', fuel: 'diesel' }] };
+    fertAlloc = { cvId: 9, frontId: 1 };`, context);
+  context.renderFertAlloc();
+  assert.match(body.innerHTML, /saída a cada 48 min/);
+  await context.saveFertAlloc();
+  assert.deepEqual(events, ['envio']);
+  assert.equal(save.disabled, false);
+  assert.equal(status.textContent, 'A frente mudou de situação.');
+
+  rejected = false;
+  await context.saveFertAlloc();
+  assert.deepEqual(events, ['envio', 'envio', 'fechou', 'atualizou']);
+  assert.equal(vm.runInContext('fertAlloc', context), null);
+});

@@ -134,12 +134,15 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
     querySelectorAll: selector => selector === '[data-fert-fleet-match]' ? rows : [],
   };
   const search = { value: '', addEventListener(event, handler) { handlers[event] = handler; } };
-  const detail = { querySelectorAll: () => [], addEventListener() {} };
+  const detail = { querySelectorAll: () => [], addEventListener(event, handler) { handlers[`detail-${event}`] = handler; } };
   const summary = { focus() {} };
   const registration = { addEventListener(event, handler) { handlers[`register-${event}`] = handler; }, querySelector: () => summary };
-  const inputs = Object.fromEntries(Object.entries({ kind: 'truck', prefix: '', capacity_m3: '', fuel: 'diesel', notes: '' })
+  const inputs = Object.fromEntries(Object.entries({ kind: 'truck', prefix: '', capacity_m3: '', fuel: 'diesel', notes: '',
+    gas_tank_capacity: '', gas_tank_unit: 'kg' })
     .map(([name, value]) => [name, { value, defaultValue: value, focus() {} }]));
-  const truckFields = ['capacity_m3', 'fuel'].map(name => ({ querySelector: () => inputs[name] }));
+  const truckFields = ['capacity_m3', 'fuel', 'gas_tank_capacity', 'gas_tank_unit']
+    .map(name => ({ querySelector: () => inputs[name], hasAttribute: () => name.startsWith('gas_tank_') }));
+  inputs.gas_tank_capacity.disabled = inputs.gas_tank_unit.disabled = true;
   const save = {};
   const form = { id: 'production-fert-equipment-form', dataset: { unit: 'NRD' }, elements: inputs, isConnected: true,
     querySelector: () => save, querySelectorAll: () => truckFields, closest: () => registration,
@@ -163,7 +166,7 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
       orders: { recommendation: ['FERTILIZANTE SOLO H1 = 0.5 L'] } }],
     statuses: [{ code: 'waiting', name: 'Aguardando', group: 'waiting' }],
     equipment: [
-      { id: 1, prefix: '612', kind: 'truck', fuel: 'gas', gas_level_pct: 60, status: 'waiting', status_changed_at: 1,
+      { id: 1, prefix: '612', kind: 'truck', fuel: 'gas', gas_level_pct: 60, gas_tank: { capacity: 100, unit: 'kg' }, status: 'waiting', status_changed_at: 1,
         status_changed_by: 'Ana', notes: 'Conferido', front: { front_id: 54, front: 'FT.54' } },
       { id: 2, prefix: '615', kind: 'truck', fuel: 'diesel', front: { front_id: 56, front: 'FT.56' } },
       { id: 3, prefix: '42001', kind: 'tractor' }
@@ -171,12 +174,14 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   };`, ctx);
   ctx.renderFertRegistry();
   assert.match(board.innerHTML, /CVs[\s\S]+data-fert-cv="1"[\s\S]+53 m³ · Biometano[\s\S]+data-fert-edit="1"[\s\S]+Tratores[\s\S]+42001[\s\S]+data-fert-edit="3"/);
+  assert.match(board.innerHTML, /Gás: 60% do tanque · ≈ 60,0 kg de 100 kg/);
   assert.doesNotMatch(board.innerHTML, /data-fert-status|data-fert-gas|FT\.54|Ana|Conferido/);
   search.value = 'trator';
   handlers.input();
   assert.deepEqual(rows.map(row => row.hidden), [true, true, false]);
   await handlers.click({ target: { closest: selector => selector === '[data-fert-cv]' ? { dataset: { fertCv: '1' } } : null } });
   assert.match(detail.innerHTML, /data-fert-status="1"[\s\S]+data-fert-gas="1"/);
+  assert.match(detail.innerHTML, /Salvar nível[\s\S]+≈ 60,0 kg de 100 kg/);
   assert.doesNotMatch(detail.innerHTML, /Última mudança|Recomendação que está levando/);
 
   let request;
@@ -190,6 +195,16 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   await handlers['register-submit']({ target: form, preventDefault() {} });
   assert.deepEqual(request, { path: '/api/production/fert/equipment/1', method: 'PATCH',
     data: { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', prefix: '628' } });
+  await handlers.click({ target: { closest: selector => selector === '[data-fert-edit]' ? { dataset: { fertEdit: '1' } } : null } });
+  assert.equal(inputs.gas_tank_capacity.value, '100');
+  inputs.gas_tank_capacity.value = '120,5';
+  await handlers['register-submit']({ target: form, preventDefault() {} });
+  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_tank: { capacity: '120,5', unit: 'kg' } });
+  const gasReading = { value: '72.5', dataset: { fertGas: '1' }, reportValidity: () => true };
+  const gasForm = { matches: () => true, closest: () => null,
+    querySelector: selector => selector === '[data-fert-gas]' ? gasReading : {} };
+  await handlers['detail-submit']({ type: 'submit', target: gasForm, preventDefault() {} });
+  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_level_pct: '72.5' });
   inputs.kind.value = 'tractor';
   handlers['register-change']({ target: { name: 'kind', form } });
   inputs.prefix.value = '42002';

@@ -1,6 +1,7 @@
 """Fertirrigação: frota da unidade (cadastro, situação e gás dos CVs)."""
 from __future__ import annotations
 
+import math
 import sqlite3
 import time
 from typing import Any
@@ -36,6 +37,23 @@ def _gas_level(payload: dict[str, Any]) -> Any:
     return level
 
 
+def _gas_tank(payload: dict[str, Any]) -> Any:
+    """Capacidade de biometano com unidade. A ausência preserva o tanque cadastrado."""
+    tank = payload.get("gas_tank", _UNSET)
+    if tank is _UNSET or tank is None:
+        return tank
+    message = "Informe a capacidade de biometano como um número positivo em kg ou Nm³."
+    if not isinstance(tank, dict) or tank.get("unit") not in ("kg", "nm3") or isinstance(tank.get("capacity"), bool):
+        raise ValueError(message)
+    try:
+        capacity = float(str(tank.get("capacity", "")).replace(",", "."))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(message) from exc
+    if not math.isfinite(capacity) or capacity <= 0:
+        raise ValueError(message)
+    return (capacity, tank["unit"])
+
+
 def _clean_equipment(payload: Any, *, partial: bool = False) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Equipamento inválido.")
@@ -57,6 +75,7 @@ def _clean_equipment(payload: Any, *, partial: bool = False) -> dict[str, Any]:
         "prefix": _UNSET if partial and "prefix" not in payload else _clean_text(payload.get("prefix"), "o prefixo", 20, required=True),
         "notes": _UNSET if partial and "notes" not in payload else _clean_text(payload.get("notes"), "a observação", 120),
         "gas": _gas_level(payload),
+        "gas_tank": _gas_tank(payload) if kind == "truck" else None,
         "work_date": _normalize_work_date(payload.get("work_date") or today()),
     }
 
@@ -67,13 +86,16 @@ def _create(conn: sqlite3.Connection, data: dict[str, Any], user_id: int, now: i
         raise ValueError("Limite de equipamentos da unidade atingido.")
     fuel = data["fuel"] or "diesel"
     gas = data["gas"] if fuel == "gas" and data["gas"] is not _UNSET else None
+    tank = data["gas_tank"] if data["gas_tank"] is not _UNSET else None
     catalog = StatusCatalog(conn)
     data["status"] = catalog.resolve(data["status"]) if data["status"] else catalog.free_status()
     equipment_id = int(conn.execute(
         """INSERT INTO production_fert_equipment(unit_code,kind,prefix,capacity_m3,status,notes,fuel,gas_level_pct,
+               gas_tank_capacity,gas_tank_unit,
                gas_updated_by,gas_updated_at,status_changed_by,status_changed_at,created_by,updated_by,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (unit, data["kind"], data["prefix"], data["capacity"], data["status"], data["notes"], fuel, gas,
+         *(tank or (None, None)),
          user_id if gas is not None else None, now if gas is not None else None,
          user_id, now, user_id, user_id, now, now),
     ).lastrowid)
@@ -111,18 +133,21 @@ def _update(conn: sqlite3.Connection, data: dict[str, Any], equipment_id: int, u
     # Sem combustível/gás no envio, mantém o que já estava gravado.
     fuel = data["fuel"] or before["fuel"] or "diesel"
     gas = before["gas_level_pct"] if data["gas"] is _UNSET else data["gas"]
+    tank = data["gas_tank"]
+    tank_fields = (before["gas_tank_capacity"], before["gas_tank_unit"]) if tank is _UNSET else tank or (None, None)
     if fuel != "gas":
         gas = None
     gas_changed = gas != before["gas_level_pct"]
     conn.execute(
         """UPDATE production_fert_equipment SET kind=?,prefix=?,capacity_m3=?,status=?,notes=?,fuel=?,gas_level_pct=?,
+               gas_tank_capacity=?,gas_tank_unit=?,
                updated_by=?,updated_at=?,
                gas_updated_by=CASE WHEN ? THEN ? ELSE gas_updated_by END,
                gas_updated_at=CASE WHEN ? THEN ? ELSE gas_updated_at END,
                status_changed_by=CASE WHEN ? THEN ? ELSE status_changed_by END,
                status_changed_at=CASE WHEN ? THEN ? ELSE status_changed_at END
            WHERE id=? AND unit_code=?""",
-        (data["kind"], data["prefix"], data["capacity"], status, data["notes"], fuel, gas, user_id, now,
+        (data["kind"], data["prefix"], data["capacity"], status, data["notes"], fuel, gas, *tank_fields, user_id, now,
          gas_changed, user_id, gas_changed, now, changed, user_id, changed, now, equipment_id, unit),
     )
     item = {"id": equipment_id, "prefix": data["prefix"], "kind": data["kind"]}

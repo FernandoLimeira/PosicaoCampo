@@ -152,11 +152,13 @@ class StatusCatalog:
 
 
 def equipment_payload(row: sqlite3.Row) -> dict[str, Any]:
+    tank = row["gas_tank_capacity"]
     return {
         "id": int(row["id"]), "kind": row["kind"], "prefix": row["prefix"],
         "capacity_m3": row["capacity_m3"], "status": row["status"], "notes": row["notes"] or "",
         "status_changed_at": int(row["status_changed_at"] or 0), "status_changed_by": row["changed_by_name"],
         "fuel": row["fuel"] or "diesel", "gas_level_pct": row["gas_level_pct"],
+        "gas_tank": {"capacity": tank, "unit": row["gas_tank_unit"]} if tank is not None else None,
         "gas_updated_at": int(row["gas_updated_at"] or 0), "gas_updated_by": row["gas_by_name"],
         "cycle_stage": row["cycle_stage"] or "", "cycle_stage_at": int(row["cycle_stage_at"] or 0),
     }

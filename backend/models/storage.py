@@ -598,6 +598,8 @@ def _create_production_tables(conn):
             status_changed_at INTEGER,
             fuel TEXT NOT NULL DEFAULT 'diesel' CHECK (fuel IN ('diesel', 'gas')),
             gas_level_pct REAL,
+            gas_tank_capacity REAL,
+            gas_tank_unit TEXT,
             gas_updated_by INTEGER,
             gas_updated_at INTEGER,
             cycle_stage TEXT NOT NULL DEFAULT '',
@@ -774,11 +776,12 @@ def _upgrade_operational_schema(conn):
     _reset_stale_fert_tables(conn)
     _create_production_tables(conn)
     _upgrade_fert_equipment_status(conn)
-    # Envio de CV com a frente de destino: base do "último envio / próximo envio" de cada frente.
     fleet_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_equipment)")}
-    for column, kind in (("cycle_stage", "TEXT NOT NULL DEFAULT ''"), ("cycle_stage_at", "INTEGER")):
+    for column, kind in (("cycle_stage", "TEXT NOT NULL DEFAULT ''"), ("cycle_stage_at", "INTEGER"),
+                         ("gas_tank_capacity", "REAL"), ("gas_tank_unit", "TEXT")):
         if column not in fleet_columns:
             conn.execute(f"ALTER TABLE main.production_fert_equipment ADD COLUMN {column} {kind}")
+    # Envio de CV com a frente de destino: base do "último envio / próximo envio" de cada frente.
     event_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_events)")}
     if "service_front_id" not in event_columns:
         conn.execute("ALTER TABLE main.production_fert_events ADD COLUMN service_front_id INTEGER")
@@ -1297,6 +1300,8 @@ CREATE TABLE IF NOT EXISTS production_fert_equipment (
     status_changed_at INTEGER,
     fuel TEXT NOT NULL DEFAULT 'diesel' CHECK (fuel IN ('diesel', 'gas')),
     gas_level_pct REAL,
+    gas_tank_capacity REAL,
+    gas_tank_unit TEXT,
     gas_updated_by INTEGER,
     gas_updated_at INTEGER,
     cycle_stage TEXT NOT NULL DEFAULT '',

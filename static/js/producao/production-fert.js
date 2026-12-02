@@ -356,6 +356,7 @@ async function loadFertOverview() {
     showFertMessage('');
     renderFertOverview();
     if (!document.querySelector('#production-fert-fleet-modal')?.hidden) renderFertFleet();
+    return true;
   } catch (error) {
     if (seq !== fertLoadSeq) return;
     console.error(error);

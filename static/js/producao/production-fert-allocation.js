@@ -2,7 +2,7 @@
 // 1) Busca o CV pelo prefixo (a lista só aparece ao digitar); 2) o sistema ordena as frentes e marca a
 // sugerida: a que falta CV e cujo próximo envio está mais atrasado (último envio + "saída a cada"),
 // sem gás curto para a viagem e respeitando a receita; 3) "Enviar" aloca o CV, que já sai "indo
-// carregado" e conta como envio da frente. O popup fica aberto para o próximo CV.
+// carregado" e conta como envio da frente. O popup fecha após a confirmação.
 let fertAlloc = null;
 const FERT_ALLOC_RESULTS = 6;
 
@@ -97,12 +97,15 @@ function renderFertAlloc() {
       const { front } = entry;
       const send = fertSendInfo(front);
       const chosen = front.service_front_id === fertAlloc.frontId;
-      const trips = entry.trips === null ? '' : entry.gasShort ? ' · gás não completa 1 viagem' : ` · ${entry.trips} viage${entry.trips === 1 ? 'm' : 'ns'} com o gás`;
+      const interval = front.calc.interval_min > 0 ? `saída a cada ${fertNumber(front.calc.interval_min, 0)} min` : '';
+      const gasRange = entry.trips === null ? '' : entry.gasShort ? 'gás não completa 1 viagem'
+        : `${entry.trips} ${entry.trips === 1 ? 'viagem' : 'viagens'} com o gás`;
+      const info = [send.text, interval, gasRange].filter(Boolean).join(' · ');
       return `<li><button type="button" class="fert-send-front${chosen ? ' is-chosen' : ''}${entry.reason ? ' is-off' : ''}" data-fert-alloc-front="${front.service_front_id}"
           ${entry.reason ? 'disabled' : ''} aria-pressed="${chosen}">
         <span class="fert-send-front-name"><b>${escapeHtml(front.name)}</b>${fertRecipeTag(front, recipes)}${entry === suggested ? '<em class="fert-send-tag">Sugerida</em>' : ''}</span>
         <span class="fert-send-front-need">${fertBalanceHtml(front.calc.balance)}<small>${front.calc.trucks} de ${front.calc.trucks_needed ?? '—'} CVs</small></span>
-        <small class="fert-send-front-info ${entry.reason ? '' : send.tone}">${escapeHtml(entry.reason || `${send.text}${trips}`)}</small>
+        <small class="fert-send-front-info ${entry.reason ? '' : send.tone}">${escapeHtml(entry.reason || info)}</small>
       </button></li>`;
     }).join('')}</ul>`;
   const front = fertData.fronts.find(entry => entry.service_front_id === fertAlloc.frontId);
@@ -178,8 +181,7 @@ async function createFertAllocTruck() {
   }
 }
 
-// Envia o CV para a frente (mesmas regras do servidor: receita, situação e histórico). O popup fica
-// aberto, limpo, para o próximo CV.
+// Envia o CV para a frente, fecha o popup e recarrega os dados do painel.
 async function saveFertAlloc() {
   const item = fertAllocItem();
   const front = item && fertData.fronts.find(entry => entry.service_front_id === fertAlloc.frontId);
@@ -189,23 +191,24 @@ async function saveFertAlloc() {
   const draft = fertAlloc;
   const unit = fertData.unit;
   button.disabled = true;
+  let result;
   try {
-    const result = await apiRequest('/api/production/fert/allocate', { method: 'PUT', body: JSON.stringify({
+    result = await apiRequest('/api/production/fert/allocate', { method: 'PUT', body: JSON.stringify({
       unit_code: fertData.unit, work_date: fertData.work_date, equipment_id: item.id, service_front_id: front.service_front_id
     }) });
-    showToast(`CV ${item.prefix} ${result.moved ? 'mudou para' : 'enviado para'} a ${front.name}.`);
-    await loadFertOverview();
-    if (fertAlloc !== draft || fertData?.unit !== unit) return;
-    fertAlloc = { search: '', cvId: null, frontId: null, creating: false };
-    setFertAllocStatus(`CV ${item.prefix} enviado para a ${front.name}. Escolha o próximo.`);
-    renderFertAlloc();
-    if (!document.querySelector('#production-fert-alloc-modal')?.hidden) focusFertAllocSearch();
   } catch (error) {
     if (fertAlloc === draft && fertData?.unit === unit) {
       setFertAllocStatus(error.message || 'Não foi possível enviar o CV.', true);
       button.disabled = false;
     }
+    return;
   }
+  if (fertAlloc === draft) {
+    fertAlloc = null;
+    closeModal('production-fert-alloc-modal');
+  }
+  showToast(`CV ${item.prefix} ${result.moved ? 'mudou para' : 'enviado para'} a ${front.name}.`);
+  await loadFertOverview();
 }
 
 // Ficha do CV: "Mudar de frente" leva o CV para uma frente ou o libera (mesmas regras do servidor).
@@ -289,9 +292,19 @@ document.querySelector('#production-fert-cv-body')?.addEventListener('change', a
   }
 });
 // Barra do painel: "Alocar CV" e os popups de Frota, Semana e Dimensionamento.
-document.querySelector('.fert-toolbar')?.addEventListener('click', event => {
+document.querySelector('.fert-toolbar')?.addEventListener('click', async event => {
   if (!fertData) return;
-  if (event.target.closest('[data-fert-alloc-open]')) return openFertAlloc();
+  const allocate = event.target.closest('[data-fert-alloc-open]');
+  if (allocate) {
+    if (allocate.disabled || !fertData.permissions.edit) return;
+    allocate.disabled = true;
+    try {
+      if (await loadFertOverview()) openFertAlloc();
+    } finally {
+      allocate.disabled = false;
+    }
+    return;
+  }
   const button = event.target.closest('[data-fert-open]');
   if (!button) return;
   if (button.dataset.fertOpen === 'production-fert-fleet-modal') renderFertFleet();
