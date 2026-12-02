@@ -1,6 +1,7 @@
 // Prévia do plano da fertirrigação (popup): a conta em JS é a mesma do servidor e da planilha
 // "Logística Fertirrigação - NRD-2026" (frentes FT.54, FT.56, FT.57 e FT.59).
 const assert = require('node:assert/strict');
+const test = require('node:test');
 const vm = require('node:vm');
 const { loadScripts } = require('./page_scripts.js');
 
@@ -57,3 +58,67 @@ assert.match(context.fertSendInfo(sendFront(50), now).text, /em 10 min/);
 assert.equal(context.fertSendInfo(sendFront(30), now).tone, 'is-late');
 assert.equal(context.fertSendInfo({ calc: { balance: -1 }, last_sent_at: null, next_send_at: null }, now).text, 'nenhum CV enviado hoje');
 console.log('OK: prévia da fertirrigação igual à planilha.');
+
+// O popup único reúne a configuração e a equipe, com um só envio do plano.
+test('configura a frente e troca tratores no mesmo popup, preservando os CVs', async () => {
+  const handlers = {};
+  const fields = { base: 'NRD', radius_km: '42', order_number: '123', flow_m3_ha: '' };
+  const form = {
+    addEventListener(event, handler) { handlers[event] = handler; },
+    querySelector(selector) {
+      const value = fields[selector.match(/\[name="(.*)"\]/)?.[1]];
+      return value === undefined ? null : { value, closest: () => null };
+    },
+  };
+  const elements = Object.fromEntries(['title', 'context', 'save', 'dismiss', 'status', 'kpis', 'preview']
+    .map(name => [`#production-fert-plan-${name}`, {}]));
+  elements['#production-fert-plan-form'] = form;
+  const team = elements['#production-fert-team'] = {};
+  elements['#production-fert-plan-status'].classList = { remove() {} };
+  context.document.querySelector = selector => elements[selector] ?? null;
+  let saved;
+  Object.assign(context, {
+    statusMeta: () => ({ name: 'Em atividade', className: 'is-active' }), productionUnitLabel: () => 'NRD',
+    openModal: id => assert.equal(id, 'production-fert-plan-modal'), closeModal() {}, showToast() {}, loadFertOverview() {},
+    apiRequest: async (path, request) => {
+      assert.equal(path, '/api/production/fert/plan');
+      assert.equal(request.method, 'PUT');
+      saved = JSON.parse(request.body);
+      return {};
+    },
+  });
+  const order = { order: '123', flow_m3_ha: 35 };
+  const planFront = { service_front_id: 54, name: 'FT.54', sector: '31', base: 'NRD', base_options: [], orders: order,
+    radius_km: 42, params: {}, tractors: [1, 2], trucks: [8], plan_version: 'versao-1' };
+  const tractor = (id, working, origin = null) => ({ id, prefix: `42${id}`, kind: 'tractor', working, front: origin,
+    status_name: working ? 'Em atividade' : 'Parado' });
+  context.overview = { unit: 'NRD', work_date: '2026-11-27', permissions: { edit: true }, defaults, fronts: [planFront], equipment: [
+    tractor(1, true), tractor(2, false), tractor(3, true), tractor(4, true, { front_id: 56, front: 'FT.56' }),
+    tractor(5, false), { id: 8, kind: 'truck', working: true },
+  ] };
+  vm.runInContext('fertData = overview;', context);
+  loadScripts(context, ['producao/production-fert-plan.js']);
+  context.openFertPlan(54);
+  for (const name of ['base', 'radius_km', 'order_number', 'flow_m3_ha', 'hours']) assert.ok(form.innerHTML.includes(`name="${name}"`));
+  assert.match(form.innerHTML, /production-fert-team[\s\S]+<details/);
+  assert.doesNotMatch(form.innerHTML, /Média da ida e da volta/);
+  assert.match(team.innerHTML, /Contam no rendimento[\s\S]+421[\s\S]+Fora do rendimento[\s\S]+422/);
+
+  const click = (attribute, dataset = {}) => handlers.click({ target: { closest: matcher => matcher === `[${attribute}]` ? { dataset } : null } });
+  click('data-fert-picker');
+  assert.match(team.innerHTML, /Disponíveis[\s\S]+data-fert-add="3"[\s\S]+Em outra frente[\s\S]+data-fert-add="4"[\s\S]+FT\.56/);
+  assert.doesNotMatch(team.innerHTML, /data-fert-add="[58]"/);
+  click('data-fert-add', { fertAdd: '3' });
+  click('data-fert-remove', { fertRemove: '2' });
+  await handlers.submit({ preventDefault() {} });
+  assert.deepEqual(saved.tractors, [1, 3]);
+  assert.deepEqual(saved.trucks, [8]);
+  assert.equal(saved.version, 'versao-1');
+  assert.equal(saved.params.radius_km, '42');
+
+  context.overview.permissions.edit = false;
+  context.openFertPlan(54);
+  assert.match(form.innerHTML, /name="base" disabled/);
+  assert.doesNotMatch(team.innerHTML, /data-fert-(picker|new|remove)/);
+  assert.equal(elements['#production-fert-plan-save'].hidden, true);
+});

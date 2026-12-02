@@ -1,87 +1,103 @@
 // Fertirrigação: plano do dia da frente (popup). Depende de production-fert.js.
 
-// ---------------------------------------------------------------------------
-// Configuração da frente (popup) em 2 etapas, só com o que entra na conta: 1) Tratores — a equipe de
-// aplicação (só os que estão operando ou disponíveis contam no rendimento); 2) Dados da conta —
-// base e raio médio, O.S. (vazão e tratos), horas, ha/hora, capacidade, velocidades e tempos. O topo
-// mostra os números ao vivo e a etapa 2 mostra a conta passo a passo. Os CVs ficam no popup "Alocar
-// CVs" (o plano salvo aqui não mexe neles).
-// ---------------------------------------------------------------------------
 let fertPlanSelection = { tractor: [], truck: [] };
-let fertPlanPicker = null;
-let fertPlanNewKind = null;
-const FERT_PLAN_STEPS = [['team', 'Tratores', 'equipe de aplicação'], ['calc', 'Dados da conta', 'raio, vazão e tempos']];
+let fertPlanPicker = false;
+let fertPlanNewTractor = false;
+let fertPlanSearch = '';
 
 function fertKindLabel(kind, plural = false) {
   return kind === 'truck' ? (plural ? 'CVs' : 'CV') : (plural ? 'Tratores' : 'Trator');
 }
 
-// O que pode entrar na frente: disponíveis e, de outra frente, tratores e CVs com a mesma
-// recomendação. Oficina, sem motorista, apoio, inativo e CV de outra recomendação ficam de fora.
-function fertPlanCandidates(kind, front) {
-  const myKey = front.orders.recommendation_key;
-  const keyOf = frontId => fertData.fronts.find(item => item.service_front_id === frontId)?.orders.recommendation_key || '';
-  const result = { available: [], elsewhere: [], blocked: 0 };
-  for (const item of fertData.equipment.filter(entry => entry.kind === kind && !fertPlanSelection[kind].includes(entry.id))) {
-    const elsewhere = item.front && item.front.front_id !== front.service_front_id ? item.front : null;
-    if (!item.working) result.blocked += 1;
-    else if (!elsewhere) result.available.push(item);
-    else if (kind !== 'truck' || (myKey && myKey === keyOf(elsewhere.front_id))) result.elsewhere.push(item);
-    else result.blocked += 1;
-  }
-  return result;
+function compareFertTractorPrefixes(a, b) {
+  return String(a.prefix).localeCompare(String(b.prefix), 'pt-BR', { numeric: true });
+}
+
+function fertTractorCandidates(front) {
+  const available = fertData.equipment.filter(item => item.kind === 'tractor' && item.working
+    && !fertPlanSelection.tractor.includes(item.id)).sort(compareFertTractorPrefixes);
+  return {
+    available: available.filter(item => !item.front || item.front.front_id === front.service_front_id),
+    elsewhere: available.filter(item => item.front && item.front.front_id !== front.service_front_id),
+  };
 }
 
 function fertTeamRowHtml(item, front, editable) {
-  const counts = item.working;
-  const info = [item.status_name];
-  if (item.front && item.front.front_id !== front.service_front_id) info.push(`vem da ${item.front.front}`);
-  if (!counts) info.push('fora da conta');
-  return `<li class="fert-team-row${counts ? '' : ' is-off'}">
-      <span class="fert-tractor${counts ? '' : ' is-off'}">${escapeHtml(item.prefix)}</span>
-      <small>${escapeHtml(info.join(' · '))}</small>
-      ${editable ? `<button type="button" class="fert-team-remove" data-fert-remove="${item.kind}|${item.id}" aria-label="Tirar ${escapeHtml(item.prefix)} da frente" title="Tirar da frente">×</button>` : ''}
+  const origin = item.front && item.front.front_id !== front.service_front_id ? item.front.front : '';
+  return `<li class="fert-team-row">
+      <div class="fert-team-tractor"><strong>${escapeHtml(item.prefix)}</strong>${origin ? `<small>Origem: ${escapeHtml(origin)}</small>` : ''}</div>
+      <span class="fert-team-state${item.working ? '' : ' is-off'}">${escapeHtml(item.status_name)}</span>
+      ${editable ? `<button type="button" class="fert-team-remove" data-fert-remove="${item.id}" aria-label="Remover trator ${escapeHtml(item.prefix)} da frente">Remover</button>` : ''}
     </li>`;
 }
 
+function fertTractorPickerHtml(front) {
+  const candidates = fertTractorCandidates(front);
+  if (!candidates.available.length && !candidates.elsewhere.length) {
+    return '<div id="production-fert-tractor-picker" class="fert-picker"><p class="fert-meta">Nenhum trator disponível para adicionar.</p></div>';
+  }
+  const group = (label, items, showOrigin) => items.length ? `<section class="fert-picker-group" data-fert-picker-group>
+    <h4>${label}</h4><div class="fert-picks">${items.map(item => `<button type="button" class="fert-pick" data-fert-add="${item.id}"
+        data-fert-match="${escapeHtml(fertPlain(`${item.prefix} ${showOrigin ? item.front.front : ''}`))}">
+      <b>${escapeHtml(item.prefix)}</b>${showOrigin ? `<small>${escapeHtml(item.front.front)}</small>` : ''}</button>`).join('')}</div>
+    </section>` : '';
+  return `<div id="production-fert-tractor-picker" class="fert-picker">
+    <label class="field"><span>Buscar trator</span><input type="search" data-fert-pick-search value="${escapeHtml(fertPlanSearch)}" autocomplete="off" placeholder="Prefixo ou frente" /></label>
+    ${group('Disponíveis', candidates.available, false)}
+    ${group('Em outra frente', candidates.elsewhere, true)}
+    <p class="fert-meta" data-fert-pick-empty role="status" hidden>Nenhum trator encontrado.</p>
+  </div>`;
+}
+
+function filterFertTractorPicker() {
+  const picker = document.querySelector('#production-fert-tractor-picker');
+  if (!picker) return;
+  const query = fertPlain(fertPlanSearch.trim());
+  let found = false;
+  picker.querySelectorAll('[data-fert-picker-group]').forEach(group => {
+    let hasMatches = false;
+    group.querySelectorAll('[data-fert-match]').forEach(button => {
+      button.hidden = !button.dataset.fertMatch.includes(query);
+      if (!button.hidden) hasMatches = true;
+    });
+    group.hidden = !hasMatches;
+    if (hasMatches) found = true;
+  });
+  const empty = picker.querySelector('[data-fert-pick-empty]');
+  if (empty) empty.hidden = found;
+}
+
 function fertTeamHtml(front, editable) {
-  const byId = new Map(fertData.equipment.map(item => [item.id, item]));
-  const kind = 'tractor';
-  const selected = fertPlanSelection[kind].map(id => byId.get(id)).filter(Boolean);
-  const counted = selected.filter(item => item.working).length;
-  const candidates = fertPlanCandidates(kind, front);
-  const pickerOpen = fertPlanPicker === kind;
-  const pick = item => `<button type="button" class="fert-pick" data-fert-add="${kind}|${item.id}">
-      <b>${escapeHtml(item.prefix)}</b><small>${item.front ? `da ${escapeHtml(item.front.front)}` : 'disponível'}</small></button>`;
-  const newForm = fertPlanNewKind === kind ? `<div class="fert-new" data-fert-new-form="${kind}">
+  const selected = fertData.equipment.filter(item => item.kind === 'tractor' && fertPlanSelection.tractor.includes(item.id))
+    .sort(compareFertTractorPrefixes);
+  const group = (label, items) => items.length ? `<div class="fert-team-group">
+    <h4>${label} <span>${items.length}</span></h4>
+    <ul class="fert-team-list">${items.map(item => fertTeamRowHtml(item, front, editable)).join('')}</ul>
+    </div>` : '';
+  const newForm = editable && fertPlanNewTractor ? `<div id="production-fert-new-tractor" class="fert-new fert-new-tractor">
       <label class="field"><span>Prefixo</span><input data-new="prefix" maxlength="20" autocomplete="off" placeholder="Ex.: 1060" /></label>
       <div class="fert-new-actions"><button type="button" class="modal-button secondary" data-fert-new-cancel>Cancelar</button>
-        <button type="button" class="modal-button save" data-fert-create="${kind}">Cadastrar e colocar na frente</button></div>
-      <p class="fert-new-status" data-fert-new-status></p>
+        <button type="button" class="modal-button save" data-fert-create="tractor">Cadastrar e adicionar</button></div>
+      <p class="fert-new-status" data-fert-new-status role="status"></p>
     </div>` : '';
-  return `<div class="fert-team-layout"><section class="fert-team-block">
-      <header><h3>Tratores da frente <small>${counted} na conta${selected.length > counted ? ` · ${selected.length - counted} fora` : ''}</small></h3>
+  return `<section class="fert-team-block" aria-labelledby="production-fert-tractors-title">
+      <header><h3 id="production-fert-tractors-title">Tratores da frente</h3>
         ${editable ? `<div class="fert-team-actions">
-          <button type="button" class="production-secondary-button" data-fert-picker="${kind}" aria-expanded="${pickerOpen}">+ Adicionar</button>
-          <button type="button" class="production-secondary-button" data-fert-new="${kind}">+ Cadastrar novo</button></div>` : ''}
+          <button type="button" class="production-secondary-button" data-fert-picker aria-expanded="${fertPlanPicker}">Adicionar trator</button>
+          <button type="button" class="production-secondary-button" data-fert-new aria-expanded="${fertPlanNewTractor}">Cadastrar trator</button></div>` : ''}
       </header>
-      ${selected.length ? `<ul class="fert-team-list">${selected.map(item => fertTeamRowHtml(item, front, editable)).join('')}</ul>`
-        : '<p class="fert-meta">Nenhum trator na frente.</p>'}
-      ${pickerOpen ? `<div class="fert-picker">
-        ${candidates.available.length ? `<p class="fert-picker-title">Disponíveis</p><div class="fert-picks">${candidates.available.map(pick).join('')}</div>` : ''}
-        ${candidates.elsewhere.length ? `<p class="fert-picker-title">De outra frente</p><div class="fert-picks">${candidates.elsewhere.map(pick).join('')}</div>` : ''}
-        ${!candidates.available.length && !candidates.elsewhere.length ? '<p class="fert-meta">Nenhum trator livre para esta frente.</p>' : ''}
-        ${candidates.blocked ? `<p class="fert-meta">${candidates.blocked} indisponíve${candidates.blocked === 1 ? 'l' : 'is'} (fora de operação: solo úmido ou parado).</p>` : ''}
-      </div>` : ''}
+      ${editable && fertPlanPicker ? fertTractorPickerHtml(front) : ''}
       ${newForm}
-      <p class="fert-meta">Contam no rendimento os tratores Em atividade ou Aguardando. Em Solo úmido ou Parado ficam na frente sem contar.</p>
-    </section>
-    <section class="fert-fill is-math"><h3>Como a conta fica</h3><div data-fert-plan-math></div></section></div>`;
+      ${selected.length ? group('Contam no rendimento', selected.filter(item => item.working))
+        + group('Fora do rendimento', selected.filter(item => !item.working))
+        : '<p class="fert-meta">Nenhum trator na frente.</p>'}
+    </section>`;
 }
 
 function renderFertTeam() {
   const box = document.querySelector('#production-fert-team');
   if (box && fertEditing) box.innerHTML = fertTeamHtml(fertEditing, fertData.permissions.edit);
+  filterFertTractorPicker();
   renderFertPreview();
 }
 
@@ -104,8 +120,12 @@ function fertReducedTratos(tratos) {
 
 // O que vem da O.S. escolhida e entra na conta: vazão e tratos (rua-mãe, plantio e meiosi: rendimento ÷ 3).
 function fertAutoHtml(info) {
-  const flow = info.flow_m3_ha !== null && info.flow_m3_ha !== undefined ? `${fertNumber(info.flow_m3_ha, 0)} m³/ha` : '<span class="fert-missing">sem vazão na O.S.</span>';
-  return `<p class="fert-meta">Da O.S.: vazão <b>${flow}</b> · tratos <b>${escapeHtml(info.tratos || '—')}</b>${fertReducedTratos(info.tratos) ? ' (rendimento ÷ 3)' : ''}</p>`;
+  const flow = info.flow_m3_ha == null ? '—' : `${fertNumber(info.flow_m3_ha, 0)} m³/ha`;
+  return `<dl class="fert-plan-order-data">
+    <div><dt>Vazão da O.S.</dt><dd>${flow}</dd></div>
+    <div><dt>Tratos</dt><dd>${escapeHtml(info.tratos || '—')}${fertReducedTratos(info.tratos) ? ' · rendimento ÷ 3' : ''}</dd></div>
+    ${info.recommendation?.length ? `<div class="fert-plan-recommendation"><dt>Recomendação</dt><dd>${fertRecommendationShortHtml(info.recommendation)}</dd></div>` : ''}
+  </dl>`;
 }
 
 function fertFormState() {
@@ -156,45 +176,17 @@ function renderFertPreview() {
   head.innerHTML = `${kpi('CVs alocados', `${calc.trucks} de ${calc.needed ?? '—'}`, fertBalanceHtml(calc.balance))}
     ${kpi('Tratores na conta', calc.tractors)}${kpi('Área do dia', `${fertNumber(calc.yieldHa, 1)} ha`)}${kpi('Volume', `${fertNumber(calc.volume, 0)} m³`)}
     ${kpi('Ciclo', calc.cycle !== null ? `${fertNumber(calc.cycle, 2)} h` : '—')}${kpi('Saída a cada', calc.interval !== null ? `${fertNumber(calc.interval, 0)} min` : '—')}`;
-  const math = fertMathHtml(calc, { flow, radius, params: state.params });
-  document.querySelectorAll('#production-fert-plan-form [data-fert-plan-math]').forEach(box => { box.innerHTML = math; });
-  const done = { team: calc.tractors > 0, calc: Boolean(state.base) && radius !== null && flow !== null };
-  document.querySelectorAll('#production-fert-plan-form [data-fert-plan-tab]').forEach(step => {
-    step.classList.toggle('is-done', done[step.dataset.fertPlanTab]);
-    step.classList.toggle('is-missing', !done[step.dataset.fertPlanTab]);
-  });
+  const math = document.querySelector('#production-fert-plan-form [data-fert-plan-math]');
+  if (math) math.innerHTML = fertMathHtml(calc, { flow, radius, params: state.params });
   // Obrigatórios para a necessidade de CVs (os outros têm o padrão da planilha): vermelho enquanto faltar.
   const form = document.querySelector('#production-fert-plan-form');
   const mark = (name, missing) => form.querySelector(`[name="${name}"]`)?.closest('.fert-field')?.classList.toggle('is-missing', missing);
   mark('base', !state.base);
   mark('radius_km', radius === null);
   mark('flow_m3_ha', flow === null);
-  form.querySelector('.fert-team-block')?.classList.toggle('is-missing', calc.tractors === 0);
-  if (foot) foot.innerHTML = flow === null || radius === null
-    ? `<span class="fert-missing">Falta ${[flow === null ? 'a vazão' : '', radius === null ? 'o raio' : ''].filter(Boolean).join(' e ')}: etapa 2 (Dados da conta).</span>`
-    : '<span>Os números do topo já mostram a frente com o que está na tela.</span>';
-}
-
-function setFertPlanTab(tab) {
-  document.querySelectorAll('#production-fert-plan-form [data-fert-plan-tab]').forEach(button => {
-    const active = button.dataset.fertPlanTab === tab;
-    button.classList.toggle('is-active', active);
-    button.setAttribute('aria-current', active ? 'step' : 'false');
-  });
-  document.querySelectorAll('#production-fert-plan-form [data-fert-plan-panel]').forEach(panel => {
-    panel.hidden = panel.dataset.fertPlanPanel !== tab;
-  });
-  const index = FERT_PLAN_STEPS.findIndex(([key]) => key === tab);
-  const back = document.querySelector('#production-fert-plan-back');
-  const next = document.querySelector('#production-fert-plan-next');
-  if (back) back.hidden = index <= 0;
-  if (next) next.hidden = index >= FERT_PLAN_STEPS.length - 1;
-}
-
-function stepFertPlan(offset) {
-  const current = document.querySelector('#production-fert-plan-form [data-fert-plan-tab].is-active')?.dataset.fertPlanTab;
-  const index = FERT_PLAN_STEPS.findIndex(([key]) => key === current) + offset;
-  if (FERT_PLAN_STEPS[index]) setFertPlanTab(FERT_PLAN_STEPS[index][0]);
+  const missing = [!state.base && 'base', radius === null && 'raio', flow === null && 'vazão',
+    calc.tractors === 0 && 'trator no rendimento'].filter(Boolean);
+  if (foot) foot.textContent = missing.length ? `Para dimensionar os CVs, falta indicar ${missing.join(', ')}.` : '';
 }
 
 function openFertPlan(frontId) {
@@ -203,8 +195,9 @@ function openFertPlan(frontId) {
   if (!front || !form) return;
   fertEditing = front;
   fertPlanSelection = { tractor: [...front.tractors], truck: [...front.trucks] };
-  fertPlanPicker = null;
-  fertPlanNewKind = null;
+  fertPlanPicker = false;
+  fertPlanNewTractor = false;
+  fertPlanSearch = '';
   const editable = fertData.permissions.edit;
   const meta = statusMeta(front.status);
   document.querySelector('#production-fert-plan-title').textContent = front.name;
@@ -221,88 +214,98 @@ function openFertPlan(frontId) {
     return input(key, `${label} (${unit})`, '', front.params[key], fertNumber(fertData.defaults[key], 2));
   };
   const many = orders.options?.length > 1;
-  const firstStep = front.base && front.radius_km !== null && front.flow_m3_ha !== null ? 'team' : 'calc';
   form.innerHTML = `<div class="fert-plan-head">
       <div class="fert-plan-place">
         <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
         <strong>Setor ${escapeHtml(front.sector || '—')}</strong>
-        <span>${escapeHtml(front.base || 'sem base')} · ${front.radius_km !== null ? `${fertNumber(front.radius_km, 1)} km` : 'sem raio'}</span>
-        ${orders.recommendation.length ? fertRecommendationShortHtml(orders.recommendation) : '<span class="fert-missing">sem recomendação na O.S.</span>'}
       </div>
       <div class="fert-plan-kpis" id="production-fert-plan-kpis" aria-live="polite"></div>
     </div>
-    <ol class="fert-steps" aria-label="Etapas da configuração">${FERT_PLAN_STEPS.map(([key, label, hint], index) => `<li>
-      <button type="button" class="fert-step${key === firstStep ? ' is-active' : ''}" data-fert-plan-tab="${key}" aria-current="${key === firstStep ? 'step' : 'false'}">
-        <i aria-hidden="true">${index + 1}</i><span><b>${label}</b><small>${hint}</small></span></button></li>`).join('')}</ol>
-    <div data-fert-plan-panel="team" class="fert-plan-panel" id="production-fert-team"${firstStep === 'team' ? '' : ' hidden'}></div>
-    <div data-fert-plan-panel="calc" class="fert-plan-panel fert-calc-cols"${firstStep === 'calc' ? '' : ' hidden'}>
-      <div class="fert-calc-col">
-      <section class="fert-fill">
-        <h3>Distância</h3>
-        <div class="fert-grid is-base">
-          <label class="field fert-field"><span>Base de carregamento</span>
-            <select name="base" ${editable ? '' : 'disabled'}>
-              <option value="">Selecione</option>
-              ${hasCurrent ? `<option value="${escapeHtml(front.base)}" selected>${escapeHtml(front.base)}</option>` : ''}
-              ${bases.map(item => `<option value="${escapeHtml(item.base)}"${fertPlain(item.base) === fertPlain(front.base) ? ' selected' : ''}>${escapeHtml(item.base)}${item.radius_km != null ? ` · ${fertNumber(item.radius_km, 1)} km` : ''}</option>`).join('')}
-            </select></label>
-          ${input('radius_km', 'Raio médio', 'km', front.radius_km, 'Digite')}
-        </div>
-        <p class="fert-meta fert-hint">Média da ida e da volta; a conta usa o raio na ida (carregado) e na volta (vazio).</p>
-      </section>
-      <section class="fert-fill">
-        <h3>Vazão</h3>
-        ${many ? `<label class="field fert-field fert-order-pick"><span>O.S. em aplicação <small>${orders.options.length} O.S. de fert abertas no setor</small></span>
-          <select name="order_number" ${editable ? '' : 'disabled'}>${orders.options.map(option => `<option value="${escapeHtml(option.order)}"${option.order === orders.order ? ' selected' : ''}>${escapeHtml(option.order)} · aberta ${escapeHtml(option.opened_on ? formatIsoDateBr(option.opened_on) : '—')}${option.flow_m3_ha != null ? ` · ${fertNumber(option.flow_m3_ha, 0)} m³/ha` : ''}${option.recommendation_key === orders.recommendation_key ? '' : ' · outra receita'}</option>`).join('')}</select></label>`
-          : `<input type="hidden" name="order_number" value="${escapeHtml(orders.order || '')}" /><p class="fert-meta">O.S. ${escapeHtml(orders.order || '— (sem O.S. de fertirrigação no setor)')}</p>`}
-        ${orders.missing_order ? `<p class="fert-col-warn">A O.S. ${escapeHtml(orders.missing_order)} escolhida antes não está mais aberta${orders.order ? `: usando a ${escapeHtml(orders.order)} (mais recente do setor). Salve para confirmar.` : '.'}</p>` : ''}
-        <div id="production-fert-auto">${fertAutoHtml(orders)}</div>
-        <div class="fert-grid">${input('flow_m3_ha', 'Vazão (se diferente da O.S.)', 'm³/ha', front.flow_source === 'plano' ? front.flow_m3_ha : '', orders.flow_m3_ha !== null ? `${fertNumber(orders.flow_m3_ha, 0)} (O.S.)` : 'Informe a vazão')}</div>
-      </section>
+    <div class="fert-plan-layout">
+      <div class="fert-plan-column">
+        <section class="fert-fill">
+          <h3>Rota</h3>
+          <div class="fert-grid is-base">
+            <label class="field fert-field"><span>Base de carregamento</span>
+              <select name="base" ${editable ? '' : 'disabled'}>
+                <option value="">Selecione</option>
+                ${hasCurrent ? `<option value="${escapeHtml(front.base)}" selected>${escapeHtml(front.base)}</option>` : ''}
+                ${bases.map(item => `<option value="${escapeHtml(item.base)}"${fertPlain(item.base) === fertPlain(front.base) ? ' selected' : ''}>${escapeHtml(item.base)}${item.radius_km != null ? ` · ${fertNumber(item.radius_km, 1)} km` : ''}</option>`).join('')}
+              </select></label>
+            ${input('radius_km', 'Raio médio', 'km', front.radius_km, 'Digite')}
+          </div>
+        </section>
+        <section class="fert-fill">
+          <h3>Aplicação</h3>
+          <div class="fert-grid is-base">
+          ${many ? `<label class="field fert-field"><span>O.S. em aplicação</span>
+            <select name="order_number" ${editable ? '' : 'disabled'}>${orders.options.map(option => `<option value="${escapeHtml(option.order)}"${option.order === orders.order ? ' selected' : ''}>${escapeHtml(option.order)} · aberta ${escapeHtml(option.opened_on ? formatIsoDateBr(option.opened_on) : '—')}${option.flow_m3_ha != null ? ` · ${fertNumber(option.flow_m3_ha, 0)} m³/ha` : ''}${option.recommendation_key === orders.recommendation_key ? '' : ' · outra receita'}</option>`).join('')}</select></label>`
+            : `<input type="hidden" name="order_number" value="${escapeHtml(orders.order || '')}" /><div class="fert-plan-static-field"><span>O.S. em aplicação</span><strong>${escapeHtml(orders.order || 'Sem O.S. no setor')}</strong></div>`}
+          ${input('flow_m3_ha', 'Vazão (ajuste manual)', 'm³/ha', front.flow_source === 'plano' ? front.flow_m3_ha : '', orders.flow_m3_ha != null ? `Da O.S. · ${fertNumber(orders.flow_m3_ha, 0)}` : 'Informe a vazão')}
+          </div>
+          ${orders.missing_order ? `<p class="fert-col-warn">A O.S. ${escapeHtml(orders.missing_order)} escolhida antes não está mais aberta${orders.order ? `: usando a ${escapeHtml(orders.order)} (mais recente do setor). Salve para confirmar.` : '.'}</p>` : ''}
+          <div id="production-fert-auto">${fertAutoHtml(orders)}</div>
+        </section>
+        <section class="fert-fill">
+          <h3>Parâmetros de cálculo <small>Em branco, usa o padrão</small></h3>
+          <div class="fert-grid is-3">${FERT_PARAM_FIELDS.map(([key]) => param(key)).join('')}
+            ${input('gas_pct_per_trip', 'Gás por viagem (%)', '', front.params.gas_pct_per_trip,
+              front.radius_km ? fertNumber(front.radius_km * 0.85, 1) : 'raio × 0,85')}</div>
+        </section>
       </div>
-      <section class="fert-fill">
-        <h3>Equipe e tempos <small>vazio = padrão</small></h3>
-        <div class="fert-grid is-3">${FERT_PARAM_FIELDS.map(([key]) => param(key)).join('')}
-          ${input('gas_pct_per_trip', 'Gás por viagem (%)', '', front.params.gas_pct_per_trip,
-            front.radius_km ? fertNumber(front.radius_km * 0.85, 1) : 'raio × 0,85')}</div>
-      </section>
-      <section class="fert-fill is-math"><h3>Como a conta fica</h3><div data-fert-plan-math></div></section>
+      <div class="fert-plan-column">
+        <div id="production-fert-team"></div>
+        <details class="fert-fill is-math"><summary>Memória de cálculo</summary><div data-fert-plan-math></div></details>
+      </div>
     </div>`;
-  document.querySelector('#production-fert-plan-save').hidden = !editable;
+  const save = document.querySelector('#production-fert-plan-save');
+  save.hidden = !editable;
+  save.disabled = false;
+  document.querySelector('#production-fert-plan-dismiss').textContent = editable ? 'Cancelar' : 'Fechar';
   const status = document.querySelector('#production-fert-plan-status');
   status.classList.remove('is-error');
   status.textContent = front.plan_carried ? `Plano copiado de ${formatIsoDateBr(front.plan_date)}: salve para confirmar o dia.`
     : front.plan_updated_at ? `Atualizado ${fertTime(front.plan_updated_at)}${front.plan_updated_by ? ` por ${front.plan_updated_by}` : ''}.` : '';
   renderFertTeam();
-  setFertPlanTab(firstStep);
   openModal('production-fert-plan-modal');
 }
 
 // Cadastra o equipamento pelo popup e já coloca na frente (o plano é salvo no "Salvar plano").
-async function createFertEquipmentFromPlan(kind) {
-  const box = document.querySelector(`[data-fert-new-form="${kind}"]`);
+async function createFertTractorFromPlan() {
+  const box = document.querySelector('#production-fert-new-tractor');
   if (!box || !fertData?.permissions.edit) return;
-  const value = name => box.querySelector(`[data-new="${name}"]`)?.value.trim() ?? '';
+  const overview = fertData;
+  const selection = fertPlanSelection;
+  const prefix = box.querySelector('[data-new="prefix"]');
   const status = box.querySelector('[data-fert-new-status]');
-  if (!value('prefix')) {
+  if (!prefix.value.trim()) {
     status.textContent = 'Informe o prefixo.';
+    prefix.focus();
     return;
   }
   const button = box.querySelector('[data-fert-create]');
+  const save = document.querySelector('#production-fert-plan-save');
+  if (button.disabled || save.disabled) return;
   button.disabled = true;
+  save.disabled = true;
+  status.textContent = 'Cadastrando trator…';
   try {
     const result = await apiRequest('/api/production/fert/equipment', { method: 'POST', body: JSON.stringify({
-      unit_code: fertData.unit, work_date: fertData.work_date, kind, prefix: value('prefix'),
-      capacity_m3: value('capacity_m3'), fuel: value('fuel') || 'diesel', gas_level_pct: value('gas_level_pct')
+      unit_code: overview.unit, work_date: overview.work_date, kind: 'tractor', prefix: prefix.value.trim(), fuel: 'diesel'
     }) });
-    fertData.equipment.push({ ...result.equipment, front: null, gas_trips: null });
-    fertPlanSelection[kind].push(result.equipment.id);
-    fertPlanNewKind = null;
-    showToast(`${fertKindLabel(kind)} ${result.equipment.prefix} cadastrado. Salve o plano para confirmar na frente.`);
+    if (fertData !== overview) return;
+    overview.equipment.push({ ...result.equipment, front: null, gas_trips: null });
+    if (fertPlanSelection !== selection || document.querySelector('#production-fert-plan-modal')?.hidden) return;
+    selection.tractor.push(result.equipment.id);
+    fertPlanNewTractor = false;
+    showToast(`Trator ${result.equipment.prefix} cadastrado. Salve o plano para confirmar na frente.`);
     renderFertTeam();
+    document.querySelector('#production-fert-team [data-fert-new]')?.focus();
   } catch (error) {
     status.textContent = error.message || 'Não foi possível cadastrar.';
+  } finally {
     button.disabled = false;
+    if (fertPlanSelection === selection) save.disabled = false;
   }
 }
 
@@ -312,6 +315,7 @@ async function saveFertPlan(event) {
   if (!front || !fertData?.permissions.edit) return;
   const state = fertFormState();
   const button = document.querySelector('#production-fert-plan-save');
+  if (button.disabled) return;
   const status = document.querySelector('#production-fert-plan-status');
   button.disabled = true;
   try {
@@ -334,9 +338,12 @@ async function saveFertPlan(event) {
 }
 
 document.querySelector('#production-fert-plan-form')?.addEventListener('submit', saveFertPlan);
-document.querySelector('#production-fert-plan-back')?.addEventListener('click', () => stepFertPlan(-1));
-document.querySelector('#production-fert-plan-next')?.addEventListener('click', () => stepFertPlan(1));
-document.querySelector('#production-fert-plan-form')?.addEventListener('input', renderFertPreview);
+document.querySelector('#production-fert-plan-form')?.addEventListener('input', event => {
+  if (event.target.matches('[data-fert-pick-search]')) {
+    fertPlanSearch = event.target.value;
+    filterFertTractorPicker();
+  } else renderFertPreview();
+});
 // Trocar a base traz o raio já guardado do setor até ela (ou deixa em branco para digitar).
 document.querySelector('#production-fert-plan-form')?.addEventListener('change', event => {
   if (event.target.name === 'order_number' && fertEditing) {
@@ -344,7 +351,7 @@ document.querySelector('#production-fert-plan-form')?.addEventListener('change',
     const option = fertOrderOption(fertEditing, event.target.value);
     if (box) box.innerHTML = fertAutoHtml(option);
     const flow = document.querySelector('#production-fert-plan-form [name="flow_m3_ha"]');
-    if (flow) flow.placeholder = option.flow_m3_ha !== null && option.flow_m3_ha !== undefined ? `${fertNumber(option.flow_m3_ha, 0)} (O.S.)` : 'Informe a vazão';
+    if (flow) flow.placeholder = option.flow_m3_ha != null ? `Da O.S. · ${fertNumber(option.flow_m3_ha, 0)}` : 'Informe a vazão';
   }
   if (event.target.name === 'base' && fertEditing) {
     const option = fertEditing.base_options.find(item => fertPlain(item.base) === fertPlain(event.target.value));
@@ -354,40 +361,42 @@ document.querySelector('#production-fert-plan-form')?.addEventListener('change',
   renderFertPreview();
 });
 document.querySelector('#production-fert-plan-form')?.addEventListener('click', event => {
-  const tab = event.target.closest('[data-fert-plan-tab]');
-  if (tab) return setFertPlanTab(tab.dataset.fertPlanTab);
+  if (!fertData?.permissions.edit || document.querySelector('#production-fert-plan-save')?.disabled) return;
   const remove = event.target.closest('[data-fert-remove]');
   const add = event.target.closest('[data-fert-add]');
   if (remove || add) {
-    const [kind, id] = (remove || add).dataset[remove ? 'fertRemove' : 'fertAdd'].split('|');
-    fertPlanSelection[kind] = remove ? fertPlanSelection[kind].filter(item => item !== Number(id)) : [...fertPlanSelection[kind], Number(id)];
-    return renderFertTeam();
-  }
-  const picker = event.target.closest('[data-fert-picker]');
-  if (picker) {
-    fertPlanPicker = fertPlanPicker === picker.dataset.fertPicker ? null : picker.dataset.fertPicker;
-    fertPlanNewKind = null;
-    return renderFertTeam();
-  }
-  const newButton = event.target.closest('[data-fert-new]');
-  if (newButton) {
-    fertPlanNewKind = fertPlanNewKind === newButton.dataset.fertNew ? null : newButton.dataset.fertNew;
-    fertPlanPicker = null;
+    const id = Number(remove ? remove.dataset.fertRemove : add.dataset.fertAdd);
+    if (remove) fertPlanSelection.tractor = fertPlanSelection.tractor.filter(item => item !== id);
+    else if (!fertPlanSelection.tractor.includes(id)) fertPlanSelection.tractor.push(id);
     renderFertTeam();
-    document.querySelector(`[data-fert-new-form="${fertPlanNewKind}"] [data-new="prefix"]`)?.focus();
+    const search = document.querySelector('#production-fert-team [data-fert-pick-search]');
+    (search || document.querySelector('#production-fert-team [data-fert-picker]'))?.focus();
     return;
   }
-  if (event.target.closest('[data-fert-new-cancel]')) {
-    fertPlanNewKind = null;
-    return renderFertTeam();
+  if (event.target.closest('[data-fert-picker]')) {
+    fertPlanPicker = !fertPlanPicker;
+    fertPlanNewTractor = false;
+    fertPlanSearch = '';
+    renderFertTeam();
+    (document.querySelector('#production-fert-team [data-fert-pick-search]')
+      || document.querySelector('#production-fert-team [data-fert-picker]'))?.focus();
+    return;
   }
-  const create = event.target.closest('[data-fert-create]');
-  if (create) createFertEquipmentFromPlan(create.dataset.fertCreate);
+  if (event.target.closest('[data-fert-new], [data-fert-new-cancel]')) {
+    fertPlanNewTractor = event.target.closest('[data-fert-new]') ? !fertPlanNewTractor : false;
+    fertPlanPicker = false;
+    renderFertTeam();
+    (document.querySelector('#production-fert-new-tractor [data-new="prefix"]')
+      || document.querySelector('#production-fert-team [data-fert-new]'))?.focus();
+    return;
+  }
+  if (event.target.closest('[data-fert-create]')) createFertTractorFromPlan();
 });
-// Enter no cadastro rápido cadastra (sem enviar o plano).
 document.querySelector('#production-fert-plan-form')?.addEventListener('keydown', event => {
-  const box = event.target.closest?.('[data-fert-new-form]');
-  if (!box || event.key !== 'Enter') return;
-  event.preventDefault();
-  createFertEquipmentFromPlan(box.dataset.fertNewForm);
+  if (event.key !== 'Enter') return;
+  if (event.target.matches('[data-fert-pick-search]')) event.preventDefault();
+  if (event.target.matches('#production-fert-new-tractor [data-new="prefix"]')) {
+    event.preventDefault();
+    createFertTractorFromPlan();
+  }
 });
