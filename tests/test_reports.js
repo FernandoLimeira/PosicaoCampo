@@ -364,20 +364,46 @@ async function main() {
   assert.equal(vm.runInContext('currentEditorStep', wizard.ctx), 1);
   assert.match(wizard.ctx.toast, /ATR geral conferido/);
   const manualAtr = wizard.ctx.document.querySelector('#metrics-form [data-override-key="atr"]');
-  manualAtr.value = '118,64';
+  manualAtr.value = '0,00';
   manualAtr.dataset = { overrideKey: 'atr', balance: '118.64' };
   const wizardQueryAll = wizard.ctx.document.querySelectorAll;
   wizard.ctx.document.querySelectorAll = selector => selector === '#metrics-form [data-override-key]' ? [manualAtr] : wizardQueryAll(selector);
   nextStep();
   assert.equal(vm.runInContext('currentEditorStep', wizard.ctx), 2);
   const confirmedDraft = vm.runInContext('collectImageOverrides(editorWeighingClosing)', wizard.ctx);
-  assert.equal(confirmedDraft.values.atr, 118.64);
+  assert.equal(confirmedDraft.values.atr, 0);
   assert.equal(confirmedDraft.batch_id, batchId);
   wizard.ctx.nextWeighing = replacedBatch;
   vm.runInContext('refreshEditorWeighing = async () => (weighingSummary = nextWeighing);', wizard.ctx);
   await wizard.elements.get('#operation-form').listeners.submit({ preventDefault() {} });
   assert.equal(vm.runInContext('currentEditorStep', wizard.ctx), 1);
   assert.match(metricsForm.innerHTML, /data-override-key="atr"[^>]+value=""/);
+  wizard.ctx.nextWeighing = currentBatch;
+  vm.runInContext('weighingSummary = nextWeighing; renderMetricsForm(units[0]);', wizard.ctx);
+  const frontFields = {
+    '.front-input': { value: 'FT 02' }, '.sector-input': { value: '1631' },
+    '.status-input': { value: 'EM ATIVIDADE', dataset: {} }, '.atr-input': { value: '0', dataset: { calculated: '121,06' } },
+  };
+  const previousQueryAll = wizard.ctx.document.querySelectorAll;
+  wizard.ctx.document.querySelectorAll = selector => selector === '.front-edit-row'
+    ? [{ querySelector: selector => frontFields[selector] }] : previousQueryAll(selector);
+  const operationForm = wizard.elements.get('#operation-form');
+  operationForm.querySelectorAll = () => [];
+  wizard.ctx.closeModal = () => {};
+  wizard.ctx.refreshUnitsAfterSave = async () => {};
+  let savedPosition;
+  wizard.ctx.saveUnitToServer = async (index, unit, version, atrBatchId) => {
+    assert.equal(atrBatchId, batchId);
+    savedPosition = unit;
+    return { unit };
+  };
+  nextStep();
+  await operationForm.listeners.submit({ preventDefault() {} });
+  assert.equal(savedPosition.image_overrides.values.atr, 0);
+  assert.equal(savedPosition.rows[0][4], '0');
+  const zeroUnit = wizard.ctx.fieldUnitIndicators(savedPosition, currentBatch);
+  assert.deepEqual([zeroUnit.atr, zeroUnit.atrForTotal, zeroUnit.frontAtr(savedPosition.rows[0])], [0, 0, '0']);
+  assert.match(wizard.ctx.managementReportHtml(), /0,00 <em>kg\/t<\/em>/);
 
   const stoppedUnit = { ...corrected, rows: [['FT 02', '', '', 'PARADA'], ['FT 19', '', '', 'PARADO']] };
   const currentWeighing = { ...summary.units[0], zero_milling_at_latest_close: true,
@@ -433,6 +459,9 @@ async function main() {
   const weighedFronts = { ...summary, units: [{ ...summary.units[0], atr: null,
     fronts: [{ front: '02', atr: 121.06, tons: 300 }, { front: '19', atr: 130, tons: 100 }] }] };
   assert(Math.abs(standalone.fieldUnitIndicators(ppt, weighedFronts).atrForTotal - (121.06 * 300 + 125 * 100) / 400) < 1e-9);
+  const zeroFront = { ...ppt, rows: [[...ppt.rows[0].slice(0, 4), '0'], ppt.rows[1]] };
+  assert.equal(standalone.fieldUnitIndicators(zeroFront, weighedFronts).atrForTotal, (0 * 300 + 125 * 100) / 400);
+  assert.equal(standalone.fieldUnitsAtr([{ day: 50, atr: 0 }, { day: 75, atr: 120 }, { day: 100, atr: null }]).atr, 72);
   // ATR médio geral ponderado pelo processado do dia de cada unidade:
   // (118,64 × 11.763 + 128,41 × 16.498) ÷ 28.261.
   const weighted = standalone.fieldIndicatorTotals([[118.64, 11763], [128.41, 16498], [null, 12390]]

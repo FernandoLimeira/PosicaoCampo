@@ -602,6 +602,15 @@ class WeighingTests(unittest.TestCase):
         rows = report_rows()
         self.assertEqual((rows["PPT"][11], rows["NRD"][11], rows["Total"][11]),
                          ("131.25", "Aguardando conferência", "115.01"))
+        for blank in (None, "", "-"):
+            updated["image_overrides"]["values"]["atr"] = blank
+            with self.assertRaisesRegex(ValueError, "Informe o ATR geral conferido"):
+                db.save_unit(updated, 0, self.admin["id"], atr_batch_id=batch)
+        updated["image_overrides"]["values"]["atr"] = 0
+        db.save_unit(updated, 0, self.admin["id"], atr_batch_id=batch)
+        latest = weighings.weighing_summary(unit_code="PPT")["units"][0]
+        self.assertEqual(latest["atr_confirmed"], 0)
+        self.assertEqual((report_rows()["PPT"][11], report_rows()["Total"][11]), ("0", "115.01"))
         weighings.import_weighings(self.admin["id"], records)
         with self.assertRaises(WeighingBatchConflictError):
             db.save_unit(updated, 0, self.admin["id"], atr_batch_id=batch)

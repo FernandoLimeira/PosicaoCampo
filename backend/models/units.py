@@ -99,6 +99,8 @@ def _image_overrides(raw: Any) -> dict[str, Any] | None:
     for key, value in raw["values"].items():
         if key not in IMAGE_OVERRIDE_KEYS:
             raise ValueError("Correção da imagem inválida.")
+        if key == "atr" and (value is None or isinstance(value, str) and value.strip() in {"", "-"}):
+            continue
         number = _nonnegative_number(value, "Correção da imagem")
         if number > 10_000_000:
             raise ValueError("Correção da imagem excede o valor permitido.")
@@ -511,7 +513,8 @@ def save_unit(
         override = normalized_unit.get("image_overrides") or {}
         if not isinstance(atr_batch_id, str) or not re.fullmatch(r"[0-9a-f]{32}", atr_batch_id):
             raise ValueError("Importação da conferência do ATR inválida.")
-        if override.get("batch_id") != atr_batch_id or not 0 < override.get("values", {}).get("atr", 0) < 1000:
+        atr = override.get("values", {}).get("atr")
+        if override.get("batch_id") != atr_batch_id or atr is None or not 0 <= atr < 1000:
             raise ValueError("Informe o ATR geral conferido para esta importação.")
 
     now = int(time.time())

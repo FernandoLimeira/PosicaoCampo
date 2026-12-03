@@ -524,7 +524,7 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
         milling_day = _round(_tons(rows))
         closing_overrides = _closing_overrides(positions.get(code, {}), unit_data_until, unit_closed_until, batch_id)
         manual_atr = closing_overrides.get("atr")
-        confirmed_atr = manual_atr if type(manual_atr) in (int, float) and 0 < manual_atr < 1000 else None
+        confirmed_atr = manual_atr if type(manual_atr) in (int, float) and 0 <= manual_atr < 1000 else None
         requires_atr = bool(selected == latest_day and milling_day and unit_closed_until
                             and unit_data_until and unit_closed_until > unit_data_until)
         units.append({

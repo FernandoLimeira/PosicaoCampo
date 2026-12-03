@@ -46,12 +46,13 @@ function fieldImageOverrides(unit, weighing) {
 }
 
 function validFieldManualAtr(value) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
   const number = Number(value);
-  return number > 0 && number < 1000 ? number : null;
+  return number >= 0 && number < 1000 ? number : null;
 }
 
 function fieldWeightedAtr(pairs) {
-  const valid = pairs.filter(([atr]) => Number(atr) > 0);
+  const valid = pairs.filter(([atr]) => Number.isFinite(atr) && atr >= 0);
   if (!valid.length) return { atr: null, weight: 0 };
   const weighed = valid.filter(([, tons]) => Number(tons) > 0);
   if (weighed.length) {
@@ -142,8 +143,8 @@ function fieldUnitsAtr(items) {
   let count = 0;
   let withoutMilling = 0;
   for (const item of items) {
-    const exact = item.atrSample > 0 && item.atrWeight > 0 ? item.atrSample / item.atrWeight : Number(item.atrForTotal ?? item.atr);
-    if (!(exact > 0)) continue;
+    const exact = item.atrSample > 0 && item.atrWeight > 0 ? item.atrSample / item.atrWeight : (item.atrForTotal ?? item.atr);
+    if (!Number.isFinite(exact) || exact < 0) continue;
     if (!(Number(item.day) > 0)) {
       withoutMilling += 1;
       continue;

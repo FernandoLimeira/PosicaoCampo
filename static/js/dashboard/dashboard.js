@@ -87,7 +87,7 @@ function weighingFrontAtr(unitCode, front, summary = weighingSummary) {
   const weighing = unitWeighing(unitCode, summary);
   const key = canonicalFieldFrontKey(front);
   const match = key && weighing?.fronts?.find(item => canonicalFieldFrontKey(item.front) === key);
-  return match?.atr ? match.atr.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  return match?.atr == null ? '' : fieldIndicatorNumber(match.atr, 2);
 }
 
 function clone(value) {

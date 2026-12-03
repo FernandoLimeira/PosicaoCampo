@@ -351,7 +351,7 @@ function checkEditorManualAtr(closing) {
   if (!closing || (!closing.atrRequired && !text) || editorManualAtr(text) !== null) return true;
   setEditorStep(1);
   requestAnimationFrame(() => input?.focus());
-  showToast('Informe o ATR geral conferido, maior que zero e com até duas casas decimais.', true);
+  showToast('Informe o ATR geral conferido, de 0 a 999,99 e com até duas casas decimais.', true);
   return false;
 }
 
@@ -610,7 +610,7 @@ function setupEditorEvents() {
     selectedUnitIndex = index;
 
     try {
-      const atrBatchId = imageOverrides?.values.atr ? imageOverrides.batch_id : null;
+      const atrBatchId = imageOverrides?.values.atr != null ? imageOverrides.batch_id : null;
       const saved = await saveUnitToServer(index, updatedUnit, expectedVersion, atrBatchId);
       units[index] = normalizeUnitsCollection(units.map((unit, unitIndex) => unitIndex === index ? saved.unit : unit))[index];
       if (saved.meta) unitMeta[updatedUnit.code] = saved.meta;
