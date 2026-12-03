@@ -182,10 +182,11 @@ function fertCycleLegs(front, defaults) {
 
 // Onde está cada CV agora: etapa informada, avanço na etapa (0–1), minutos que faltam e atraso.
 // CV na frente sem etapa (alocado antes desta versão) fica "carregando na base".
-function fertCyclePositions(front, defaults, now = new Date()) {
+function fertCyclePositions(front, defaults, now = new Date(), equipmentById) {
   const plan = fertCycleLegs(front, defaults);
   if (!plan) return null;
-  const trucks = fertData.equipment.filter(item => front.trucks.includes(item.id) && item.working)
+  const byId = equipmentById || new Map(fertData.equipment.map(item => [item.id, item]));
+  const trucks = Array.from(new Set(front.trucks), id => byId.get(id)).filter(item => item?.working)
     .sort(compareFertPrefixes);
   const stages = new Map(fertCycleStages().map(item => [item.key, item]));
   const nowSeconds = now.getTime() / 1000;
@@ -253,8 +254,7 @@ function fertStageText(item) {
 
 // Tratores da equipe no card da frente: clique abre a ficha para mudar a situação. Só os que estão
 // operando ou disponíveis entram no rendimento (e nos CVs necessários).
-function fertLaneTractorsHtml(front, editable) {
-  const byId = new Map(fertData.equipment.map(item => [item.id, item]));
+function fertLaneTractorsHtml(front, editable, byId) {
   const tractors = front.tractors.map(id => byId.get(id)).filter(Boolean);
   const chips = tractors.map(item => {
     const counts = item.working;
@@ -271,7 +271,9 @@ function renderFertCycle() {
   if (!box || !fertData) return;
   const editable = fertData.permissions.edit;
   const recipes = fertRecipes();
-  const lanes = fertData.fronts.map(front => ({ front, positions: fertCyclePositions(front, fertData.defaults) }));
+  const byId = new Map(fertData.equipment.map(item => [item.id, item]));
+  const now = new Date();
+  const lanes = fertData.fronts.map(front => ({ front, positions: fertCyclePositions(front, fertData.defaults, now, byId) }));
   const counts = { loading: 0, loaded: 0, unloading: 0, empty: 0 };
   lanes.forEach(({ positions }) => positions?.trucks.forEach(item => { counts[item.stage] += 1; }));
   const chip = (item, front, where) => {
@@ -294,8 +296,8 @@ function renderFertCycle() {
             <span>${escapeHtml(front.base || 'sem base')} → setor ${escapeHtml(front.sector || '—')}${front.radius_km !== null ? ` · ${fertNumber(front.radius_km, 1)} km` : ''}</span>
             ${calc.cycle_h !== null ? `<span>ciclo ${fertNumber(calc.cycle_h, 2)} h · saída a cada ${calc.interval_min !== null ? `${fertNumber(calc.interval_min, 0)} min` : '—'}</span>` : ''}
             <span class="fert-lane-need">necessidade <b>${calc.trucks_needed ?? '—'}</b> CVs · alocados <b>${calc.trucks}</b></span>
-            ${(() => { const send = fertSendInfo(front); return `<span class="fert-lane-send ${send.tone}">${escapeHtml(send.text)}</span>`; })()}</div>
-          ${fertLaneTractorsHtml(front, editable)}
+            ${(() => { const send = fertSendInfo(front, now); return `<span class="fert-lane-send ${send.tone}">${escapeHtml(send.text)}</span>`; })()}</div>
+          ${fertLaneTractorsHtml(front, editable, byId)}
         </header>
         ${missing.length ? `<p class="fert-col-warn">Falta ${escapeHtml(missing.join(', '))}: clique na frente para ${editable ? 'configurar' : 'ver'}.</p>` : ''}`;
       const open = `data-fert-front-open="${front.service_front_id}" tabindex="0" title="Clique para ver os detalhes da ${escapeHtml(front.name)}"`;
@@ -327,8 +329,8 @@ function renderFertOverview() {
   const allocButton = document.querySelector('#production-fert-alloc-open');
   if (allocButton) allocButton.hidden = !fertData.permissions.edit;
   renderFertCycle();
-  renderFertFronts();
-  renderFertWeek();
+  if (document.querySelector('#production-fert-fronts-modal')?.hidden === false) renderFertFronts();
+  if (document.querySelector('#production-fert-week-view-modal')?.hidden === false) renderFertWeek();
 }
 
 function showFertMessage(message) {

@@ -181,6 +181,12 @@ class FertTests(unittest.TestCase):
         details = [item["detail"] for item in overview["events"] if item["prefix"] == "615"]
         self.assertIn("Em atividade → Solo úmido", details)
         self.assertIn("Saiu da FT.54 (solo úmido)", details)
+        with self.assertRaisesRegex(ValueError, "621 está em parado"):
+            self.allocate(workshop, 0)
+        released = fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "truck",
+                                                             "status": self.FREE, "work_date": DAY}, equipment_id=workshop, partial=True)
+        self.assertEqual((released["working"], released["notes"]), (True, "PMEU"))
+        self.assertTrue(self.allocate(workshop, 0)["ok"])
 
     def test_gas_cv_level_and_trips(self):
         # CV a gás na FT.54 (raio 42 km): consumo por viagem = 42 × 0,85% = 35,7% do tanque.

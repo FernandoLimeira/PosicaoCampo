@@ -139,29 +139,32 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
     querySelector: () => empty,
     querySelectorAll: selector => selector === '[data-fert-fleet-match]' ? rows : [],
   };
-  const search = { value: '', addEventListener(event, handler) { handlers[event] = handler; } };
+  const search = { value: '', dataset: {}, addEventListener(event, handler) { handlers[event] = handler; } };
   const detail = { querySelectorAll: () => [], addEventListener(event, handler) { handlers[`detail-${event}`] = handler; } };
   const summary = { focus() {} };
   const registration = { addEventListener(event, handler) { handlers[`register-${event}`] = handler; }, querySelector: () => summary };
-  const inputs = Object.fromEntries(Object.entries({ kind: 'truck', prefix: '', capacity_m3: '', fuel: 'diesel', notes: '',
-    gas_tank_capacity: '', gas_tank_unit: 'kg' })
+  const registryFields = { querySelector: () => null };
+  const inputs = Object.fromEntries(Object.entries({ kind: 'truck', prefix: '', capacity_m3: '', fuel: 'diesel', gas_tank_capacity: '' })
     .map(([name, value]) => [name, { value, defaultValue: value, focus() {} }]));
-  const truckFields = ['capacity_m3', 'fuel', 'gas_tank_capacity', 'gas_tank_unit']
+  const truckFields = ['capacity_m3', 'fuel', 'gas_tank_capacity']
     .map(name => ({ querySelector: () => inputs[name], hasAttribute: () => name.startsWith('gas_tank_') }));
-  inputs.gas_tank_capacity.disabled = inputs.gas_tank_unit.disabled = true;
+  inputs.gas_tank_capacity.disabled = true;
   const save = {};
+  const tankLabel = {};
   const form = { id: 'production-fert-equipment-form', dataset: { unit: 'NRD' }, elements: inputs, isConnected: true,
-    querySelector: () => save, querySelectorAll: () => truckFields, closest: () => registration,
+    querySelector: selector => selector === '[data-fert-tank-capacity-label]' ? tankLabel : save,
+    querySelectorAll: () => truckFields, closest: () => registration,
     reset() { Object.values(inputs).forEach(field => { field.value = field.defaultValue; }); } };
   const elements = { '#production-fert-board': board, '#production-fert-fleet-search': search, '#production-fert-cv-body': detail,
     '#production-fert-cv-title': {}, '#production-fert-cv-context': {}, '#production-fert-equipment-form': form,
-    '#production-fert-fleet-body': registration };
+    '#production-fert-fleet-body': registration, '#production-fert-fleet-form': registryFields, '#production-fert-fleet-context': {} };
   const gasPanels = ['fleet', 'detail'].map(fertGasView => ({ dataset: { fertGasView }, querySelector: () => null, querySelectorAll: () => [] }));
   const ctx = vm.createContext({
     document: { querySelector: selector => elements[selector] ?? null,
       querySelectorAll: selector => selector === '[data-fert-gas-equipment="1"]' ? gasPanels : [], addEventListener() {} },
     openModal: id => assert.equal(id, 'production-fert-cv-modal'),
     closeModal: id => assert.equal(id, 'production-fert-fleet-modal'),
+    productionUnitLabel: unit => unit,
     FormData: function (form) {
       return Object.entries(form.elements).filter(([, field]) => !field.disabled).map(([name, field]) => [name, field.value]);
     },
@@ -180,7 +183,9 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
       { id: 3, prefix: '42001', kind: 'tractor' }
     ]
   };`, ctx);
-  ctx.renderFertRegistry();
+  ctx.renderFertFleet();
+  assert.match(registryFields.innerHTML, /Capacidade do tanque de gás \(kg\)/);
+  assert.doesNotMatch(registryFields.innerHTML, /Unidade do tanque|gas_tank_unit|Observação|name="notes"/);
   assert.match(board.innerHTML, /CVs[\s\S]+data-fert-cv="1"[\s\S]+53 m³ · Biometano[\s\S]+data-fert-edit="1"[\s\S]+Tratores[\s\S]+42001[\s\S]+data-fert-edit="3"/);
   assert.match(board.innerHTML, /Gás: ≈ 60,0 kg de 100 kg/);
   assert.match(board.innerHTML, /value="60" data-fert-gas="1"/);
@@ -192,6 +197,7 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   assert.match(detail.innerHTML, /Gás no tanque[\s\S]+data-fert-gas="1"[\s\S]+≈ 60,0 kg de 100 kg[\s\S]+data-fert-status="1"/);
   assert.doesNotMatch(board.innerHTML + detail.innerHTML, /Salvar nível/);
   assert.doesNotMatch(detail.innerHTML, /Última mudança|Recomendação que está levando/);
+  assert.match(detail.innerHTML, /Observação[\s\S]+Conferido/);
 
   let request;
   ctx.apiRequest = async (path, options) => {
@@ -207,11 +213,14 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   await handlers['register-submit']({ target: form, preventDefault() {} });
   assert.deepEqual(request, { path: '/api/production/fert/equipment/1', method: 'PATCH',
     data: { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', prefix: '628' } });
+  vm.runInContext("fertData.equipment[0].gas_tank.unit = 'nm3';", ctx);
   await handlers.click({ target: { closest: selector => selector === '[data-fert-edit]' ? { dataset: { fertEdit: '1' } } : null } });
   assert.equal(inputs.gas_tank_capacity.value, '100');
+  assert.match(tankLabel.textContent, /\(Nm³\)/);
   inputs.gas_tank_capacity.value = '120,5';
   await handlers['register-submit']({ target: form, preventDefault() {} });
-  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_tank: { capacity: '120,5', unit: 'kg' } });
+  assert.deepEqual(request.data, { unit_code: 'NRD', work_date: '2026-11-27', kind: 'truck', gas_tank: { capacity: '120,5', unit: 'nm3' } });
+  vm.runInContext("fertData.equipment[0].gas_tank.unit = 'kg';", ctx);
   let blurred = false;
   const gasReading = { value: '72.5', defaultValue: '60', dataset: { fertGas: '1' }, reportValidity: () => true,
     matches: selector => selector === '[data-fert-gas]', closest(selector) { return this.matches(selector) ? this : null; },
@@ -234,7 +243,7 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   inputs.prefix.value = '42002';
   await handlers['register-submit']({ target: form, preventDefault() {} });
   assert.deepEqual(request, { path: '/api/production/fert/equipment', method: 'POST',
-    data: { unit_code: 'NRD', work_date: '2026-11-27', kind: 'tractor', prefix: '42002', notes: '' } });
+    data: { unit_code: 'NRD', work_date: '2026-11-27', kind: 'tractor', prefix: '42002' } });
   vm.runInContext(`fertData.permissions.configure_cycle = true;
     fertData.cycle_stages = [...fertCycleStages(), { key: 'operation-1', name: 'Conferência da carga', phase: 'loaded' }];
     Object.assign(fertData.equipment[0], { working: true, cycle_stage: 'operation-1' });`, ctx);

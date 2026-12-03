@@ -10,7 +10,7 @@ from ....services.fert_dimensioning import application_speed, calculate, clean_p
 from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import fert_access, fert_unit, parse_front_id, plan_params, require_unit_front
-from .sources import OrderBook, sector_place
+from .sources import OrderBook, SectorPlaces
 
 WEEK_DAYS = 7
 DEFAULT_BUDGET_RADIUS_KM = 30.0
@@ -23,22 +23,22 @@ def _budget_radius(conn: sqlite3.Connection, unit: str) -> float:
 
 
 def _cell(front: dict[str, Any], plan: dict[str, Any], row: sqlite3.Row | None, book: OrderBook,
-          conn: sqlite3.Connection) -> dict[str, Any]:
+          places: SectorPlaces) -> dict[str, Any]:
     """Um dia da frente: o planejado (setor, vazão, tratores) ou, hoje sem planejamento, o que está
     lançado e planejado na frente."""
     if row is None:
-        orders, sector = front["orders"], front["sector"]
-        flow, tractors = front["flow_m3_ha"], front["calc"]["tractors"]
+        sector, flow = front["sector"], front["flow_m3_ha"]
+        calc = front["calc"]
+        tractors = calc["tractors"]
         place = {"farm": front["farm"], "radius_km": front["radius_km"], "base": front["base"]}
     else:
         sector = row["sector"]
         orders = book.details(sector, "", front.get("fert_operations", ()))
         flow = row["flow_m3_ha"] if row["flow_m3_ha"] is not None else orders["flow_m3_ha"]
         tractors = row["tractors"] if row["tractors"] is not None else front["calc"]["tractors"]
-        place = sector_place(conn, sector, front["base"])
-    params = plan_params(plan)
-    calc = calculate(tractors=tractors, trucks=0, flow_m3_ha=flow, radius_km=place["radius_km"],
-                     tratos=orders["tratos"], **params)
+        place = places.place(sector, front["base"])
+        calc = calculate(tractors=tractors, trucks=0, flow_m3_ha=flow, radius_km=place["radius_km"],
+                         tratos=orders["tratos"], **plan_params(plan))
     planned_flow = row is not None and row["flow_m3_ha"] is not None
     return {
         "sector": sector, "farm": place["farm"], "radius_km": place["radius_km"], "base": place["base"],
@@ -64,12 +64,16 @@ def _day_total(cells: list[dict[str, Any]], budget: float) -> dict[str, Any]:
 
 
 def week_plan(conn: sqlite3.Connection, unit: str, start: str, fronts: list[dict[str, Any]],
-              plans: dict[int, dict[str, Any]], book: OrderBook) -> dict[str, Any]:
+              plans: dict[int, dict[str, Any]], book: OrderBook, places: SectorPlaces) -> dict[str, Any]:
     """Setor de cada frente por dia, com CVs, área e volume do dia e o raio planejado × orçado."""
     first = date.fromisoformat(start)
     days = [(first + timedelta(days=offset)).isoformat() for offset in range(WEEK_DAYS)]
     saved = {(row["service_front_id"], row["work_date"]): row for row in conn.execute(
         "SELECT * FROM production_fert_week WHERE unit_code=? AND work_date BETWEEN ? AND ?", (unit, days[0], days[-1]))}
+    active_fronts = {front["service_front_id"] for front in fronts}
+    sectors = [row["sector"] for row in saved.values() if row["service_front_id"] in active_fronts]
+    book.prefetch(sectors)
+    places.prefetch(sectors)
     rows = []
     for front in fronts:
         plan = plans.get(front["service_front_id"], {})
@@ -77,7 +81,7 @@ def week_plan(conn: sqlite3.Connection, unit: str, start: str, fronts: list[dict
         for day in days:
             row = saved.get((front["service_front_id"], day))
             if row is not None or day == days[0]:
-                cells[day] = _cell(front, plan, row, book, conn)
+                cells[day] = _cell(front, plan, row, book, places)
         rows.append({"service_front_id": front["service_front_id"], "name": front["name"], "cells": cells})
     budget = _budget_radius(conn, unit)
     day_totals = {day: _day_total([row["cells"][day] for row in rows if day in row["cells"]], budget) for day in days}

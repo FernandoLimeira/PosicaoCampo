@@ -11,6 +11,8 @@ import hashlib
 import json
 import sqlite3
 import time
+from collections.abc import Callable, Iterable
+from functools import lru_cache
 from typing import Any
 
 from ....services.front_identifiers import natural_key, normalize_label
@@ -23,6 +25,18 @@ def _keys():
     # Import local: service_orders importa o pacote production.
     from ...service_orders import operation_keys, sector_key
     return operation_keys, sector_key
+
+
+def _pending_sector_chunks(sectors: Iterable[str], cache: dict[str, list[sqlite3.Row]]):
+    from ...service_orders import _in_chunks, sector_key
+
+    keys = []
+    for sector in sectors:
+        key = sector_key(sector)
+        if key not in cache:
+            cache[key] = []
+            keys.append(key)
+    return _in_chunks(keys)
 
 
 def _fert_keys(value: Any) -> tuple[list[str], bool]:
@@ -104,6 +118,19 @@ class OrderBook:
 
     def __init__(self, conn: sqlite3.Connection):
         self.conn, self._cache = conn, {}
+        self._sector_rows: dict[str, list[sqlite3.Row]] = {}
+        self._normalize_component = lru_cache(maxsize=512)(normalize_label)
+
+    def prefetch(self, sectors: Iterable[str]) -> None:
+        for keys in _pending_sector_chunks((sector for sector in sectors if str(sector or "").strip()), self._sector_rows):
+            placeholders = ",".join("?" for _ in keys)
+            for row in self.conn.execute(
+                f"""SELECT sector_key,order_number,section,operation_key,plots,opened_on,details_json
+                    FROM production_service_orders
+                    WHERE sector_key IN ({placeholders}) AND operation_key IN ('509','524')
+                    ORDER BY sector_key, opened_on DESC, id DESC""", keys,
+            ):
+                self._sector_rows[row["sector_key"]].append(row)
 
     def details(self, sector: str, section: str = "", operations: list[str] | tuple[str, ...] = (),
                 order: str = "") -> dict[str, Any]:
@@ -117,12 +144,10 @@ class OrderBook:
         _, sector_key = _keys()
         if not str(sector or "").strip():
             return _empty_detail()  # frente sem setor lançado: nenhuma O.S.
-        rows = [row for row in self.conn.execute(
-            """SELECT order_number,section,operation_key,plots,opened_on,details_json FROM production_service_orders
-               WHERE sector_key=? AND operation_key IN ('509','524')
-               ORDER BY opened_on DESC, id DESC""",
-            (sector_key(sector),),
-        ) if not section or not row["section"] or sector_key(row["section"]) == sector_key(section)]
+        self.prefetch((sector,))
+        section_key = sector_key(section)
+        rows = [row for row in self._sector_rows[sector_key(sector)]
+                if not section or not row["section"] or sector_key(row["section"]) == section_key]
         same = [row for row in rows if row["operation_key"] in operations]
         rows = same or rows
         options: dict[str, dict[str, Any]] = {}
@@ -135,7 +160,7 @@ class OrderBook:
                     option["plots"].append(plot)
             option["_lines"].extend(json.loads(row["details_json"] or "{}").get("rows", []))
         for option in options.values():
-            _apply_components(option, option.pop("_lines"))
+            _apply_components(option, option.pop("_lines"), self._normalize_component)
             option["plots"].sort(key=natural_key)
             del option["options"], option["orders"]
         if not options:
@@ -146,56 +171,81 @@ class OrderBook:
                 "options": list(options.values()), "missing_order": order if order and order not in options else ""}
 
 
-def _apply_components(detail: dict[str, Any], lines: list[dict[str, Any]]) -> None:
+def _apply_components(detail: dict[str, Any], lines: list[dict[str, Any]], normalize_name: Callable[[str], str]) -> None:
     """Componentes da O.S. (uma linha por talhão × componente): produto, quantidade e unidade."""
     components: dict[str, tuple[str, float, str]] = {}
     for line in lines:
-        unit = str(line.get("CD_UNIMED", "")).strip().upper()
-        name = str(line.get("DE_COMPO", "")).strip()
-        quantity = str(line.get("QT_RECURSO", "")).strip().replace(",", ".")
         if not detail["tratos"] and line.get("CCUSTO_TRATOS"):
             detail["tratos"] = str(line["CCUSTO_TRATOS"]).strip()
+        name = str(line.get("DE_COMPO", "")).strip()
+        if not name:
+            continue
+        key = normalize_name(name).upper()
+        if key in components:
+            continue  # A primeira dose válida do produto vale para a O.S., independentemente do talhão.
+        unit = str(line.get("CD_UNIMED", "")).strip().upper()
+        if not unit:
+            continue
+        quantity = str(line.get("QT_RECURSO", "")).strip().replace(",", ".")
         try:
             amount = float(quantity)
         except ValueError:
             continue
-        if name and unit:
-            components.setdefault(normalize_label(name).upper(), (name, amount, unit))
+        components[key] = (name, amount, unit)
     for name, amount, unit in components.values():
         detail["recommendation"].append(f"{name} = {amount:g} {unit}")
         if unit == "M3" and detail["flow_m3_ha"] is None:
             detail["flow_m3_ha"] = amount
     detail["recommendation"].sort()
     detail["recommendation_key"] = "|".join(
-        f"{normalize_label(name).upper()}={amount:g}{unit}" for name, amount, unit in sorted(components.values()))
+        f"{key}={amount:g}{unit}" for key, (_, amount, unit) in sorted(components.items(), key=lambda item: item[1]))
 
 
-def base_options(conn: sqlite3.Connection, sector: str) -> list[dict[str, Any]]:
-    """Bases disponíveis para PPT e NRD, com o raio de cada base até o setor."""
-    _, sector_key = _keys()
-    rows = conn.execute("SELECT base,radius_km FROM production_fert_radius WHERE sector_key=?",
-                        (sector_key(sector),)).fetchall()
-    radius = {base_key(row["base"]): row["radius_km"] for row in rows}
-    names = {base_key(name): name for bases in FERT_BASES.values() for name in bases}
-    for row in rows:
-        names.setdefault(base_key(row["base"]), row["base"])
-    options = [{"base": name, "radius_km": radius.get(key)} for key, name in names.items()]
-    options.sort(key=lambda item: (item["radius_km"] is None, item["radius_km"] or 0, item["base"]))
-    return options
+class SectorPlaces:
+    """Raios e fazendas por setor, compartilhados entre o painel e o plano semanal."""
 
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+        self._radii: dict[str, list[sqlite3.Row]] = {}
+        self._farms: dict[str, str] = {}
 
-def sector_place(conn: sqlite3.Connection, sector: str, base: str) -> dict[str, Any]:
-    """Fazenda e raio de um setor para a base da frente (sem a base na tabela, o menor raio)."""
-    _, sector_key = _keys()
-    rows = conn.execute("SELECT base,radius_km,farm FROM production_fert_radius WHERE sector_key=? ORDER BY radius_km",
-                        (sector_key(sector),)).fetchall()
-    chosen = next((row for row in rows if base_key(row["base"]) == base_key(base)), rows[0] if rows else None)
-    # A fazenda é do setor (não da base): a da linha escolhida ou de qualquer outra do setor.
-    farm = (chosen["farm"] if chosen and chosen["farm"] else "") or next((row["farm"] for row in rows if row["farm"]), "")
-    if not farm:
-        found = conn.execute("SELECT description FROM sector_base WHERE sector=? COLLATE NOCASE LIMIT 1", (sector,)).fetchone()
-        farm = found["description"] if found and found["description"] else ""
-    return {"farm": farm, "radius_km": chosen["radius_km"] if chosen else None, "base": chosen["base"] if chosen else ""}
+    def prefetch(self, sectors: Iterable[str]) -> None:
+        for keys in _pending_sector_chunks(sectors, self._radii):
+            placeholders = ",".join("?" for _ in keys)
+            for row in self.conn.execute(
+                f"""SELECT sector_key,base,radius_km,farm FROM production_fert_radius
+                    WHERE sector_key IN ({placeholders}) ORDER BY sector_key,base""", keys,
+            ):
+                self._radii[row["sector_key"]].append(row)
+
+    def _rows(self, sector: str) -> list[sqlite3.Row]:
+        _, sector_key = _keys()
+        self.prefetch((sector,))
+        return self._radii[sector_key(sector)]
+
+    def base_options(self, sector: str) -> list[dict[str, Any]]:
+        """Bases disponíveis para PPT e NRD, com o raio de cada base até o setor."""
+        rows = self._rows(sector)
+        radius = {base_key(row["base"]): row["radius_km"] for row in rows}
+        names = {base_key(name): name for bases in FERT_BASES.values() for name in bases}
+        for row in rows:
+            names.setdefault(base_key(row["base"]), row["base"])
+        options = [{"base": name, "radius_km": radius.get(key)} for key, name in names.items()]
+        options.sort(key=lambda item: (item["radius_km"] is None, item["radius_km"] or 0, item["base"]))
+        return options
+
+    def place(self, sector: str, base: str) -> dict[str, Any]:
+        """Fazenda e raio para a base escolhida. Sem essa base, usa o menor raio do setor."""
+        rows = sorted(self._rows(sector), key=lambda row: row["radius_km"])
+        selected = base_key(base)
+        chosen = next((row for row in rows if base_key(row["base"]) == selected), rows[0] if rows else None)
+        farm = (chosen["farm"] if chosen else "") or next((row["farm"] for row in rows if row["farm"]), "")
+        if not farm:
+            if sector not in self._farms:
+                found = self.conn.execute("SELECT description FROM sector_base WHERE sector=? COLLATE NOCASE LIMIT 1", (sector,)).fetchone()
+                self._farms[sector] = (found["description"] or "") if found else ""
+            farm = self._farms[sector]
+        return {"farm": farm, "radius_km": chosen["radius_km"] if chosen else None, "base": chosen["base"] if chosen else ""}
 
 
 def save_sector_radius(conn: sqlite3.Connection, sector: str, base: str, radius_km: float, user_id: int,

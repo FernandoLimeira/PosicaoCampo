@@ -13,7 +13,7 @@ from ..common import _normalize_work_date
 from .common import (
     EQUIPMENT_KINDS, StatusCatalog, base_key, cycle_stages, fert_access, fert_unit, plan_params, unit_equipment,
 )
-from .sources import OrderBook, base_options, fert_items, front_operations, read_plans, sector_place
+from .sources import OrderBook, SectorPlaces, fert_items, front_operations, read_plans
 from .week import week_plan
 
 
@@ -21,9 +21,9 @@ def _source(planned: Any, value: Any, fallback: str) -> str:
     return "plano" if planned is not None else (fallback if value is not None else "")
 
 
-def _front(conn: sqlite3.Connection, unit: str, selected_date: str, front_id: int, entry: dict[str, Any],
+def _front(places: SectorPlaces, front_id: int, entry: dict[str, Any],
            plan: dict[str, Any], orders: dict[str, Any], by_id: dict[int, dict[str, Any]]) -> dict[str, Any]:
-    bases = base_options(conn, entry["sector"])
+    bases = places.base_options(entry["sector"])
     with_radius = [option for option in bases if option["radius_km"] is not None]
     base = plan.get("base") or (with_radius[0]["base"] if len(with_radius) == 1 else "")
     table_radius = next((option["radius_km"] for option in bases if base_key(option["base"]) == base_key(base)), None)
@@ -40,7 +40,7 @@ def _front(conn: sqlite3.Connection, unit: str, selected_date: str, front_id: in
         "service_front_id": front_id, "name": entry["front_name"],
         "sector": entry["sector"], "section": entry.get("section") or "",
         # Fazenda: a do lançamento; sem ela, a do raio do setor ou a da base de setores.
-        "farm": entry.get("farm") or (sector_place(conn, entry["sector"], base)["farm"] if entry["sector"] else ""),
+        "farm": entry.get("farm") or (places.place(entry["sector"], base)["farm"] if entry["sector"] else ""),
         "status": entry.get("status") or "", "operation": entry.get("operation") or "",
         "orders": orders, "base_options": bases, "base": base,
         "flow_m3_ha": flow, "flow_source": _source(plan.get("flow_m3_ha"), flow, "O.S."),
@@ -94,13 +94,18 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
         by_id = {item["id"]: item for item in equipment}
         plans = read_plans(conn, unit, selected_date)
         book = OrderBook(conn)
+        places = SectorPlaces(conn)
+        entries = fert_items(conn, unit, selected_date)
+        sectors = [entry["sector"] for entry in entries.values()]
+        book.prefetch(sectors)
+        places.prefetch(sectors)
         fronts = []
-        for front_id, entry in sorted(fert_items(conn, unit, selected_date).items(),
+        for front_id, entry in sorted(entries.items(),
                                       key=lambda pair: natural_key(pair[1]["front_name"])):
             operations = front_operations(entry)
             orders = book.details(entry["sector"], entry.get("section") or "", operations,
                                   plans.get(front_id, {}).get("order_number", ""))
-            front = _front(conn, unit, selected_date, front_id, entry, plans.get(front_id, {}), orders, by_id)
+            front = _front(places, front_id, entry, plans.get(front_id, {}), orders, by_id)
             front["fert_operations"] = operations
             fronts.append(front)
         _locate(equipment, fronts)
@@ -120,7 +125,7 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
                WHERE ev.unit_code=? AND ev.work_date=? ORDER BY ev.id DESC LIMIT 60""",
             (unit, selected_date),
         )]
-        week = week_plan(conn, unit, selected_date, fronts, plans, book)
+        week = week_plan(conn, unit, selected_date, fronts, plans, book, places)
         stages = list(cycle_stages(conn).values())
     return {
         "unit": unit, "work_date": selected_date, "fronts": fronts, "totals": totals(fronts),

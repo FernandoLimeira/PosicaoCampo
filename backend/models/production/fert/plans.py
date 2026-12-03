@@ -20,7 +20,7 @@ from .common import (
     CYCLE_STAGES, cycle_stages, front_names, log_event, parse_front_id, require_unit_front, set_stage, set_status, unit_equipment,
 )
 from .sources import (
-    OrderBook, fert_items, front_operations, plan_equipment, read_plans, save_sector_radius, sector_place,
+    OrderBook, SectorPlaces, fert_items, front_operations, plan_equipment, read_plans, save_sector_radius,
     without_equipment, write_plan,
 )
 
@@ -176,8 +176,8 @@ def save_fert_plan(user_id: int, payload: Any) -> dict[str, Any]:
             if not entry.get("sector") or not stored["base"]:
                 raise ValueError("Para gravar o raio, a frente precisa do setor lançado e da base de carregamento.")
             # Só grava (e registra quem digitou) quando o raio mudou.
-            if sector_place(conn, entry["sector"], stored["base"])["radius_km"] != clean["radius"] or \
-                    base_key(sector_place(conn, entry["sector"], stored["base"])["base"]) != base_key(stored["base"]):
+            place = SectorPlaces(conn).place(entry["sector"], stored["base"])
+            if place["radius_km"] != clean["radius"] or base_key(place["base"]) != base_key(stored["base"]):
                 save_sector_radius(conn, entry["sector"], stored["base"], clean["radius"], user_id,
                                    farm=entry.get("farm") or "")
     return {"ok": True, "moved": len(moved)}

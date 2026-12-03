@@ -5,9 +5,13 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { loadScripts } = require('./page_scripts.js');
 
+const handlers = {};
+const body = { addEventListener(event, handler) { handlers[event] = handler; } };
+const toolbar = { addEventListener(event, handler) { handlers[`toolbar-${event}`] = handler; } };
 const context = vm.createContext({
   console, location: { pathname: '/producao' }, window: { setTimeout },
-  document: { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} }
+  document: { querySelector: selector => ({ '#production-fert-alloc-body': body, '.fert-toolbar': toolbar })[selector] ?? null,
+    querySelectorAll: () => [], addEventListener() {} }
 });
 loadScripts(context, ['core/format.js', 'producao/production-fert.js', 'producao/production-fert-allocation.js']);
 
@@ -35,7 +39,6 @@ assert.equal(rank(freeGas), 'FT.59,FT.54,FT.57,FT.60,FT.56(sem trator em ativida
 console.log('OK: sugestão de frente do popup Alocar CV.');
 
 test('exibe o intervalo de envio e fecha a alocação após a confirmação', async () => {
-  const body = {};
   const save = {};
   const status = { classList: { toggle() {} } };
   const elements = { '#production-fert-alloc-body': body, '#production-fert-alloc-save': save,
@@ -58,7 +61,7 @@ test('exibe o intervalo de envio e fecha a alocação após a confirmação', as
     loadFertOverview: async () => { events.push('atualizou'); },
   });
   vm.runInContext(`fertData = { unit: 'NRD', work_date: '2026-11-27', permissions: { edit: true }, fronts: [frente],
-    defaults: { capacity_m3: 53 }, equipment: [{ id: 9, kind: 'truck', prefix: '612', fuel: 'diesel' }] };
+    defaults: { capacity_m3: 53 }, equipment: [{ id: 9, kind: 'truck', prefix: '612', fuel: 'diesel', working: true }] };
     fertAlloc = { cvId: 9, frontId: 1 };`, context);
   context.renderFertAlloc();
   assert.match(body.innerHTML, /saída a cada 48 min/);
@@ -71,4 +74,68 @@ test('exibe o intervalo de envio e fecha a alocação após a confirmação', as
   await context.saveFertAlloc();
   assert.deepEqual(events, ['envio', 'envio', 'fechou', 'atualizou']);
   assert.equal(vm.runInContext('fertAlloc', context), null);
+});
+
+test('o CV parado só pode ser alocado após a confirmação da nova situação', async () => {
+  const save = {};
+  const status = { classList: { toggle() {} } };
+  const elements = { '#production-fert-alloc-body': body, '#production-fert-alloc-save': save,
+    '#production-fert-alloc-status': status, '#production-fert-alloc-preview': {}, '#production-fert-alloc-modal': { hidden: false } };
+  context.document.querySelector = selector => elements[selector] ?? null;
+  vm.runInContext(`fertData = { unit: 'NRD', work_date: '2026-11-27', permissions: { edit: true }, fronts: [frente],
+    defaults: { capacity_m3: 53 }, equipment: [{ id: 9, kind: 'truck', prefix: '612', fuel: 'diesel', working: false,
+      status_group: 'stopped', status_name: 'Em manutenção' }],
+    statuses: [{ code: 'AGO', group: 'waiting', name: 'Aguardando atividade' }, { code: 'WET', group: 'wet', name: 'Solo úmido' }] };
+    fertAlloc = { search: '612', cvId: null, frontId: null };`, context);
+  context.renderFertAlloc();
+  assert.match(body.innerHTML, /data-fert-alloc-pick="9"\s*>[\s\S]+Altere a situação para alocar/);
+  await handlers.click({ target: { closest: selector => selector === '[data-fert-alloc-pick]' ? { dataset: { fertAllocPick: '9' } } : null } });
+  assert.match(body.innerHTML, /CV parado\.[\s\S]+Atualizar situação/);
+  assert.doesNotMatch(body.innerHTML, /Solo úmido|data-fert-alloc-front/);
+  assert.equal(save.disabled, true);
+
+  let resolveStatus;
+  let request;
+  context.fertSaveEquipment = (item, changes) => {
+    request = { equipment: item.id, changes };
+    return new Promise(resolve => { resolveStatus = resolve; });
+  };
+  const button = {};
+  const form = { matches: selector => selector === '[data-fert-alloc-status-form]', elements: { status: { value: 'AGO' } },
+    querySelector: () => button };
+  const update = handlers.submit({ target: form, preventDefault() {} });
+  assert.equal(request.equipment, 9);
+  assert.equal(request.changes.status, 'AGO');
+  assert.equal(save.disabled, true);
+  vm.runInContext(`Object.assign(fertData.equipment[0], { working: true, status_group: 'waiting', status_name: 'Aguardando atividade' });`, context);
+  resolveStatus({ ok: true });
+  await update;
+  assert.match(body.innerHTML, /data-fert-alloc-front="1"/);
+  assert.equal(save.disabled, false);
+});
+
+test('só renderiza a semana e o dimensionamento quando os respectivos popups estão abertos', async () => {
+  const week = 'production-fert-week-view-modal';
+  const fronts = 'production-fert-fronts-modal';
+  const elements = { '#production-fert-body': {}, ['#' + week]: { hidden: true }, ['#' + fronts]: { hidden: true } };
+  context.document.querySelector = selector => elements[selector] ?? null;
+  const rendered = [];
+  Object.assign(context, {
+    renderFertKpis: () => {},
+    renderFertCycle: () => rendered.push('ciclo'), renderFertWeek: () => rendered.push('semana'), renderFertFronts: () => rendered.push('frentes'),
+    openModal: id => { elements['#' + id].hidden = false; },
+  });
+  const open = id => handlers['toolbar-click']({ target: { closest: selector => selector === '[data-fert-open]'
+    ? { dataset: { fertOpen: id } } : null } });
+  context.renderFertOverview();
+  assert.deepEqual(rendered.splice(0), ['ciclo']);
+  await open(week);
+  assert.deepEqual(rendered.splice(0), ['semana']);
+  context.renderFertOverview();
+  assert.deepEqual(rendered.splice(0), ['ciclo', 'semana']);
+  elements['#' + week].hidden = true;
+  await open(fronts);
+  assert.deepEqual(rendered.splice(0), ['frentes']);
+  context.renderFertOverview();
+  assert.deepEqual(rendered.splice(0), ['ciclo', 'frentes']);
 });

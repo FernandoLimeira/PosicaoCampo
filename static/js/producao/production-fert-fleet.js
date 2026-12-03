@@ -195,9 +195,7 @@ function renderFertFleet() {
       <label class="field"><span>Prefixo</span><input name="prefix" maxlength="20" required autocomplete="off" placeholder="Ex.: 612" /></label>
       <label class="field" data-fert-truck-field><span>Capacidade de carga (m³)</span><input name="capacity_m3" inputmode="decimal" autocomplete="off" placeholder="${fertNumber(fertData.defaults.capacity_m3, 0)}" /></label>
       <label class="field" data-fert-truck-field><span>Combustível</span><select name="fuel"><option value="diesel">Diesel</option><option value="gas">Biometano</option></select></label>
-      <label class="field" data-fert-gas-tank-field hidden><span>Capacidade do tanque de gás</span><input name="gas_tank_capacity" inputmode="decimal" autocomplete="off" disabled /></label>
-      <label class="field" data-fert-gas-tank-field hidden><span>Unidade do tanque</span><select name="gas_tank_unit" disabled><option value="kg">kg</option><option value="nm3">Nm³</option></select></label>
-      <label class="field fert-equipment-notes"><span>Observação</span><input name="notes" maxlength="120" /></label>
+      <label class="field" data-fert-gas-tank-field hidden><span data-fert-tank-capacity-label>Capacidade do tanque de gás (kg)</span><input name="gas_tank_capacity" inputmode="decimal" autocomplete="off" disabled /></label>
       <div class="fert-equipment-actions">
         <button class="production-secondary-button" type="button" data-fert-cancel-edit>Cancelar</button>
         <button class="production-primary-button" type="submit">Salvar cadastro</button>
@@ -215,8 +213,8 @@ function syncFertRegistryFields(form) {
 }
 
 function fertRegistryFormData(form) {
-  const { gas_tank_capacity: capacity, gas_tank_unit: unit, ...data } = Object.fromEntries(new FormData(form));
-  if (capacity !== undefined) data.gas_tank = capacity.trim() ? { capacity: capacity.trim(), unit } : null;
+  const { gas_tank_capacity: capacity, ...data } = Object.fromEntries(new FormData(form));
+  if (capacity !== undefined) data.gas_tank = capacity.trim() ? { capacity: capacity.trim(), unit: form.dataset.gasTankUnit || 'kg' } : null;
   return data;
 }
 
@@ -225,16 +223,16 @@ function setFertRegistryEditor(form, item = null) {
   const summary = registration.querySelector('summary');
   form.reset();
   form.dataset.equipmentId = item?.id ?? '';
+  form.dataset.gasTankUnit = item?.gas_tank?.unit === 'nm3' ? 'nm3' : 'kg';
+  form.querySelector('[data-fert-tank-capacity-label]').textContent = `Capacidade do tanque de gás (${form.dataset.gasTankUnit === 'nm3' ? 'Nm³' : 'kg'})`;
   form.elements.kind.disabled = Boolean(item);
   summary.textContent = item ? `Editar ${fertKindLabel(item.kind)} ${item.prefix}` : 'Cadastrar equipamento';
   if (item) {
     form.elements.kind.value = item.kind;
     form.elements.prefix.value = item.prefix;
-    form.elements.notes.value = item.notes || '';
     form.elements.capacity_m3.value = item.capacity_m3 ?? '';
     form.elements.fuel.value = item.fuel === 'gas' ? 'gas' : 'diesel';
     form.elements.gas_tank_capacity.value = String(item.gas_tank?.capacity ?? '');
-    form.elements.gas_tank_unit.value = item.gas_tank?.unit || 'kg';
   }
   syncFertRegistryFields(form);
   form.dataset.original = item ? JSON.stringify(fertRegistryFormData(form)) : '';
