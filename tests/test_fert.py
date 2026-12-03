@@ -562,9 +562,9 @@ class FertTests(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError):
                 app.application(environ, start_response)
 
-    def stage(self, equipment_id, stage):
+    def stage(self, equipment_id, stage, **kwargs):
         return fert.save_fert_stage(self.user["id"], {"unit_code": "NRD", "work_date": DAY,
-                                                      "equipment_id": equipment_id, "stage": stage})
+                                                      "equipment_id": equipment_id, "stage": stage, **kwargs})
 
     def test_shared_cycle_operation_reuses_the_phase_and_send_clock(self):
         params = {"unit_code": "NRD", "name": "Conferência da carga", "phase": "loaded"}
@@ -604,8 +604,18 @@ class FertTests(unittest.TestCase):
         # Próximo envio = último envio + "saída a cada" da frente.
         self.assertEqual(ft54["last_sent_at"], 1_000_000)
         self.assertEqual(ft54["next_send_at"], int(1_000_000 + ft54["calc"]["interval_min"] * 60))
-        # O analista muda a etapa: descarregando, voltando vazio, carregando na base e sai de novo.
-        for stage in ("unloading", "empty", "loading"):
+        # A confirmação é da viagem exibida: uma saída anterior ou outra frente não pode mudar a etapa.
+        arrival = {"front_id": ft54["service_front_id"], "departed_at": 1_000_000}
+        for stale in ({**arrival, "departed_at": 999_999}, {**arrival, "front_id": self.fronts[1]["id"]}):
+            with self.assertRaisesRegex(ValueError, "A viagem do CV 612 mudou"):
+                self.stage(trucks[0], "unloading", arrival=stale)
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_600):
+            self.assertTrue(self.stage(trucks[0], "unloading", arrival=arrival)["changed"])
+        with self.assertRaisesRegex(ValueError, "A viagem do CV 612 mudou"):
+            self.stage(trucks[0], "unloading", arrival=arrival)
+        cv = next(item for item in self.overview()["equipment"] if item["id"] == trucks[0])
+        self.assertEqual((cv["cycle_stage"], cv["cycle_stage_at"]), ("unloading", 1_000_600))
+        for stage in ("empty", "loading"):
             self.assertTrue(self.stage(trucks[0], stage)["changed"])
         self.assertFalse(self.stage(trucks[0], "loading")["changed"])
         with patch("backend.models.production.fert.common.time.time", return_value=1_000_900):

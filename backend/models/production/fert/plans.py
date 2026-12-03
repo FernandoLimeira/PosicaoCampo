@@ -272,6 +272,11 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
     stage = payload.get("stage")
     if not isinstance(stage, str):
         raise ValueError("Etapa inválida.")
+    arrival = payload.get("arrival")
+    if arrival is not None and (stage != "unloading" or not isinstance(arrival, dict)
+                                or type(arrival.get("front_id")) is not int
+                                or type(arrival.get("departed_at")) is not int):
+        raise ValueError("Confirmação de chegada inválida.")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         fert_access(conn, user_id, unit, edit=True)
@@ -290,9 +295,12 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
                       if front in fronts and equipment_id in plan.get("trucks", [])), None)
         if owner is None:
             raise ValueError(f"CV {item['prefix']} não está em nenhuma frente: aloque antes.")
+        previous_phase = stages.get(item["cycle_stage"], {}).get("phase")
+        if arrival is not None and (owner != arrival["front_id"] or previous_phase != "loaded"
+                                    or item["cycle_stage_at"] != arrival["departed_at"]):
+            raise ValueError(f"A viagem do CV {item['prefix']} mudou. Confira a etapa atual no painel.")
         if item["cycle_stage"] == stage:
             return {"ok": True, "changed": False}
-        previous_phase = stages.get(item["cycle_stage"], {}).get("phase")
         phase = selected["phase"]
         same_phase = previous_phase == phase and bool(item["cycle_stage_at"])
         if same_phase:

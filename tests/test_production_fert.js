@@ -65,6 +65,100 @@ assert.equal(context.fertSendInfo(sendFront(30), now).tone, 'is-late');
 assert.equal(context.fertSendInfo({ calc: { balance: -1 }, last_sent_at: null, next_send_at: null }, now).text, 'nenhum CV enviado hoje');
 console.log('OK: prévia da fertirrigação igual à planilha.');
 
+test('avisa a chegada do CV na hora prevista, permite adiar e confirma a viagem correta', async () => {
+  let clock = Date.parse('2026-11-27T14:59:59Z');
+  const departure = Date.parse('2026-11-27T14:00:00Z') / 1000;
+  const title = {}, detail = {}, handlers = {};
+  const modalId = 'production-fert-arrival-modal';
+  const buttons = ['later', 'confirm'].map(fertArrivalAnswer => ({ dataset: { fertArrivalAnswer } }));
+  const modal = {
+    hidden: true,
+    querySelector: selector => selector.endsWith('-title') ? title : detail,
+    querySelectorAll: () => buttons,
+    addEventListener(event, handler) { handlers[event] = handler; },
+  };
+  let otherModalOpen = false;
+  const allocate = { disabled: false };
+  let request;
+  let reloads = 0;
+  const ctx = vm.createContext({
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [clock])); }
+      static now() { return clock; }
+    },
+    document: { addEventListener() {}, querySelector(selector) {
+      if (selector === `#${modalId}`) return modal;
+      if (selector === '.modal-backdrop:not([hidden])') return otherModalOpen ? {} : null;
+      if (selector === '#production-fert-alloc-open') return allocate;
+      return null;
+    } },
+    openModal(id) { assert.equal(id, modalId); modal.hidden = false; },
+    closeModal(id) { assert.equal(id, modalId); modal.hidden = true; },
+    showToast() {},
+    apiRequest: async (path, options) => {
+      assert.ok(buttons.every(button => button.disabled));
+      request = { path, method: options.method, data: JSON.parse(options.body) };
+    },
+  });
+  loadScripts(ctx, ['core/format.js', 'producao/production-fert.js', 'producao/production-fert-fleet.js']);
+  vm.runInContext(`fertData = { unit: 'NRD', work_date: '2026-11-27', permissions: { edit: false }, equipment: [
+    { id: 1, prefix: '612', working: true, cycle_stage: 'loaded', cycle_stage_at: ${departure} },
+    { id: 2, prefix: '615', working: true, cycle_stage: 'empty', cycle_stage_at: ${departure - 7200} },
+    { id: 3, prefix: '618', working: false, cycle_stage: 'loaded', cycle_stage_at: ${departure - 7200} },
+  ] };`, ctx);
+  const route = { service_front_id: 54, name: 'FT.54', sector: '31', farm: 'IZAURA', radius_km: 29.7, params: {}, trucks: [1, 2, 3] };
+  const check = () => {
+    const time = new ctx.Date();
+    const positions = ctx.fertCyclePositions(route, defaults, time);
+    ctx.renderFertArrival([{ front: route, positions }], time);
+  };
+  ctx.renderFertCycle = check;
+  ctx.loadFertOverview = async () => {
+    reloads++;
+    vm.runInContext("fertData.equipment[0].cycle_stage = 'unloading';", ctx);
+  };
+  const answer = index => handlers.click({ currentTarget: modal, target: { closest: () => buttons[index] } });
+
+  check();
+  assert.equal(modal.hidden, true);
+  clock += 1000;
+  check();
+  assert.equal(modal.hidden, true);
+  vm.runInContext('fertData.permissions.edit = true;', ctx);
+  clock -= 1000;
+  check();
+  assert.equal(modal.hidden, true);
+  clock += 1000;
+  otherModalOpen = true;
+  check();
+  assert.equal(modal.hidden, true);
+  otherModalOpen = false;
+  allocate.disabled = true;
+  check();
+  assert.equal(modal.hidden, true);
+  allocate.disabled = false;
+  check();
+  assert.equal(modal.hidden, false);
+  assert.equal(title.textContent, 'O CV 612 já chegou à frente?');
+  assert.match(detail.textContent, /FT\.54 · Setor 31 · IZAURA · Chegada prevista às 12:00/);
+  await answer(0);
+  assert.equal(modal.hidden, true);
+  assert.equal(request, undefined);
+  clock += 299999;
+  check();
+  assert.equal(modal.hidden, true);
+  clock += 1;
+  check();
+  assert.equal(modal.hidden, false);
+  await answer(1);
+  assert.deepEqual(request, { path: '/api/production/fert/stage', method: 'PUT', data: {
+    unit_code: 'NRD', work_date: '2026-11-27', equipment_id: 1, stage: 'unloading',
+    arrival: { front_id: 54, departed_at: departure },
+  } });
+  assert.equal(reloads, 1);
+  assert.equal(modal.hidden, true);
+});
+
 // O popup único reúne a configuração e a equipe, com um só envio do plano.
 test('configura a frente e troca tratores no mesmo popup, preservando os CVs', async () => {
   const handlers = {};

@@ -13,6 +13,11 @@ const FERT_REDUCED_TRATOS = ['TRATOS RUA MAE', 'TRATOS PLANTIO', 'TRATOS MEIOSI'
 let fertData = null;
 let fertEditing = null;
 let fertLoadSeq = 0;
+const FERT_ARRIVAL_MODAL = 'production-fert-arrival-modal';
+const FERT_ARRIVAL_SNOOZE_MS = 5 * 60 * 1000;
+const fertArrivalSnoozed = new Map();
+let fertArrival = null;
+let fertArrivalSaving = false;
 
 function fertPageActive() {
   return String(globalThis.location?.pathname || '').startsWith('/producao/fertirrigacao');
@@ -196,10 +201,79 @@ function fertCyclePositions(front, defaults, now = new Date(), equipmentById) {
     const elapsed = truck.cycle_stage_at ? Math.max(0, (nowSeconds - truck.cycle_stage_at) / 3600) : 0;
     const length = plan.legs[stage] || 0;
     const left = Math.round((length - elapsed) * 60);
+    const arrivalAt = stage === 'loaded' && truck.cycle_stage_at ? truck.cycle_stage_at + plan.legs.loaded * 3600 : null;
     return { truck, stage, stageName: selected.name, since: truck.cycle_stage_at || 0, progress: length > 0 ? Math.min(1, elapsed / length) : 1,
-      minutesLeft: Math.max(0, left), lateMinutes: truck.cycle_stage_at ? Math.max(0, -left) : 0 };
+      arrivalAt, minutesLeft: Math.max(0, left), lateMinutes: truck.cycle_stage_at ? Math.max(0, -left) : 0 };
   }) };
 }
+
+function renderFertArrival(lanes, now) {
+  const modal = document.querySelector(`#${FERT_ARRIVAL_MODAL}`);
+  if (!modal || fertArrivalSaving || document.visibilityState === 'hidden') return;
+  const nowMs = now.getTime();
+  const { unit, work_date: workDate, permissions } = fertData;
+  const canConfirm = permissions.edit && workDate === saoPauloIsoDate(now)
+    && document.querySelector('#production-fert-message')?.hidden !== false;
+  const due = canConfirm ? lanes.flatMap(({ front, positions }) => (positions?.trucks || [])
+    .filter(item => Number.isFinite(item.arrivalAt) && item.arrivalAt * 1000 <= nowMs)
+    .map(item => ({ item, front, unit, workDate,
+      key: `${unit}/${workDate}/${front.service_front_id}/${item.truck.id}/${item.since}` }))) : [];
+
+  if (fertArrival) {
+    const stillDue = due.some(entry => entry.key === fertArrival.key);
+    if (stillDue && !modal.hidden) return;
+    if (!modal.hidden) closeModal(FERT_ARRIVAL_MODAL);
+    else if (stillDue) fertArrivalSnoozed.set(fertArrival.key, nowMs + FERT_ARRIVAL_SNOOZE_MS);
+    fertArrival = null;
+  }
+  if (!due.length || document.querySelector('.modal-backdrop:not([hidden])')
+      || document.querySelector('#production-fert-alloc-open')?.disabled) return;
+  for (const [key, until] of fertArrivalSnoozed) {
+    if (until <= nowMs) fertArrivalSnoozed.delete(key);
+  }
+  const next = due.filter(entry => !fertArrivalSnoozed.has(entry.key))
+    .sort((a, b) => a.item.arrivalAt - b.item.arrivalAt)[0];
+  if (!next) return;
+  fertArrival = next;
+  const { item, front } = next;
+  const team = [front.name, front.sector && `Setor ${front.sector}`, front.farm].filter(Boolean).join(' · ');
+  modal.querySelector('#production-fert-arrival-title').textContent = `O CV ${item.truck.prefix} já chegou à frente?`;
+  modal.querySelector('#production-fert-arrival-context').textContent = `${team} · Chegada prevista às ${fertTime(item.arrivalAt).slice(-5)}`;
+  openModal(FERT_ARRIVAL_MODAL);
+}
+
+document.querySelector(`#${FERT_ARRIVAL_MODAL}`)?.addEventListener('click', async event => {
+  const answer = event.target.closest('[data-fert-arrival-answer]');
+  const reminder = fertArrival;
+  if (!answer || !reminder || fertArrivalSaving) return;
+  const { item, front, unit, workDate } = reminder;
+  if (fertData?.unit !== unit || fertData.work_date !== workDate || !fertData.permissions.edit || workDate !== saoPauloIsoDate()) {
+    fertArrival = null;
+    closeModal(FERT_ARRIVAL_MODAL);
+    return;
+  }
+  if (answer.dataset.fertArrivalAnswer === 'later') {
+    fertArrivalSnoozed.set(reminder.key, Date.now() + FERT_ARRIVAL_SNOOZE_MS);
+    fertArrival = null;
+    closeModal(FERT_ARRIVAL_MODAL);
+    renderFertCycle();
+    return;
+  }
+  fertArrivalSaving = true;
+  const buttons = event.currentTarget.querySelectorAll('[data-fert-arrival-answer]');
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const saved = await saveFertStage(item.truck.id, 'unloading', { front_id: front.service_front_id, departed_at: item.since });
+    if (saved && fertArrival === reminder) {
+      fertArrival = null;
+      closeModal(FERT_ARRIVAL_MODAL);
+    }
+  } finally {
+    fertArrivalSaving = false;
+    buttons.forEach(button => { button.disabled = false; });
+    if (fertData?.unit === unit) renderFertCycle();
+  }
+});
 
 // Controle de envio da frente: último CV que saiu carregado e o próximo previsto (último + "saída a cada").
 function fertSendInfo(front, now = new Date()) {
@@ -321,6 +395,7 @@ function renderFertCycle() {
     const percent = element.dataset.cvStage === 'empty' ? 100 - progress * 100 : progress * 100;
     element.style.left = `calc(${Math.min(96, Math.max(4, percent))}% - 18px)`;
   });
+  renderFertArrival(lanes, now);
 }
 
 function renderFertOverview() {
@@ -350,6 +425,7 @@ async function loadFertOverview() {
   const seq = ++fertLoadSeq;
   if (fertData && fertData.unit !== unit) {
     fertData = null;
+    fertArrival = null;
     document.querySelectorAll('.modal-backdrop[id^="production-fert-"]:not([hidden])').forEach(modal => closeModal(modal.id));
   }
   if (!FERT_UNITS.includes(unit)) {
@@ -399,6 +475,11 @@ if (fertPageActive()) {
     loadFertOverview();
     document.addEventListener('report-unit-change', () => window.setTimeout(loadFertOverview, 0));
   }, { once: true });
-  // O ciclo anda com o relógio: redesenha a cada minuto só na tela (sem consultar o servidor).
-  globalThis.setInterval?.(() => { if (fertData && document.visibilityState !== 'hidden') renderFertCycle(); }, 60000);
+  function tickFertCycle() {
+    if (!fertData || document.visibilityState === 'hidden') return;
+    renderFertCycle();
+    if (fertData.work_date !== saoPauloIsoDate() && !document.querySelector('.modal-backdrop:not([hidden])')) loadFertOverview();
+  }
+  document.addEventListener('visibilitychange', tickFertCycle);
+  globalThis.setInterval?.(tickFertCycle, 60000);
 }
