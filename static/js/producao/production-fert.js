@@ -77,7 +77,7 @@ function fertBalanceHtml(balance) {
 // Situação do equipamento = status cadastrado na aba Status (nome e grupo vêm do servidor). Em
 // atividade e Aguardando contam na conta; Solo úmido e Parado ficam fora.
 function fertStatusBadge(item) {
-  return `<span class="fert-status is-${escapeHtml(item.status_group || 'waiting')}">${escapeHtml(item.status_name || item.status || '—')}</span>`;
+  return `<span class="fert-status is-${escapeHtml(item.status_group || 'waiting')}${item.in_maintenance ? ' is-maintenance' : ''}">${escapeHtml(item.status_name || item.status || '—')}</span>`;
 }
 
 function fertStatusOptions(selected) {
@@ -332,7 +332,7 @@ function fertLaneTractorsHtml(front, editable, byId) {
   const tractors = front.tractors.map(id => byId.get(id)).filter(Boolean);
   const chips = tractors.map(item => {
     const counts = item.working;
-    return `<button type="button" class="fert-tractor${counts ? '' : ' is-off'}" data-fert-cv="${item.id}"
+    return `<button type="button" class="fert-tractor${counts ? '' : ' is-off'}${item.in_maintenance ? ' is-maintenance' : ''}" data-fert-cv="${item.id}"
       title="Trator ${escapeHtml(item.prefix)} · ${escapeHtml(item.status_name)}${counts ? '' : ' (fora da conta)'}${editable ? ' · clique para mudar a situação' : ''}">
       ${escapeHtml(item.prefix)}${counts ? '' : `<small>${escapeHtml(item.status_name.toLocaleLowerCase('pt-BR'))}</small>`}</button>`;
   }).join('');

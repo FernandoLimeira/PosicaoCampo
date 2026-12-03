@@ -204,6 +204,10 @@ test('configura a frente e troca tratores no mesmo popup, preservando os CVs', a
   assert.doesNotMatch(form.innerHTML, /Média da ida e da volta/);
   assert.doesNotMatch(form.innerHTML, /production-fert-plan-kpis/);
   assert.match(team.innerHTML, /Contam no rendimento[\s\S]+421[\s\S]+Fora do rendimento[\s\S]+422/);
+  const maintenance = { ...context.overview.equipment[1], status_name: 'Em manutenção', in_maintenance: true };
+  assert.match(context.fertLaneTractorsHtml({ ...planFront, calc: { tractors: 1 } }, true, new Map([[2, maintenance]])), /fert-tractor is-off is-maintenance/);
+  assert.match(context.fertTeamRowHtml(maintenance, planFront, true), /fert-team-state is-off is-maintenance/);
+  assert.match(context.fertStatusBadge(maintenance), /is-maintenance/);
 
   const click = (attribute, dataset = {}) => handlers.click({ target: { closest: matcher => matcher === `[${attribute}]` ? { dataset } : null } });
   click('data-fert-picker');
@@ -344,6 +348,23 @@ test('o cadastro lista CVs e tratores e mantém a operação na ficha', async ()
   ctx.openFertCv(1);
   assert.match(detail.innerHTML, /data-fert-stage="operation-1" aria-pressed="true">Conferência da carga/);
   assert.match(detail.innerHTML, /Configurar etapas[\s\S]+disponíveis em PPT e NRD/);
+
+  const modal = elements['#production-fert-cv-modal'] = { id: 'production-fert-cv-modal', hidden: false, dataset: { equipmentId: '1' } };
+  const stageButton = { dataset: { fertStage: 'empty' }, closest: () => ({ dataset: { fertStageCv: '1' } }) };
+  const changeStage = () => handlers['detail-click']({ target: { closest: selector => selector === '[data-fert-stage]' ? stageButton : null } });
+  ctx.closeModal = id => { assert.equal(id, modal.id); modal.hidden = true; };
+  ctx.apiRequest = async () => { throw new Error('Etapa recusada'); };
+  await changeStage();
+  assert.equal(modal.hidden, false);
+  ctx.apiRequest = async (path, request) => {
+    assert.equal(path, '/api/production/fert/stage');
+    assert.equal(JSON.parse(request.body).stage, 'empty');
+    return { changed: true };
+  };
+  ctx.loadFertOverview = async () => assert.equal(modal.hidden, true);
+  await changeStage();
+  assert.equal(modal.hidden, true);
+
   vm.runInContext('fertData.permissions = { edit: false, configure_cycle: false };', ctx);
   ctx.openFertCv(1);
   assert.doesNotMatch(detail.innerHTML, /Configurar etapas|data-fert-gas="/);

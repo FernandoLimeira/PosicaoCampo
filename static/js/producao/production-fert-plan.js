@@ -18,7 +18,7 @@ function fertTeamRowHtml(item, front, editable) {
   const origin = item.front && item.front.front_id !== front.service_front_id ? item.front.front : '';
   return `<li class="fert-team-row">
       <div class="fert-team-tractor"><strong>${escapeHtml(item.prefix)}</strong>${origin ? `<small>Origem: ${escapeHtml(origin)}</small>` : ''}</div>
-      <span class="fert-team-state${item.working ? '' : ' is-off'}">${escapeHtml(item.status_name)}</span>
+      <span class="fert-team-state${item.working ? '' : ' is-off'}${item.in_maintenance ? ' is-maintenance' : ''}">${escapeHtml(item.status_name)}</span>
       ${editable ? `<button type="button" class="fert-team-remove" data-fert-remove="${item.id}" aria-label="Remover trator ${escapeHtml(item.prefix)} da frente">Remover</button>` : ''}
     </li>`;
 }

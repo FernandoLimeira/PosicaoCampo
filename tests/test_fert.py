@@ -285,9 +285,12 @@ class FertTests(unittest.TestCase):
         overview = self.overview()
         tractor = next(item for item in overview["equipment"] if item["id"] == tractors[2])
         self.assertEqual((tractor["status_name"], tractor["working"], self.front(overview, 0)["calc"]["tractors"]), ("Oficina", False, 2))
+        self.assertTrue(tractor["in_maintenance"])
         for tractor_id in tractors[:2]:
             status(tractor_id, self.STOPPED)
-        stopped = self.front(self.overview(), 0)
+        overview = self.overview()
+        self.assertFalse(any(item["in_maintenance"] for item in overview["equipment"] if item["id"] in tractors[:2]))
+        stopped = self.front(overview, 0)
         self.assertEqual(stopped["calc"]["tractors"], 0)
         self.assertIsNone(stopped["calc"]["interval_min"])
         self.assertIsNone(stopped["next_send_at"])
@@ -709,6 +712,7 @@ class FertTests(unittest.TestCase):
         items = {item["prefix"]: item for item in self.overview()["equipment"]}
         self.assertEqual((items["612"]["status"], items["612"]["working"]), (self.FREE, True))
         self.assertEqual((items["846"]["status"], items["846"]["working"]), (self.STOPPED, False))
+        self.assertTrue(items["846"]["in_maintenance"])
         fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": "846",
                                                    "status": self.BUSY, "work_date": DAY}, equipment_id=items["846"]["id"])
 

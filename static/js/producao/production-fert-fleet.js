@@ -121,7 +121,7 @@ function openFertCv(equipmentId) {
   const working = item.working;
   // 1) Situação: o que o analista muda e se entra na conta.
   const situation = card('Situação', `<dl class="fert-card-grid">
-      ${stat(editable ? 'Mudar a situação' : 'Situação atual', editable ? `<select data-fert-status="${item.id}" aria-label="Situação">${fertStatusOptions(item.status)}</select>` : fertStatusBadge(item))}
+      ${stat(editable ? 'Mudar a situação' : 'Situação atual', editable ? `<select${item.in_maintenance ? ' class="is-maintenance"' : ''} data-fert-status="${item.id}" aria-label="Situação">${fertStatusOptions(item.status)}</select>` : fertStatusBadge(item))}
       ${stat('Na conta da frente', !front ? '—' : working ? 'Sim' : item.kind === 'tractor' ? 'Não · continua na frente' : 'Não')}
       ${item.notes ? stat('Observação', escapeHtml(item.notes)) : ''}
     </dl>`);
@@ -394,9 +394,13 @@ async function saveFertStage(equipmentId, stage, arrival = null) {
   const label = fertCycleStages().find(entry => entry.key === stage)?.name;
   let saved = false;
   try {
-    await apiRequest('/api/production/fert/stage', { method: 'PUT', body: JSON.stringify({
+    const result = await apiRequest('/api/production/fert/stage', { method: 'PUT', body: JSON.stringify({
       unit_code: unit, work_date: fertData.work_date, equipment_id: equipmentId, stage, ...(arrival && { arrival }) }) });
     saved = true;
+    if (!arrival && result.changed && fertData?.unit === unit) {
+      const modal = document.querySelector('#production-fert-cv-modal');
+      if (modal && !modal.hidden && Number(modal.dataset.equipmentId) === equipmentId) closeModal(modal.id);
+    }
     showToast(`CV ${prefix}: ${arrival ? 'chegada confirmada' : label || 'etapa atualizada'}.`);
   } catch (error) {
     showToast(error.message || (arrival ? 'Não foi possível confirmar a chegada.' : 'Não foi possível mudar a etapa.'), true);
@@ -434,8 +438,7 @@ document.querySelector('#production-fert-cv-body')?.addEventListener('submit', a
 document.querySelector('#production-fert-cv-body')?.addEventListener('click', event => {
   const stageButton = event.target.closest('[data-fert-stage]');
   if (stageButton && fertData?.permissions.edit) {
-    saveFertStage(Number(stageButton.closest('[data-fert-stage-cv]').dataset.fertStageCv), stageButton.dataset.fertStage);
-    return;
+    return saveFertStage(Number(stageButton.closest('[data-fert-stage-cv]').dataset.fertStageCv), stageButton.dataset.fertStage);
   }
   const open = event.target.closest('[data-fert-open-front]');
   if (!open) return;

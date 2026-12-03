@@ -159,11 +159,20 @@ class StatusCatalog:
         return found["code"]
 
 
-def equipment_payload(row: sqlite3.Row) -> dict[str, Any]:
+def equipment_payload(row: sqlite3.Row, catalog: StatusCatalog) -> dict[str, Any]:
     tank = row["gas_tank_capacity"]
+    status = catalog.info(row["status"])
+    group = status["group"]
+    raw_status = row["status"].casefold()
+    in_maintenance = row["kind"] == "tractor" and group == "stopped" and (
+        raw_status == "workshop" if raw_status in LEGACY_STATUS_GROUPS
+        else not {"manutencao", "oficina"}.isdisjoint(normalize_label(status["name"]).split())
+    )
     return {
         "id": int(row["id"]), "kind": row["kind"], "prefix": row["prefix"],
-        "capacity_m3": row["capacity_m3"], "status": row["status"], "notes": row["notes"] or "",
+        "capacity_m3": row["capacity_m3"], "notes": row["notes"] or "",
+        "status": status["code"], "status_name": status["name"], "status_group": group,
+        "working": group in ALLOCATABLE_GROUPS, "in_maintenance": in_maintenance,
         "status_changed_at": int(row["status_changed_at"] or 0), "status_changed_by": row["changed_by_name"],
         "fuel": row["fuel"] or "diesel", "gas_level_pct": row["gas_level_pct"],
         "gas_tank": {"capacity": tank, "unit": row["gas_tank_unit"]} if tank is not None else None,
@@ -175,21 +184,14 @@ def equipment_payload(row: sqlite3.Row) -> dict[str, Any]:
 def unit_equipment(conn: sqlite3.Connection, unit: str, catalog: StatusCatalog | None = None) -> list[dict[str, Any]]:
     """Frota da unidade com a situação pelo cadastro: código, nome, grupo e se entra na conta."""
     catalog = catalog or StatusCatalog(conn)
-    items = [equipment_payload(row) for row in conn.execute(f"{_EQUIPMENT_SELECT} WHERE e.unit_code=?", (unit,))]
-    for item in items:
-        info = catalog.info(item["status"])
-        item.update(status=info["code"], status_name=info["name"], status_group=info["group"],
-                    working=info["group"] in ALLOCATABLE_GROUPS)
+    items = [equipment_payload(row, catalog) for row in conn.execute(f"{_EQUIPMENT_SELECT} WHERE e.unit_code=?", (unit,))]
     items.sort(key=lambda item: (item["kind"], natural_key(item["prefix"])))
     return items
 
 
 def one_equipment(conn: sqlite3.Connection, equipment_id: int) -> dict[str, Any]:
-    item = equipment_payload(conn.execute(f"{_EQUIPMENT_SELECT} WHERE e.id=?", (equipment_id,)).fetchone())
-    info = StatusCatalog(conn).info(item["status"])
-    item.update(status=info["code"], status_name=info["name"], status_group=info["group"],
-                working=info["group"] in ALLOCATABLE_GROUPS)
-    return item
+    row = conn.execute(f"{_EQUIPMENT_SELECT} WHERE e.id=?", (equipment_id,)).fetchone()
+    return equipment_payload(row, StatusCatalog(conn))
 
 
 def set_stage(conn: sqlite3.Connection, equipment_id: int, stage: str) -> None:

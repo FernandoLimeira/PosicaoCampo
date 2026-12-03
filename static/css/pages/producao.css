@@ -1330,7 +1330,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 @media (min-width: 1100px) { .fert-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .fert-cycle[hidden] { display: none; }
 .fert-cycle, .fert-plan-modal, .fert-cv-modal, .fert-alloc-modal { --cv-loading: #d99a1b; --cv-loading-soft: #fdf1d8; --cv-loaded: #2e8b6e; --cv-loaded-soft: #e1f2ea;
-  --cv-unloading: #2f6fa8; --cv-unloading-soft: #e3eef8; --cv-empty: #7d878c; --cv-empty-soft: #eef1f2; }
+  --cv-unloading: #2f6fa8; --cv-unloading-soft: #e3eef8; --cv-empty: #233d89; --cv-empty-soft: #e4eaff; }
 .fert-cycle-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 0 16px 14px; }
 .fert-cycle-count { display: grid; grid-template-columns: 12px auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 10px 14px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; }
 .fert-cycle-count i { grid-row: span 2; width: 12px; height: 40px; border-radius: 6px; }
@@ -1538,6 +1538,11 @@ button.fert-tractor:hover { border-color: var(--status-ok); }
 button.fert-tractor:focus-visible { outline: 2px solid var(--status-ok); outline-offset: 1px; }
 .fert-tractor.is-off { border-style: dashed; border-color: #d9a3a3; background: #fbf1f1; color: #8a3b3b; }
 .fert-tractor small { font-size: 10px; font-weight: 700; }
+:is(.fert-tractor, .fert-team-state, .fert-status, select[data-fert-status]).is-maintenance {
+  border-color: #b996d1; background: #f2e8fb; color: #64358d;
+}
+.fert-tractor.is-maintenance:hover { border-color: #64358d; }
+.fert-tractor.is-maintenance:focus-visible { outline-color: #64358d; }
 .fert-fill.is-math summary { color: var(--ink); font-size: 13px; font-weight: 800; cursor: pointer; }
 .fert-fill.is-math[open] summary { margin-bottom: 8px; }
 .fert-math { width: 100%; border-collapse: collapse; font-size: 12px; }
