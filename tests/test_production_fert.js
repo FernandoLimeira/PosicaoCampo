@@ -67,26 +67,27 @@ assert.equal(context.fertSendInfo(sendFront(30), now).tone, 'is-late');
 assert.equal(context.fertSendInfo({ calc: { balance: -1 }, last_sent_at: null, next_send_at: null }, now).text, 'nenhum CV enviado hoje');
 console.log('OK: prévia da fertirrigação igual à planilha.');
 
-test('agrupa CVs nas linhas por etapa e exibe o cadeado manual e o bloqueio automático', async () => {
-  const box = { addEventListener() {} };
+test('exibe apenas CVs em trânsito na rota e mantém os bloqueios da frente', async () => {
+  const box = { addEventListener() {}, querySelectorAll: () => [] };
   const ctx = vm.createContext({ document: { querySelector: selector => selector === '#production-fert-cycle' ? box : null },
     showToast() {} });
   loadScripts(ctx, ['core/format.js', 'producao/production-fert.js']);
   ctx.overview = {
     unit: 'NRD', work_date: '2026-11-27', permissions: { edit: true }, defaults,
-    fronts: [{ service_front_id: 54, name: 'FT.54', tractors: [], trucks: [1, 2, 3, 4, 5],
-      radius_km: null, params: {}, orders: {}, calc: { tractors: 0, trucks: 5, cycle_h: null }, dispatch_stopped: false }],
+    fronts: [{ service_front_id: 54, name: 'FT.54', tractors: [], trucks: [1, 2, 3, 4, 5, 6, 7],
+      radius_km: 30, params: {}, orders: {}, calc: { tractors: 0, trucks: 7, cycle_h: null }, dispatch_stopped: false }],
     cycle_colors: { violet: 'Roxo' },
     cycle_stages: [...ctx.fertCycleStages(), { key: 'operation-1', name: 'Conferência da carga', phase: 'loaded', color: 'violet' }],
-    equipment: ['loaded', 'loaded', 'empty', 'refueling', 'operation-1'].map((cycle_stage, index) => ({
+    equipment: ['loaded', 'loaded', 'empty', 'refueling', 'operation-1', 'loading', 'unloading'].map((cycle_stage, index) => ({
       id: index + 1, prefix: String(612 + index), working: true, cycle_stage, cycle_stage_at: at(30) })),
   };
   vm.runInContext('fertData = overview;', ctx);
   ctx.renderFertCycle();
   assert.match(box.innerHTML, /aria-pressed="false"/);
-  assert.match(box.innerHTML, /fert-lane-head[^]*fert-fleet-line is-refueling[^]*Abastecimento no posto[^]*data-fert-cv="4"[^]*<\/header>/);
-  assert.match(box.innerHTML, /fert-fleet-line is-loaded[^]*data-fert-cv="1"[^]*data-fert-cv="2"[^]*fert-fleet-line is-empty[^]*data-fert-cv="3"/);
-  assert.match(box.innerHTML, /fert-fleet-line is-loaded fert-color-violet[^]*Conferência da carga[^]*data-fert-cv="5"/);
+  assert.match(box.innerHTML, /fert-track is-go[^]*data-fert-cv="1"[^]*data-fert-cv="2"[^]*fert-color-violet[^]*data-fert-cv="5"[^]*fert-track is-back[^]*data-fert-cv="3"/);
+  assert.match(box.innerHTML, /<strong>3<\/strong><span>Indo carregado/);
+  assert.match(box.innerHTML, /<strong>1<\/strong><span>Voltando vazio/);
+  assert.doesNotMatch(box.innerHTML, /Carregando na base|Descarregando na frente|Abastecimento no posto|data-fert-cv="[467]"/);
   const button = { dataset: { fertFrontLock: '54' } };
   ctx.apiRequest = async (path, request) => {
     assert.equal(path, '/api/production/fert/front-lock');
@@ -101,6 +102,18 @@ test('agrupa CVs nas linhas por etapa e exibe o cadeado manual e o bloqueio auto
   Object.assign(ctx.overview.fronts[0], { dispatch_locked: false, dispatch_stopped: true });
   ctx.renderFertCycle();
   assert.match(box.innerHTML, /Bloqueio automático/);
+});
+
+test('mantém separados os CVs que estão no mesmo ponto da rota', () => {
+  const chip = stage => ({ dataset: { cvProgress: '0.25', cvStage: stage }, offsetWidth: 40, style: {} });
+  const outgoing = [chip('loaded'), chip('loaded')];
+  const returning = [chip('empty')];
+  const tracks = [outgoing, returning].map(chips => ({ clientWidth: 240, style: {}, querySelectorAll: () => chips }));
+  context.layoutFertTracks({ querySelectorAll: () => tracks });
+  assert.equal(outgoing[0].style.left, '50px');
+  assert.equal(outgoing[1].style.left, '50px');
+  assert.notEqual(outgoing[0].style.top, outgoing[1].style.top);
+  assert.equal(returning[0].style.left, '150px');
 });
 
 test('avisa a chegada do CV na hora prevista, permite adiar e confirma a viagem correta', async () => {
