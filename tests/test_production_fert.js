@@ -67,7 +67,7 @@ assert.equal(context.fertSendInfo(sendFront(30), now).tone, 'is-late');
 assert.equal(context.fertSendInfo({ calc: { balance: -1 }, last_sent_at: null, next_send_at: null }, now).text, 'nenhum CV enviado hoje');
 console.log('OK: prévia da fertirrigação igual à planilha.');
 
-test('exibe apenas CVs em trânsito na rota e mantém os bloqueios da frente', async () => {
+test('restaura a rota, destaca o posto no topo e conta cada etapa da frota', async () => {
   const box = { addEventListener() {}, querySelectorAll: () => [] };
   const ctx = vm.createContext({ document: { querySelector: selector => selector === '#production-fert-cycle' ? box : null },
     showToast() {} });
@@ -85,9 +85,16 @@ test('exibe apenas CVs em trânsito na rota e mantém os bloqueios da frente', a
   ctx.renderFertCycle();
   assert.match(box.innerHTML, /aria-pressed="false"/);
   assert.match(box.innerHTML, /fert-track is-go[^]*data-fert-cv="1"[^]*data-fert-cv="2"[^]*fert-color-violet[^]*data-fert-cv="5"[^]*fert-track is-back[^]*data-fert-cv="3"/);
-  assert.match(box.innerHTML, /<strong>3<\/strong><span>Indo carregado/);
+  assert.match(box.innerHTML, /<strong>2<\/strong><span>Indo carregado/);
   assert.match(box.innerHTML, /<strong>1<\/strong><span>Voltando vazio/);
-  assert.doesNotMatch(box.innerHTML, /Carregando na base|Descarregando na frente|Abastecimento no posto|data-fert-cv="[467]"/);
+  assert.match(box.innerHTML, /fert-cycle-count is-loaded fert-color-violet[^]*<strong>1<\/strong><span>Conferência da carga/);
+  assert.match(box.innerHTML, /<strong>1<\/strong><span>Abastecimento no posto/);
+  assert.match(box.innerHTML, /fert-lane-head[^]*fert-station[^]*data-fert-cv="4"[^]*<\/header>/);
+  assert.match(box.innerHTML, /fert-stop is-base[^]*data-fert-cv="6"[^]*fert-road[^]*fert-stop is-front[^]*data-fert-cv="7"/);
+  ctx.overview.equipment[3].cycle_stage = 'loading';
+  ctx.renderFertCycle();
+  assert.match(box.innerHTML, /<strong>0<\/strong><span>Abastecimento no posto/);
+  assert.doesNotMatch(box.innerHTML, /class="fert-station"/);
   const button = { dataset: { fertFrontLock: '54' } };
   ctx.apiRequest = async (path, request) => {
     assert.equal(path, '/api/production/fert/front-lock');
@@ -104,16 +111,27 @@ test('exibe apenas CVs em trânsito na rota e mantém os bloqueios da frente', a
   assert.match(box.innerHTML, /Bloqueio automático/);
 });
 
-test('mantém separados os CVs que estão no mesmo ponto da rota', () => {
-  const chip = stage => ({ dataset: { cvProgress: '0.25', cvStage: stage }, offsetWidth: 40, style: {} });
-  const outgoing = [chip('loaded'), chip('loaded')];
-  const returning = [chip('empty')];
-  const tracks = [outgoing, returning].map(chips => ({ clientWidth: 240, style: {}, querySelectorAll: () => chips }));
-  context.layoutFertTracks({ querySelectorAll: () => tracks });
-  assert.equal(outgoing[0].style.left, '50px');
-  assert.equal(outgoing[1].style.left, '50px');
-  assert.notEqual(outgoing[0].style.top, outgoing[1].style.top);
+test('CVs carregados que saem juntos avançam em fila na mesma faixa', () => {
+  const chip = (stage, departed) => ({ dataset: { cvProgress: '0.25', cvStage: stage, cvDeparted: departed }, offsetWidth: 40, style: {} });
+  const outgoing = [chip('loaded', '1'), chip('loaded', '2')];
+  const returning = [chip('empty', '1')];
+  const tracks = [outgoing, returning].map(chips => ({ dataset: { fertTravel: chips[0].dataset.cvStage },
+    parentElement: { clientWidth: 240 }, style: {}, querySelectorAll: () => chips }));
+  const box = { querySelectorAll: () => tracks };
+  context.layoutFertTracks(box);
+  assert.equal(outgoing[0].style.left, '100px');
+  assert.equal(outgoing[1].style.left, '52px');
+  assert.equal(outgoing[0].style.top, outgoing[1].style.top);
   assert.equal(returning[0].style.left, '150px');
+  outgoing.forEach(item => { item.dataset.cvProgress = '0.5'; });
+  context.layoutFertTracks(box);
+  assert.equal(outgoing[0].style.left, '148px');
+  assert.equal(outgoing[1].style.left, '100px');
+  tracks[0].parentElement.clientWidth = 50;
+  context.layoutFertTracks(box);
+  assert.equal(tracks[0].style.minWidth, '96px');
+  assert.equal(outgoing[0].style.left, '52px');
+  assert.equal(outgoing[1].style.left, '4px');
 });
 
 test('avisa a chegada do CV na hora prevista, permite adiar e confirma a viagem correta', async () => {
