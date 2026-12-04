@@ -4,7 +4,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from datetime import datetime
-from typing import Any
+from typing import Any, Iterable
 
 from ....services.fert_dimensioning import DEFAULTS
 from ....services.front_identifiers import natural_key, normalize_label
@@ -23,7 +23,9 @@ FUELS = {"diesel": "Diesel", "gas": "Gás"}
 ALLOCATABLE_GROUPS = frozenset({"active", "waiting"})
 # Etapa do CV no ciclo, informada pelo analista (a alocação já põe o CV "indo carregado").
 CYCLE_STAGES = {"loading": "Carregando na base", "loaded": "Indo carregado",
-                "unloading": "Descarregando na frente", "empty": "Voltando vazio"}
+                "unloading": "Descarregando na frente", "empty": "Voltando vazio", "refueling": "Abastecimento no posto"}
+CYCLE_COLORS = {"amber": "Âmbar", "green": "Verde", "sky": "Azul médio", "blue": "Azul escuro",
+                "violet": "Roxo", "rose": "Rosa", "teal": "Verde-azulado", "slate": "Cinza"}
 # Situações da versão anterior (lista fixa), ainda gravadas em frotas antigas: valem pelo grupo.
 LEGACY_STATUS_GROUPS = {"active": "active", "available": "waiting", "workshop": "stopped",
                         "no_driver": "stopped", "support": "stopped", "inactive": "stopped"}
@@ -62,9 +64,11 @@ def fert_access(conn: sqlite3.Connection, user_id: int, unit: str, *, edit: bool
 
 def cycle_stages(conn: sqlite3.Connection) -> dict[str, dict[str, str]]:
     stages = {key: {"key": key, "name": name, "phase": key} for key, name in CYCLE_STAGES.items()}
-    for row in conn.execute("SELECT id,name,phase FROM production_fert_cycle_operations ORDER BY id"):
+    for row in conn.execute("SELECT id,name,phase,color_key FROM production_fert_cycle_operations ORDER BY id"):
         key = f"operation-{row['id']}"
         stages[key] = {"key": key, "name": row["name"], "phase": row["phase"]}
+        if row["color_key"] in CYCLE_COLORS:
+            stages[key]["color"] = row["color_key"]
     return stages
 
 
@@ -85,7 +89,7 @@ def parse_front_id(value: Any) -> int:
         number = int(value)
     except (TypeError, ValueError) as exc:
         raise ValueError("Frente inválida.") from exc
-    if isinstance(value, bool) or number <= 0:
+    if isinstance(value, bool) or not 0 < number < 2 ** 63:
         raise ValueError("Frente inválida.")
     return number
 
@@ -94,6 +98,16 @@ def require_unit_front(conn: sqlite3.Connection, front: int, unit: str) -> None:
     if not conn.execute("SELECT 1 FROM production_service_front_units WHERE service_front_id=? AND unit_code=?",
                         (front, unit)).fetchone():
         raise ValueError("Frente não encontrada nesta unidade.")
+
+
+def dispatch_locked_fronts(conn: sqlite3.Connection, unit: str) -> set[int]:
+    return {row[0] for row in conn.execute(
+        "SELECT service_front_id FROM production_fert_front_locks WHERE unit_code=?", (unit,))}
+
+
+def all_equipment_stopped(ids: Iterable[int], equipment: dict[int, dict[str, Any]]) -> bool:
+    assigned = [equipment[item_id] for item_id in ids if item_id in equipment]
+    return bool(assigned) and not any(item["working"] for item in assigned)
 
 
 def front_names(conn: sqlite3.Connection) -> dict[int, str]:

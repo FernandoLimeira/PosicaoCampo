@@ -27,7 +27,9 @@ function fertRankFronts(item, now = new Date()) {
   const fromKey = item.front ? keyOf(item.front.front_id) : '';
   return fertData.fronts.map(front => {
     let reason = '';
-    if (item.front?.front_id === front.service_front_id) reason = 'já está nesta frente';
+    const blocked = fertDispatchBlockReason(front);
+    if (blocked) reason = blocked;
+    else if (item.front?.front_id === front.service_front_id) reason = 'já está nesta frente';
     else if (item.front && !(fromKey && fromKey === front.orders.recommendation_key)) reason = 'outra receita';
     else if (front.calc.tractors === 0) reason = 'sem trator em atividade: configure a frente';
     const trips = fertTripsFor(item, front);
@@ -204,7 +206,7 @@ async function createFertAllocTruck() {
 async function saveFertAlloc() {
   const item = fertAllocItem();
   const front = item && fertData.fronts.find(entry => entry.service_front_id === fertAlloc.frontId);
-  if (!front || !item.working || !fertData.permissions.edit) return;
+  if (!front || !item.working || !fertData.permissions.edit || fertDispatchBlockReason(front)) return;
   const button = document.querySelector('#production-fert-alloc-save');
   if (button.disabled || fertAlloc.pending) return;
   const draft = fertAlloc;

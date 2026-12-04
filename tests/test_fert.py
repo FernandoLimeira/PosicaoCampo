@@ -105,6 +105,43 @@ class FertTests(unittest.TestCase):
     def front(self, overview, index):
         return next(item for item in overview["fronts"] if item["service_front_id"] == self.fronts[index]["id"])
 
+    def test_dispatch_lock_blocks_new_sends_and_recovers_when_equipment_returns(self):
+        tractor = self.crew(0)
+        first, second = [self.equipment("truck", prefix) for prefix in ("612", "615")]
+        self.plan(0, tractors=[tractor], trucks=[first])
+        lock = {"unit_code": "NRD", "work_date": DAY, "service_front_id": self.fronts[0]["id"], "locked": True}
+        with self.assertRaises(PermissionError):
+            fert.save_fert_front_lock(self.viewer["id"], lock)
+        self.assertTrue(fert.save_fert_front_lock(self.user["id"], lock)["locked"])
+        overview = self.overview()
+        self.assertTrue(self.front(overview, 0)["dispatch_locked"])
+        self.assertFalse(self.front(overview, 1)["dispatch_locked"])
+        with self.assertRaisesRegex(ValueError, "bloqueada para novos envios"):
+            self.allocate(second, 0)
+        with self.assertRaisesRegex(ValueError, "bloqueada para novos envios"):
+            self.plan(0, tractors=[tractor], trucks=[first, second])
+        self.assertTrue(self.stage(first, "unloading")["changed"])
+        self.assertTrue(self.stage(first, "empty")["changed"])
+        last_dispatch = self.front(self.overview(), 0)["last_sent_at"]
+        self.assertTrue(self.stage(first, "refueling")["changed"])
+        overview = self.overview()
+        self.assertEqual(self.front(overview, 0)["last_sent_at"], last_dispatch)
+        self.assertEqual(next(item for item in overview["equipment"] if item["id"] == first)["cycle_stage"], "refueling")
+        with self.assertRaisesRegex(ValueError, "bloqueada para novos envios"):
+            self.stage(first, "loaded")
+
+        for kind, equipment, status in (("tractor", tractor, self.STOPPED), ("truck", first, self.WET)):
+            fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "work_date": DAY, "kind": kind, "status": status},
+                                     equipment_id=equipment, partial=True)
+        self.assertTrue(self.front(self.overview(), 0)["dispatch_stopped"])
+        fert.save_fert_front_lock(self.user["id"], {**lock, "locked": False})
+        with self.assertRaisesRegex(ValueError, "todos os equipamentos estão fora de operação"):
+            self.allocate(second, 0)
+        fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "work_date": DAY, "kind": "tractor", "status": self.BUSY},
+                                 equipment_id=tractor, partial=True)
+        self.assertFalse(self.front(self.overview(), 0)["dispatch_stopped"])
+        self.assertTrue(self.allocate(second, 0)["ok"])
+
     def test_overview_dimensions_the_fert_fronts_like_the_spreadsheet(self):
         tractors = [self.equipment("tractor", prefix) for prefix in ("846", "847", "1056")]
         trucks = [self.equipment("truck", prefix, capacity_m3=53) for prefix in ("612", "615")]
@@ -570,10 +607,13 @@ class FertTests(unittest.TestCase):
                                                       "equipment_id": equipment_id, "stage": stage, **kwargs})
 
     def test_shared_cycle_operation_reuses_the_phase_and_send_clock(self):
-        params = {"unit_code": "NRD", "name": "Conferência da carga", "phase": "loaded"}
+        params = {"unit_code": "NRD", "name": "Conferência da carga", "phase": "loaded", "color": "violet"}
         with self.assertRaises(PermissionError):
             fert.save_fert_cycle_operation(self.user["id"], params)
         custom = fert.save_fert_cycle_operation(self.admin["id"], {**params, "unit_code": "PPT"})
+        self.assertEqual(custom["color"], "violet")
+        with self.assertRaisesRegex(ValueError, "cor da paleta"):
+            fert.save_fert_cycle_operation(self.admin["id"], {**params, "name": "Outra etapa", "color": "inválida"})
         with self.assertRaisesRegex(ValueError, "Já existe"):
             fert.save_fert_cycle_operation(self.admin["id"], {**params, "name": "conferencia da carga"})
         for unit in ("PPT", "NRD"):
@@ -647,12 +687,12 @@ class FertTests(unittest.TestCase):
                                                            "service_front_id": self.fronts[0]["id"]})
         with self.assertRaisesRegex(ValueError, "não tem trator em atividade"):
             self.plan(0, tractors=[], trucks=[truck])
-        # Trator parado não conta; voltando a operar, a frente recebe o CV.
+        # O único trator parado ativa o bloqueio automático; voltando a operar, a frente recebe o CV.
         tractor = self.equipment("tractor", "846")
         self.plan(0, tractors=[tractor])
         fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": "846",
                                                    "status": self.STOPPED, "work_date": DAY}, equipment_id=tractor)
-        with self.assertRaisesRegex(ValueError, "não tem trator em atividade"):
+        with self.assertRaisesRegex(ValueError, "todos os equipamentos estão fora de operação"):
             self.plan(0, tractors=[tractor], trucks=[truck])
         fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "tractor", "prefix": "846",
                                                    "status": self.BUSY, "work_date": DAY}, equipment_id=tractor)

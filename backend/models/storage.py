@@ -25,7 +25,7 @@ PRODUCTION_TABLES = (
     "production_user_items", "production_daily_entries", "production_daily_summaries",
     "production_service_orders", "production_operations", "production_sql_queries",
     "production_fert_equipment", "production_fert_radius", "production_fert_plans", "production_fert_events",
-    "production_fert_week", "production_fert_settings", "production_fert_cycle_operations",
+    "production_fert_week", "production_fert_settings", "production_fert_cycle_operations", "production_fert_front_locks",
 )
 DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_statuses", "field_equipment_orders", "field_weighings", "field_sql_queries", "field_harvest_statuses") + PRODUCTION_TABLES
 USER_REFERENCES = (
@@ -417,6 +417,14 @@ def _upgrade_production_responsibilities(conn):
                                                          (kind IN ('cycle','fixed')))""")
 
 
+_FERT_FRONT_LOCKS_SQL = """
+CREATE TABLE IF NOT EXISTS main.production_fert_front_locks (
+    unit_code TEXT NOT NULL COLLATE NOCASE,
+    service_front_id INTEGER NOT NULL REFERENCES production_service_fronts(id) ON DELETE CASCADE,
+    PRIMARY KEY (unit_code, service_front_id)
+)"""
+
+
 def _create_production_tables(conn):
     statements = (
         """
@@ -677,11 +685,13 @@ def _create_production_tables(conn):
             name TEXT NOT NULL,
             name_key TEXT NOT NULL UNIQUE,
             phase TEXT NOT NULL CHECK (phase IN ('loading', 'loaded', 'unloading', 'empty')),
+            color_key TEXT,
             created_by INTEGER,
             created_at INTEGER NOT NULL
         )
         """,
         "CREATE INDEX IF NOT EXISTS main.idx_production_fert_events_day ON production_fert_events(unit_code, work_date, id)",
+        _FERT_FRONT_LOCKS_SQL,
         "CREATE INDEX IF NOT EXISTS main.idx_production_fert_plans_front ON production_fert_plans(unit_code, service_front_id, work_date)",
         "CREATE INDEX IF NOT EXISTS main.idx_production_front_units_unit ON production_service_front_units(unit_code, service_front_id)",
         "CREATE INDEX IF NOT EXISTS main.idx_production_user_items_owner_unit ON production_user_items(owner_user_id, unit_code, is_active, position, id)",
@@ -786,6 +796,9 @@ def _upgrade_operational_schema(conn):
     _create_field_weighing_table(conn)
     _reset_stale_fert_tables(conn)
     _create_production_tables(conn)
+    cycle_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_cycle_operations)")}
+    if "color_key" not in cycle_columns:
+        conn.execute("ALTER TABLE main.production_fert_cycle_operations ADD COLUMN color_key TEXT")
     _upgrade_fert_equipment_status(conn)
     fleet_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_equipment)")}
     for column, kind in (("cycle_stage", "TEXT NOT NULL DEFAULT ''"), ("cycle_stage_at", "INTEGER"),
@@ -1366,6 +1379,7 @@ CREATE TABLE IF NOT EXISTS production_fert_cycle_operations (
     name TEXT NOT NULL,
     name_key TEXT NOT NULL UNIQUE,
     phase TEXT NOT NULL CHECK (phase IN ('loading', 'loaded', 'unloading', 'empty')),
+    color_key TEXT,
     created_by INTEGER,
     created_at INTEGER NOT NULL
 );
@@ -1426,4 +1440,4 @@ CREATE INDEX IF NOT EXISTS idx_production_daily_unit_date ON production_daily_en
 CREATE INDEX IF NOT EXISTS idx_production_daily_owner_date ON production_daily_entries(owner_user_id, work_date);
 CREATE INDEX IF NOT EXISTS idx_production_daily_item_date ON production_daily_entries(user_item_id, work_date, id);
 CREATE INDEX IF NOT EXISTS idx_production_daily_unit_item_date ON production_daily_entries(unit_code, user_item_id, work_date);
-""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n" + FIELD_HARVEST_STATUSES_SQL + ";\n"
+""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n" + FIELD_HARVEST_STATUSES_SQL + ";\n" + _FERT_FRONT_LOCKS_SQL + ";\n"

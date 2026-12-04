@@ -11,7 +11,8 @@ from ....services.front_identifiers import natural_key
 from ...storage import connection
 from ..common import _normalize_work_date
 from .common import (
-    EQUIPMENT_KINDS, StatusCatalog, base_key, cycle_stages, fert_access, fert_unit, plan_params, unit_equipment,
+    CYCLE_COLORS, EQUIPMENT_KINDS, StatusCatalog, all_equipment_stopped, base_key, cycle_stages, dispatch_locked_fronts,
+    fert_access, fert_unit, plan_params, unit_equipment,
 )
 from .sources import OrderBook, SectorPlaces, fert_items, front_operations, read_plans
 from .week import week_plan
@@ -99,6 +100,7 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
         sectors = [entry["sector"] for entry in entries.values()]
         book.prefetch(sectors)
         places.prefetch(sectors)
+        locked_fronts = dispatch_locked_fronts(conn, unit)
         fronts = []
         for front_id, entry in sorted(entries.items(),
                                       key=lambda pair: natural_key(pair[1]["front_name"])):
@@ -107,6 +109,8 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
                                   plans.get(front_id, {}).get("order_number", ""))
             front = _front(places, front_id, entry, plans.get(front_id, {}), orders, by_id)
             front["fert_operations"] = operations
+            front["dispatch_locked"] = front_id in locked_fronts
+            front["dispatch_stopped"] = all_equipment_stopped(front["tractors"] + front["trucks"], by_id)
             fronts.append(front)
         _locate(equipment, fronts)
         _send_times(conn, unit, selected_date, fronts)
@@ -130,5 +134,6 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
     return {
         "unit": unit, "work_date": selected_date, "fronts": fronts, "totals": totals(fronts),
         "equipment": equipment, "fleet": fleet, "statuses": catalog.options(), "events": events, "defaults": DEFAULTS, "week": week,
-        "cycle_stages": stages, "permissions": {"edit": access["edit"], "configure_cycle": access["configure_cycle"]},
+        "cycle_stages": stages, "cycle_colors": CYCLE_COLORS,
+        "permissions": {"edit": access["edit"], "configure_cycle": access["configure_cycle"]},
     }

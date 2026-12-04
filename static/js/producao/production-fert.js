@@ -18,6 +18,7 @@ const FERT_ARRIVAL_SNOOZE_MS = 5 * 60 * 1000;
 const fertArrivalSnoozed = new Map();
 let fertArrival = null;
 let fertArrivalSaving = false;
+const fertDispatchChanges = new Set();
 
 function fertPageActive() {
   return String(globalThis.location?.pathname || '').startsWith('/producao/fertirrigacao');
@@ -160,18 +161,20 @@ function renderFertFronts() {
 }
 
 // ---------------------------------------------------------------------------
-// Ciclo dos CVs: cada frente vira uma "estrada" base → frente. A etapa de cada CV é a que o analista
-// informa (a alocação já põe "indo carregado"; na ficha muda para descarregando, voltando vazio e
-// carregando), com a hora. O avanço na estrada é o tempo desde a mudança ÷ o tempo da etapa pelo raio
-// e velocidades da frente; passou do tempo, o CV aparece atrasado.
+// O analista informa a etapa do CV. Raio e velocidades definem a duração prevista de cada etapa.
 // ---------------------------------------------------------------------------
 const FERT_CYCLE_STAGES = {
   loading: ['Carregando na base', 'is-loading'], loaded: ['Indo carregado', 'is-loaded'],
-  unloading: ['Descarregando na frente', 'is-unloading'], empty: ['Voltando vazio', 'is-empty']
+  unloading: ['Descarregando na frente', 'is-unloading'], empty: ['Voltando vazio', 'is-empty'],
+  refueling: ['Abastecimento no posto', 'is-refueling']
 };
 
 function fertCycleStages() {
   return fertData?.cycle_stages || Object.entries(FERT_CYCLE_STAGES).map(([key, [name]]) => ({ key, name, phase: key }));
+}
+
+function fertStageColorClass(color) {
+  return color && Object.hasOwn(fertData?.cycle_colors || {}, color) ? ` fert-color-${color}` : '';
 }
 
 // Etapas do ciclo da frente (horas), na ordem: base (carregamento), ida, frente (tempo auxiliar:
@@ -185,11 +188,9 @@ function fertCycleLegs(front, defaults) {
   return cycle > 0 ? { legs, cycle } : null;
 }
 
-// Onde está cada CV agora: etapa informada, avanço na etapa (0–1), minutos que faltam e atraso.
-// CV na frente sem etapa (alocado antes desta versão) fica "carregando na base".
+// Etapa informada, minutos que faltam e atraso. Sem raio, a etapa ainda aparece na frente.
 function fertCyclePositions(front, defaults, now = new Date(), equipmentById) {
   const plan = fertCycleLegs(front, defaults);
-  if (!plan) return null;
   const byId = equipmentById || new Map(fertData.equipment.map(item => [item.id, item]));
   const trucks = Array.from(new Set(front.trucks), id => byId.get(id)).filter(item => item?.working)
     .sort(compareFertPrefixes);
@@ -199,11 +200,11 @@ function fertCyclePositions(front, defaults, now = new Date(), equipmentById) {
     const selected = stages.get(truck.cycle_stage) || stages.get('loading');
     const stage = selected.phase;
     const elapsed = truck.cycle_stage_at ? Math.max(0, (nowSeconds - truck.cycle_stage_at) / 3600) : 0;
-    const length = plan.legs[stage] || 0;
-    const left = Math.round((length - elapsed) * 60);
-    const arrivalAt = stage === 'loaded' && truck.cycle_stage_at ? truck.cycle_stage_at + plan.legs.loaded * 3600 : null;
-    return { truck, stage, stageName: selected.name, since: truck.cycle_stage_at || 0, progress: length > 0 ? Math.min(1, elapsed / length) : 1,
-      arrivalAt, minutesLeft: Math.max(0, left), lateMinutes: truck.cycle_stage_at ? Math.max(0, -left) : 0 };
+    const length = plan?.legs[stage];
+    const left = length === undefined ? null : Math.round((length - elapsed) * 60);
+    const arrivalAt = plan && stage === 'loaded' && truck.cycle_stage_at ? truck.cycle_stage_at + length * 3600 : null;
+    return { truck, stage, stageKey: selected.key, color: selected.color, stageName: selected.name, since: truck.cycle_stage_at || 0,
+      arrivalAt, minutesLeft: left === null ? null : Math.max(0, left), lateMinutes: truck.cycle_stage_at ? Math.max(0, -left) : 0 };
   }) };
 }
 
@@ -276,7 +277,14 @@ document.querySelector(`#${FERT_ARRIVAL_MODAL}`)?.addEventListener('click', asyn
 });
 
 // Controle de envio da frente: último CV que saiu carregado e o próximo previsto (último + "saída a cada").
+function fertDispatchBlockReason(front) {
+  if (front.dispatch_stopped) return 'Bloqueio automático · equipamentos fora de operação';
+  return front.dispatch_locked ? 'Envios bloqueados' : '';
+}
+
 function fertSendInfo(front, now = new Date()) {
+  const blocked = fertDispatchBlockReason(front);
+  if (blocked) return { text: blocked, tone: 'is-locked' };
   if (!front.last_sent_at) return { text: 'nenhum CV enviado hoje', tone: front.calc.balance < 0 ? 'is-late' : '' };
   const last = fertTime(front.last_sent_at).slice(-5);
   if (!front.next_send_at) return { text: `último envio ${last}`, tone: '' };
@@ -315,6 +323,8 @@ function fertTripsFor(item, front) {
 function fertStageText(item) {
   const label = item.stageName || FERT_CYCLE_STAGES[item.stage][0];
   if (!item.since) return `${label} · sem hora informada`;
+  if (item.stage === 'refueling') return label;
+  if (item.minutesLeft === null) return `${label} · sem previsão`;
   if (item.lateMinutes > 0) {
     const late = { loaded: 'devia ter chegado na frente', empty: 'devia ter chegado na base', loading: 'devia ter saído da base' }[item.stage]
       || 'devia ter terminado';
@@ -340,28 +350,42 @@ function fertLaneTractorsHtml(front, editable, byId) {
     ${chips || '<em>nenhum trator: clique na frente para escolher</em>'}</div>`;
 }
 
-function layoutFertTracks(box) {
-  // Mede todas as faixas antes de aplicar as posições para evitar reler o layout a cada CV.
-  const tracks = Array.from(box.querySelectorAll('.fert-track-positions'), track => ({
-    track, width: track.clientWidth,
-    chips: Array.from(track.querySelectorAll('[data-cv-progress]'), element => ({ element, width: element.offsetWidth })),
-  }));
-  for (const { track, width, chips } of tracks) {
-    if (!width || !chips.length) continue;
-    const positions = chips.map(({ element, width: chipWidth }) => {
-      const progress = Number(element.dataset.cvProgress);
-      const fraction = element.dataset.cvStage === 'empty' ? 1 - progress : progress;
-      return { element, left: fraction * Math.max(0, width - chipWidth), chipWidth };
-    }).sort((a, b) => a.left - b.left);
-    const rowEnds = [];
-    for (const { element, left, chipWidth } of positions) {
-      const available = rowEnds.findIndex(end => end + 8 <= left);
-      const row = available < 0 ? rowEnds.length : available;
-      rowEnds[row] = left + chipWidth;
-      element.style.left = `${left}px`;
-      element.style.top = `${row * 32 + 4}px`;
+function fertDispatchButton(front) {
+  const action = front.dispatch_locked ? 'Retirar bloqueio manual' : 'Bloquear envios';
+  const pressed = Boolean(front.dispatch_locked);
+  const key = `${fertData.unit}/${front.service_front_id}`;
+  const lock = pressed || front.dispatch_stopped;
+  return `<button class="fert-front-lock${lock ? ' is-locked' : ''}" type="button" data-fert-front-lock="${front.service_front_id}"
+    title="${action}" aria-label="${action} da ${escapeHtml(front.name)}" aria-pressed="${pressed}"${fertDispatchChanges.has(key) ? ' disabled' : ''}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <rect x="5" y="11" width="14" height="10" rx="2"/><path d="${lock ? 'M8 11V7a4 4 0 1 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'}"/>
+    </svg></button>`;
+}
+
+async function toggleFertDispatch(button) {
+  const overview = fertData;
+  const front = overview?.fronts.find(item => item.service_front_id === Number(button.dataset.fertFrontLock));
+  if (!front || !overview.permissions.edit || button.disabled) return;
+  const { unit, work_date: workDate } = overview;
+  const key = `${unit}/${front.service_front_id}`;
+  if (fertDispatchChanges.has(key)) return;
+  fertDispatchChanges.add(key);
+  button.disabled = true;
+  try {
+    const { locked } = await apiRequest('/api/production/fert/front-lock', { method: 'PUT', body: JSON.stringify({
+      unit_code: unit, work_date: workDate, service_front_id: front.service_front_id, locked: !front.dispatch_locked,
+    }) });
+    if (fertData?.unit === unit) {
+      const current = fertData.fronts.find(item => item.service_front_id === front.service_front_id);
+      if (current) current.dispatch_locked = locked;
+      showToast(locked ? `Envios bloqueados para a ${front.name}.` : `Bloqueio manual retirado da ${front.name}.`);
+      await loadFertOverview();
     }
-    track.style.height = `${rowEnds.length * 32}px`;
+  } catch (error) {
+    showToast(error.message || 'Não foi possível alterar o bloqueio da frente.', true);
+  } finally {
+    fertDispatchChanges.delete(key);
+    if (fertData?.unit === unit) renderFertCycle();
   }
 }
 
@@ -372,13 +396,14 @@ function renderFertCycle() {
   const recipes = fertRecipes();
   const byId = new Map(fertData.equipment.map(item => [item.id, item]));
   const now = new Date();
+  const stages = fertCycleStages();
   const lanes = fertData.fronts.map(front => ({ front, positions: fertCyclePositions(front, fertData.defaults, now, byId) }));
-  const counts = { loading: 0, loaded: 0, unloading: 0, empty: 0 };
+  const counts = Object.fromEntries(Object.keys(FERT_CYCLE_STAGES).map(key => [key, 0]));
   lanes.forEach(({ positions }) => positions?.trucks.forEach(item => { counts[item.stage] += 1; }));
-  const chip = (item, front, where) => {
+  const chip = (item, front) => {
     const trips = fertTripsFor(item.truck, front);
     const low = trips !== null && trips < 1;
-    return `<button type="button" class="fert-cv fert-cycle-cv ${FERT_CYCLE_STAGES[item.stage][1]}${item.truck.fuel === 'gas' ? ' is-gas' : ''}${low ? ' is-gas-low' : ''}${item.lateMinutes ? ' is-late' : ''}" data-fert-cv="${item.truck.id}"${where === 'road' ? ` data-cv-progress="${item.progress}" data-cv-stage="${item.stage}"` : ''}
+    return `<button type="button" class="fert-cv fert-cycle-cv ${FERT_CYCLE_STAGES[item.stage][1]}${fertStageColorClass(item.color)}${item.truck.fuel === 'gas' ? ' is-gas' : ''}${low ? ' is-gas-low' : ''}${item.lateMinutes ? ' is-late' : ''}" data-fert-cv="${item.truck.id}"
       title="CV ${escapeHtml(item.truck.prefix)} · ${escapeHtml(fertStageText(item).toLocaleLowerCase('pt-BR'))}${low ? ' · gás não completa 1 viagem' : ''}">${escapeHtml(item.truck.prefix)}</button>`;
   };
   box.innerHTML = `<div class="fert-cycle-counts">${Object.entries(FERT_CYCLE_STAGES).map(([stage, [label, tone]]) =>
@@ -388,9 +413,19 @@ function renderFertCycle() {
       const missing = [!front.base && 'a base', front.radius_km === null && 'o raio', front.flow_m3_ha === null && 'a vazão',
         front.orders.missing_order && `a O.S. (${front.orders.missing_order} não está aberta)`].filter(Boolean);
       const tone = calc.balance === null ? '' : calc.balance < 0 ? ' is-short' : calc.balance > 0 ? ' is-over' : ' is-ok';
+      const fleet = new Map();
+      for (const item of positions.trucks) {
+        if (!fleet.has(item.stageKey)) fleet.set(item.stageKey, []);
+        fleet.get(item.stageKey).push(item);
+      }
+      const row = ({ key, name, phase, color }) => `<div class="fert-fleet-line ${FERT_CYCLE_STAGES[phase][1]}${fertStageColorClass(color)}">
+        <span>${escapeHtml(name)}</span><div>${fleet.get(key)?.map(item => chip(item, front)).join('') || '<small>—</small>'}</div>
+      </div>`;
+      const atStation = fleet.has('refueling') ? row({ key: 'refueling', phase: 'refueling', name: FERT_CYCLE_STAGES.refueling[0] }) : '';
       // Topo da frente: nome e receita; logo abaixo rota, ciclo e a necessidade de CVs.
       const head = `<header class="fert-lane-head">
-          <div class="fert-lane-name"><strong>${escapeHtml(front.name)}</strong>${fertRecipeTag(front, recipes)}${fertBalanceHtml(calc.balance)}</div>
+          <div class="fert-lane-name"><strong>${escapeHtml(front.name)}</strong>${fertRecipeTag(front, recipes)}${fertBalanceHtml(calc.balance)}${editable ? fertDispatchButton(front) : ''}</div>
+          ${atStation}
           <div class="fert-lane-title">
             <span>${escapeHtml(front.base || 'sem base')} → setor ${escapeHtml(front.sector || '—')}${front.radius_km !== null ? ` · ${fertNumber(front.radius_km, 1)} km` : ''}</span>
             ${calc.cycle_h !== null ? `<span>ciclo ${fertNumber(calc.cycle_h, 2)} h · saída a cada ${calc.interval_min !== null ? `${fertNumber(calc.interval_min, 0)} min` : '—'}</span>` : ''}
@@ -400,20 +435,10 @@ function renderFertCycle() {
         </header>
         ${missing.length ? `<p class="fert-col-warn">Falta ${escapeHtml(missing.join(', '))}: clique na frente para ${editable ? 'configurar' : 'ver'}.</p>` : ''}`;
       const open = `data-fert-front-open="${front.service_front_id}" tabindex="0" title="Clique para ver os detalhes da ${escapeHtml(front.name)}"`;
-      if (!positions) return `<article class="fert-lane is-pending${tone}" ${open}>${head}</article>`;
-      const at = stage => positions.trucks.filter(item => item.stage === stage);
-      return `<article class="fert-lane${tone}" ${open}>${head}
-        <div class="fert-route">
-          <div class="fert-stop is-base"><small>Base · carregando</small><b>${escapeHtml(front.base || '—')}</b><div class="fert-stop-cvs">${at('loading').map(item => chip(item, front, 'stop')).join('') || '<em>—</em>'}</div></div>
-          <div class="fert-road">
-            <div class="fert-track is-go"><span class="fert-track-label">indo carregado →</span><div class="fert-track-positions">${at('loaded').map(item => chip(item, front, 'road')).join('')}</div></div>
-            <div class="fert-track is-back"><span class="fert-track-label">← voltando vazio</span><div class="fert-track-positions">${at('empty').map(item => chip(item, front, 'road')).join('')}</div></div>
-          </div>
-          <div class="fert-stop is-front"><small>Frente · descarregando</small><b>Setor ${escapeHtml(front.sector || '—')}</b><div class="fert-stop-cvs">${at('unloading').map(item => chip(item, front, 'stop')).join('') || '<em>—</em>'}</div></div>
-        </div>
-      </article>`;
+      const fleetRows = stages.filter(stage => stage.phase !== 'refueling' && (stage.key === stage.phase || fleet.has(stage.key)))
+        .map(row).join('');
+      return `<article class="fert-lane${tone}" ${open}>${head}<section class="fert-fleet-lines" aria-label="CVs por etapa">${fleetRows}</section></article>`;
     }).join('') || '<p class="production-empty">Nenhuma frente de fertirrigação na Posição de Campo desta unidade.</p>'}</div>`;
-  layoutFertTracks(box);
   renderFertArrival(lanes, now);
 }
 
@@ -478,6 +503,8 @@ document.querySelector('#production-fert-body')?.addEventListener('keydown', eve
   openFertPlan(Number(event.target.dataset.fertFront));
 });
 document.querySelector('#production-fert-cycle')?.addEventListener('click', event => {
+  const lock = event.target.closest('[data-fert-front-lock]');
+  if (lock) return toggleFertDispatch(lock);
   const cv = event.target.closest('[data-fert-cv]');
   if (cv) return openFertCv(Number(cv.dataset.fertCv));
   const lane = event.target.closest('[data-fert-front-open]');
@@ -490,16 +517,6 @@ document.querySelector('#production-fert-cycle')?.addEventListener('keydown', ev
 });
 
 if (fertPageActive()) {
-  const cycle = document.querySelector('#production-fert-cycle');
-  if (cycle && typeof ResizeObserver === 'function') {
-    let lastWidth;
-    new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      if (width === lastWidth) return;
-      lastWidth = width;
-      layoutFertTracks(cycle);
-    }).observe(cycle);
-  }
   document.addEventListener('production-page-ready', () => {
     loadFertOverview();
     document.addEventListener('report-unit-change', () => window.setTimeout(loadFertOverview, 0));

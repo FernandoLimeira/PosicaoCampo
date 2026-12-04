@@ -21,6 +21,7 @@ from ...models.production.fert import (
     fert_overview,
     save_fert_cycle_operation,
     save_fert_equipment,
+    save_fert_front_lock,
     save_fert_plan,
     save_fert_settings,
     save_fert_week,
@@ -105,6 +106,9 @@ def handle(req):
         if not user:
             return req.unauthorized()
         return req.guarded(lambda: req.json(HTTPStatus.OK, save_fert_plan(user["id"], req.body())))
+
+    if path == "/api/production/fert/front-lock" and method == "PUT":
+        return req.guarded(lambda: req.json(HTTPStatus.OK, save_fert_front_lock(user["id"], req.body())))
 
     if path == "/api/production/fert/stage" and method == "PUT":
         if not user:

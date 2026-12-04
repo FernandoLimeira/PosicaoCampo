@@ -95,7 +95,7 @@ function filterFertFleet() {
 function fertAllocateSelectHtml(item, front) {
   const key = front?.orders.recommendation_key || '';
   const targets = fertData.fronts.filter(entry => entry.service_front_id !== front?.service_front_id
-    && (!front || item.kind !== 'truck' || (key && entry.orders.recommendation_key === key)));
+    && (item.kind !== 'truck' || (!fertDispatchBlockReason(entry) && (!front || key && entry.orders.recommendation_key === key))));
   return `<select data-fert-allocate="${item.id}" aria-label="Alocar ${escapeHtml(item.prefix)} em">
       <option value="">${front ? 'Manter na frente' : 'Escolha a frente'}</option>
       ${targets.map(entry => `<option value="${entry.service_front_id}">${escapeHtml(entry.name)} · setor ${escapeHtml(entry.sector || '—')}</option>`).join('')}
@@ -136,14 +136,20 @@ function openFertCv(equipmentId) {
   const currentStage = item.cycle_stage || 'loading';
   const stages = fertCycleStages();
   const stageLabel = stages.find(entry => entry.key === currentStage)?.name || '—';
-  const stagePicker = canSetStage && editable ? `<div class="fert-stage-pick" role="group" aria-label="Mudar a etapa do CV" data-fert-stage-cv="${item.id}">${stages.map(({ key, name, phase }) =>
-    `<button type="button" class="${FERT_CYCLE_STAGES[phase][1]}${currentStage === key ? ' is-current' : ''}" data-fert-stage="${key}" aria-pressed="${currentStage === key}">${escapeHtml(name)}</button>`).join('')}</div>` : '';
+  const dispatchBlocked = front && fertDispatchBlockReason(front) && stage?.stage !== 'loaded';
+  const stagePicker = canSetStage && editable ? `<div class="fert-stage-pick" role="group" aria-label="Mudar a etapa do CV" data-fert-stage-cv="${item.id}">${stages.map(({ key, name, phase, color }) =>
+    `<button type="button" class="${FERT_CYCLE_STAGES[phase][1]}${fertStageColorClass(color)}${currentStage === key ? ' is-current' : ''}" data-fert-stage="${key}" aria-pressed="${currentStage === key}"${dispatchBlocked && phase === 'loaded' ? ' disabled title="Envios bloqueados"' : ''}>${escapeHtml(name)}</button>`).join('')}</div>` : '';
+  const colors = Object.entries(fertData.cycle_colors || {});
   const cycleConfig = canConfigureCycle ? `<details class="fert-cycle-settings">
     <summary>Configurar etapas</summary>
     <form class="fert-cycle-operation-form" data-fert-cycle-operation-form="${item.id}">
       <label class="field"><span>Nome da operação</span><input name="name" required maxlength="60" /></label>
       <label class="field"><span>Fase do ciclo</span><select name="phase" required><option value="">Selecione</option>
-        ${Object.entries(FERT_CYCLE_STAGES).map(([key, [name]]) => `<option value="${key}">${escapeHtml(name)}</option>`).join('')}</select></label>
+        ${Object.entries(FERT_CYCLE_STAGES).filter(([key]) => key !== 'refueling')
+          .map(([key, [name]]) => `<option value="${key}">${escapeHtml(name)}</option>`).join('')}</select></label>
+      ${colors.length ? `<fieldset class="fert-stage-palette"><legend>Cor da etapa</legend><div>
+        ${colors.map(([key, name]) => `<label class="fert-color-${escapeHtml(key)}"><input name="color" type="radio" value="${escapeHtml(key)}" required /><i aria-hidden="true"></i>${escapeHtml(name)}</label>`).join('')}
+      </div></fieldset>` : ''}
       <button type="submit" class="production-primary-button">Adicionar etapa</button>
     </form>
     <small class="fert-meta">As etapas cadastradas ficam disponíveis em PPT e NRD.</small>
@@ -422,7 +428,7 @@ document.querySelector('#production-fert-cv-body')?.addEventListener('submit', a
   save.disabled = true;
   try {
     const { stage } = await apiRequest('/api/production/fert/cycle-operations', { method: 'POST', body: JSON.stringify({
-      unit_code: unit, name: form.elements.name.value.trim(), phase: form.elements.phase.value
+      unit_code: unit, name: form.elements.name.value.trim(), phase: form.elements.phase.value, color: form.elements.color?.value || null
     }) });
     if (fertData?.unit === unit) {
       fertData.cycle_stages = [...fertCycleStages(), stage];

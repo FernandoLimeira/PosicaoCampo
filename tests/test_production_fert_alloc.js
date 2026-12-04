@@ -36,6 +36,11 @@ assert.equal(rank(fromFt57), 'FT.60,FT.56,FT.54,FT.59(outra receita),FT.57(já e
 // Frente sem trator em atividade não recebe CV (o servidor também recusa).
 vm.runInContext(`fertData.fronts[1].calc.tractors = 0;`, context);
 assert.equal(rank(freeGas), 'FT.59,FT.54,FT.57,FT.60,FT.56(sem trator em atividade: configure a frente)');
+vm.runInContext('fertData.fronts[0].dispatch_locked = true; fertData.fronts[3].dispatch_stopped = true;', context);
+const blocked = context.fertRankFronts(freeGas, now).filter(entry => entry.front.dispatch_locked || entry.front.dispatch_stopped);
+assert.match(blocked.find(entry => entry.front.service_front_id === 1).reason, /Envios bloqueados/);
+assert.match(blocked.find(entry => entry.front.service_front_id === 4).reason, /Bloqueio automático/);
+assert(!context.fertRankFronts(freeGas, now)[0].reason);
 console.log('OK: sugestão de frente do popup Alocar CV.');
 
 test('exibe o intervalo de envio e fecha a alocação após a confirmação', async () => {

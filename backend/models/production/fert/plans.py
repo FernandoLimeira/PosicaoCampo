@@ -16,8 +16,9 @@ from ....services.front_identifiers import normalize_label
 from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import (
-    EQUIPMENT_KINDS, MAX_EQUIPMENT, StatusCatalog, base_key, fert_access, fert_unit,
-    CYCLE_STAGES, cycle_stages, front_names, log_event, parse_front_id, require_unit_front, set_stage, set_status, unit_equipment,
+    EQUIPMENT_KINDS, MAX_EQUIPMENT, StatusCatalog, all_equipment_stopped, base_key, fert_access, fert_unit,
+    CYCLE_COLORS, CYCLE_STAGES, cycle_stages, dispatch_locked_fronts, front_names, log_event, parse_front_id, require_unit_front,
+    set_stage, set_status, unit_equipment,
 )
 from .sources import (
     OrderBook, SectorPlaces, fert_items, front_operations, plan_equipment, read_plans, save_sector_radius,
@@ -104,6 +105,10 @@ def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int,
     # CV só entra em frente com ao menos 1 trator na conta (Em atividade ou Aguardando): sem trator a
     # frente não aplica e a necessidade de CVs é zero.
     new_trucks = set(stored["trucks"]) - previous
+    if new_trucks and front in dispatch_locked_fronts(conn, unit):
+        raise ValueError(f"A {names.get(front, front)} está bloqueada para novos envios.")
+    if new_trucks and all_equipment_stopped(previous, equipment):
+        raise ValueError(f"A {names.get(front, front)} está bloqueada: todos os equipamentos estão fora de operação.")
     if new_trucks and not any(equipment.get(item_id, {}).get("working") and equipment[item_id]["kind"] == "tractor"
                               for item_id in stored["tractors"]):
         raise ValueError(f"A {names.get(front, front)} não tem trator em atividade: configure ao menos 1 trator "
@@ -235,6 +240,29 @@ def allocate_fert_equipment(user_id: int, payload: Any) -> dict[str, Any]:
     return {"ok": True, "moved": len(moved)}
 
 
+def save_fert_front_lock(user_id: int, payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("locked"), bool):
+        raise ValueError("Bloqueio da frente inválido.")
+    unit = fert_unit(payload.get("unit_code"))
+    work_date = _normalize_work_date(payload.get("work_date"))
+    front = parse_front_id(payload.get("service_front_id"))
+    locked = payload["locked"]
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        fert_access(conn, user_id, unit, edit=True)
+        validate_actor(conn, user_id)
+        require_unit_front(conn, front, unit)
+        if locked:
+            result = conn.execute("INSERT OR IGNORE INTO production_fert_front_locks VALUES (?,?)", (unit, front))
+        else:
+            result = conn.execute("DELETE FROM production_fert_front_locks WHERE unit_code=? AND service_front_id=?", (unit, front))
+        if result.rowcount:
+            name = front_names(conn).get(front, front)
+            detail = f"Envios {'bloqueados' if locked else 'liberados'} · {name}"
+            log_event(conn, unit, work_date, user_id, None, "lock" if locked else "unlock", detail, front_id=front)
+    return {"locked": locked}
+
+
 def save_fert_cycle_operation(user_id: int, payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Operação do ciclo inválida.")
@@ -242,8 +270,11 @@ def save_fert_cycle_operation(user_id: int, payload: Any) -> dict[str, Any]:
     name = _clean_text(payload.get("name"), "o nome da operação", 60, required=True)
     name_key = normalize_label(name)
     phase = payload.get("phase")
-    if not isinstance(phase, str) or phase not in CYCLE_STAGES:
+    if not isinstance(phase, str) or phase not in CYCLE_STAGES or phase == "refueling":
         raise ValueError("Escolha uma fase do ciclo.")
+    color = payload.get("color")
+    if color is not None and (not isinstance(color, str) or color not in CYCLE_COLORS):
+        raise ValueError("Escolha uma cor da paleta.")
     if not name_key:
         raise ValueError("Informe um nome válido para a operação.")
     with connection() as conn:
@@ -254,10 +285,10 @@ def save_fert_cycle_operation(user_id: int, payload: Any) -> dict[str, Any]:
         if any(normalize_label(stage["name"]) == name_key for stage in cycle_stages(conn).values()):
             raise ValueError("Já existe uma etapa com esse nome.")
         result = conn.execute(
-            "INSERT INTO production_fert_cycle_operations(name,name_key,phase,created_by,created_at) VALUES (?,?,?,?,?)",
-            (name, name_key, phase, user_id, int(time.time())),
+            "INSERT INTO production_fert_cycle_operations(name,name_key,phase,color_key,created_by,created_at) VALUES (?,?,?,?,?,?)",
+            (name, name_key, phase, color, user_id, int(time.time())),
         )
-        return {"key": f"operation-{result.lastrowid}", "name": name, "phase": phase}
+        return {"key": f"operation-{result.lastrowid}", "name": name, "phase": phase, **({"color": color} if color else {})}
 
 
 def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
@@ -303,6 +334,8 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
             return {"ok": True, "changed": False}
         phase = selected["phase"]
         same_phase = previous_phase == phase and bool(item["cycle_stage_at"])
+        if phase == "loaded" and not same_phase and owner in dispatch_locked_fronts(conn, unit):
+            raise ValueError("A frente está bloqueada para novos envios.")
         if same_phase:
             conn.execute("UPDATE production_fert_equipment SET cycle_stage=? WHERE id=?", (stage, equipment_id))
         else:
