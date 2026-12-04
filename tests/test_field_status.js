@@ -103,6 +103,9 @@ async function main() {
   };
   await config.listeners.submit({ currentTarget: config, preventDefault() {} });
   assert.match(ctx.fieldStatusMenuHtml('01', custom.label), /is-stopped[^>]*data-field-status-option="MUDANÇA PARA OFICINA"/);
+  assert.match(ctx.statusOptionsHtml('EM ATIVIDADE'), /value="MUDANÇA PARA OFICINA"/);
+  assert.match(ctx.frontRowHtml('01', '101', custom.label), /value="MUDANÇA PARA OFICINA" selected/);
+  assert.equal(ctx.collectPrimaryFieldStatus({ value: custom.label, dataset: { originalStatus: 'EM ATIVIDADE' } }), custom.label);
   assert.match(ctx.fieldStatusMenuHtml('01', custom.label), /Configurar situações/);
   assert.equal(ctx.calculateUnitBorder([['01', '101', '', custom.label]]), 'critical');
   drawn.length = 0;

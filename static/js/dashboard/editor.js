@@ -218,6 +218,7 @@ function openUnitEditor(index) {
 
 function primaryFieldStatus(status) {
   const classification = getFieldStatus(status);
+  if (classification.custom) return classification.label;
   return classification.group === 'active' ? 'EM ATIVIDADE'
     : classification.group === 'wet' ? 'SOLO ÚMIDO' : '';
 }
@@ -225,7 +226,7 @@ function primaryFieldStatus(status) {
 function statusOptionsHtml(selectedStatus, detailed = false) {
   const normalizedStatus = detailed ? normalizeStatus(selectedStatus) : primaryFieldStatus(selectedStatus);
   const options = detailed ? statusOptions
-    : statusOptions.filter(option => ['EM ATIVIDADE', 'SOLO ÚMIDO'].includes(option.label));
+    : statusOptions.filter(option => option.custom || ['EM ATIVIDADE', 'SOLO ÚMIDO'].includes(option.label));
   const placeholder = !detailed && !normalizedStatus
     ? '<option value="" disabled selected hidden>Definido em Ver</option>' : '';
   return placeholder + options.map(({ label }) => `
