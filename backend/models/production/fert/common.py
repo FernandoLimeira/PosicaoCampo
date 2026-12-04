@@ -115,13 +115,15 @@ def front_names(conn: sqlite3.Connection) -> dict[int, str]:
 
 
 def log_event(conn: sqlite3.Connection, unit: str, work_date: str, user_id: int, equipment: dict[str, Any] | None,
-              action: str, detail: str, *, front_id: int | None = None) -> None:
+              action: str, detail: str, *, front_id: int | None = None,
+              completed_phase: str | None = None, cycle_work_seconds: int | None = None) -> None:
     """Histórico do dia. ``front_id``: frente de destino quando o equipamento entra numa frente."""
     conn.execute(
         """INSERT INTO production_fert_events(unit_code,work_date,equipment_id,prefix,kind,action,detail,service_front_id,
-               created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+               created_by,created_at,completed_phase,cycle_work_seconds) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (unit, work_date, equipment["id"] if equipment else None, equipment["prefix"] if equipment else "",
-         equipment["kind"] if equipment else "", action, detail[:300], front_id, user_id, int(time.time())),
+         equipment["kind"] if equipment else "", action, detail[:300], front_id, user_id, int(time.time()),
+         completed_phase, cycle_work_seconds),
     )
 
 
@@ -192,6 +194,7 @@ def equipment_payload(row: sqlite3.Row, catalog: StatusCatalog) -> dict[str, Any
         "gas_tank": {"capacity": tank, "unit": row["gas_tank_unit"]} if tank is not None else None,
         "gas_updated_at": int(row["gas_updated_at"] or 0), "gas_updated_by": row["gas_by_name"],
         "cycle_stage": row["cycle_stage"] or "", "cycle_stage_at": int(row["cycle_stage_at"] or 0),
+        "cycle_check_at": row["cycle_check_at"], "cycle_tractors": row["cycle_tractors"],
     }
 
 
@@ -208,10 +211,11 @@ def one_equipment(conn: sqlite3.Connection, equipment_id: int) -> dict[str, Any]
     return equipment_payload(row, StatusCatalog(conn))
 
 
-def set_stage(conn: sqlite3.Connection, equipment_id: int, stage: str) -> None:
+def set_stage(conn: sqlite3.Connection, equipment_id: int, stage: str, *, unloading_tractors: int | None = None) -> None:
     """Etapa do CV no ciclo e a hora em que entrou nela (vazio = fora de frente)."""
-    conn.execute("UPDATE production_fert_equipment SET cycle_stage=?, cycle_stage_at=? WHERE id=?",
-                 (stage, int(time.time()) if stage else None, equipment_id))
+    conn.execute("""UPDATE production_fert_equipment SET cycle_stage=?, cycle_stage_at=?, cycle_check_at=NULL,
+                    cycle_tractors=? WHERE id=?""",
+                 (stage, int(time.time()) if stage else None, unloading_tractors, equipment_id))
 
 
 def set_status(conn: sqlite3.Connection, item: dict[str, Any], status: str, user_id: int) -> None:

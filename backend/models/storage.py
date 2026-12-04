@@ -612,6 +612,8 @@ def _create_production_tables(conn):
             gas_updated_at INTEGER,
             cycle_stage TEXT NOT NULL DEFAULT '',
             cycle_stage_at INTEGER,
+            cycle_check_at INTEGER,
+            cycle_tractors INTEGER,
             created_by INTEGER,
             updated_by INTEGER,
             created_at INTEGER NOT NULL,
@@ -654,6 +656,8 @@ def _create_production_tables(conn):
             action TEXT NOT NULL,
             detail TEXT NOT NULL DEFAULT '',
             service_front_id INTEGER,
+            completed_phase TEXT,
+            cycle_work_seconds INTEGER,
             created_by INTEGER,
             created_at INTEGER NOT NULL
         )
@@ -802,6 +806,7 @@ def _upgrade_operational_schema(conn):
     _upgrade_fert_equipment_status(conn)
     fleet_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_equipment)")}
     for column, kind in (("cycle_stage", "TEXT NOT NULL DEFAULT ''"), ("cycle_stage_at", "INTEGER"),
+                         ("cycle_check_at", "INTEGER"), ("cycle_tractors", "INTEGER"),
                          ("gas_tank_capacity", "REAL"), ("gas_tank_unit", "TEXT")):
         if column not in fleet_columns:
             conn.execute(f"ALTER TABLE main.production_fert_equipment ADD COLUMN {column} {kind}")
@@ -809,6 +814,12 @@ def _upgrade_operational_schema(conn):
     event_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_events)")}
     if "service_front_id" not in event_columns:
         conn.execute("ALTER TABLE main.production_fert_events ADD COLUMN service_front_id INTEGER")
+    for column, kind in (("completed_phase", "TEXT"), ("cycle_work_seconds", "INTEGER")):
+        if column not in event_columns:
+            conn.execute(f"ALTER TABLE main.production_fert_events ADD COLUMN {column} {kind}")
+    conn.execute("""CREATE INDEX IF NOT EXISTS main.idx_fert_cycle_samples
+                    ON production_fert_events(unit_code, service_front_id, completed_phase, id DESC)
+                    WHERE cycle_work_seconds IS NOT NULL""")
     conn.execute("CREATE INDEX IF NOT EXISTS main.idx_production_fert_events_day ON production_fert_events(unit_code, work_date)")
     if not conn.execute(
         "SELECT 1 FROM main.schema_info WHERE key='production_status_labels_version'"
@@ -1336,6 +1347,8 @@ CREATE TABLE IF NOT EXISTS production_fert_equipment (
     gas_updated_at INTEGER,
     cycle_stage TEXT NOT NULL DEFAULT '',
     cycle_stage_at INTEGER,
+    cycle_check_at INTEGER,
+    cycle_tractors INTEGER,
     created_by INTEGER,
     updated_by INTEGER,
     created_at INTEGER NOT NULL,
@@ -1394,6 +1407,8 @@ CREATE TABLE IF NOT EXISTS production_fert_events (
     action TEXT NOT NULL,
     detail TEXT NOT NULL DEFAULT '',
     service_front_id INTEGER,
+    completed_phase TEXT,
+    cycle_work_seconds INTEGER,
     created_by INTEGER,
     created_at INTEGER NOT NULL
 );

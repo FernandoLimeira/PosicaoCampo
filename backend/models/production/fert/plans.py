@@ -25,6 +25,9 @@ from .sources import (
     without_equipment, write_plan,
 )
 
+CYCLE_CHECK_NEXT = {"loading": "loaded", "loaded": "unloading", "unloading": "empty"}
+CYCLE_RECHECK_SECONDS = 10 * 60
+
 
 def _ids(value: Any, field: str) -> list[int]:
     if value is None:
@@ -304,10 +307,17 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
     if not isinstance(stage, str):
         raise ValueError("Etapa inválida.")
     arrival = payload.get("arrival")
+    check = payload.get("cycle_check")
     if arrival is not None and (stage != "unloading" or not isinstance(arrival, dict)
                                 or type(arrival.get("front_id")) is not int
                                 or type(arrival.get("departed_at")) is not int):
         raise ValueError("Confirmação de chegada inválida.")
+    if check is not None and (arrival is not None or not isinstance(check, dict) or not isinstance(check.get("phase"), str)
+                               or CYCLE_CHECK_NEXT.get(check["phase"]) != stage
+                               or type(check.get("front_id")) is not int or type(check.get("since")) is not int
+                               or type(check.get("postpone")) is not bool
+                               or (check.get("retry_at") is not None and type(check["retry_at"]) is not int)):
+        raise ValueError("Confirmação da etapa inválida.")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         fert_access(conn, user_id, unit, edit=True)
@@ -316,13 +326,15 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
         selected = stages.get(stage)
         if not selected:
             raise ValueError("Etapa inválida.")
-        item = next((entry for entry in unit_equipment(conn, unit) if entry["id"] == equipment_id), None)
+        equipment = {entry["id"]: entry for entry in unit_equipment(conn, unit)}
+        item = equipment.get(equipment_id)
         if not item or item["kind"] != "truck":
             raise ValueError("CV não encontrado na frota da unidade.")
         if not item["working"]:
             raise ValueError(f"CV {item['prefix']} está em {item['status_name'].lower()}: mude a situação antes.")
         fronts = fert_items(conn, unit, work_date)
-        owner = next((front for front, plan in read_plans(conn, unit, work_date).items()
+        plans = read_plans(conn, unit, work_date)
+        owner = next((front for front, plan in plans.items()
                       if front in fronts and equipment_id in plan.get("trucks", [])), None)
         if owner is None:
             raise ValueError(f"CV {item['prefix']} não está em nenhuma frente: aloque antes.")
@@ -330,22 +342,46 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
         if arrival is not None and (owner != arrival["front_id"] or previous_phase != "loaded"
                                     or item["cycle_stage_at"] != arrival["departed_at"]):
             raise ValueError(f"A viagem do CV {item['prefix']} mudou. Confira a etapa atual no painel.")
+        if check is not None:
+            if (owner != check["front_id"] or previous_phase != check["phase"]
+                    or not item["cycle_stage_at"] or item["cycle_stage_at"] != check["since"]):
+                raise ValueError(f"A etapa do CV {item['prefix']} mudou. Confira o painel.")
+            if check["postpone"]:
+                now = int(time.time())
+                current_retry = item["cycle_check_at"]
+                if current_retry != check.get("retry_at") or (current_retry is not None and current_retry > now):
+                    return {"ok": True, "changed": False, "retry_at": current_retry}
+                retry_at = now + CYCLE_RECHECK_SECONDS
+                conn.execute("UPDATE production_fert_equipment SET cycle_check_at=? WHERE id=?", (retry_at, equipment_id))
+                log_event(conn, unit, work_date, user_id, item, "cycle_postponed", "Previsão revista em 10 min", front_id=owner)
+                return {"ok": True, "changed": True, "retry_at": retry_at}
         if item["cycle_stage"] == stage:
             return {"ok": True, "changed": False}
         phase = selected["phase"]
         same_phase = previous_phase == phase and bool(item["cycle_stage_at"])
         if phase == "loaded" and not same_phase and owner in dispatch_locked_fronts(conn, unit):
             raise ValueError("A frente está bloqueada para novos envios.")
+        completed_phase = None
+        work_seconds = None
+        if (previous_phase, phase) in {("loading", "loaded"), ("unloading", "empty")} and item["cycle_stage_at"]:
+            elapsed = int(time.time()) - item["cycle_stage_at"]
+            workers = 1 if previous_phase == "loading" else item["cycle_tractors"]
+            if elapsed > 0 and workers:
+                completed_phase, work_seconds = previous_phase, elapsed * workers
         if same_phase:
             conn.execute("UPDATE production_fert_equipment SET cycle_stage=? WHERE id=?", (stage, equipment_id))
         else:
-            set_stage(conn, equipment_id, stage)
+            workers = (sum(bool(equipment.get(tractor_id, {}).get("working")) for tractor_id in plans[owner].get("tractors", []))
+                       if phase == "unloading" else None)
+            set_stage(conn, equipment_id, stage, unloading_tractors=workers)
         name = front_names(conn).get(owner, owner)
         if phase == "loaded" and not same_phase:
             detail = f"Saiu carregado para a {name}"
             if stage != "loaded":
                 detail += f" · {selected['name']}"
-            log_event(conn, unit, work_date, user_id, item, "dispatch", detail, front_id=owner)
+            log_event(conn, unit, work_date, user_id, item, "dispatch", detail, front_id=owner,
+                      completed_phase=completed_phase, cycle_work_seconds=work_seconds)
         else:
-            log_event(conn, unit, work_date, user_id, item, "stage", f"{selected['name']} · {name}")
+            log_event(conn, unit, work_date, user_id, item, "stage", f"{selected['name']} · {name}", front_id=owner,
+                      completed_phase=completed_phase, cycle_work_seconds=work_seconds)
     return {"ok": True, "changed": True}

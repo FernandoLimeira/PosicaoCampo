@@ -606,6 +606,40 @@ class FertTests(unittest.TestCase):
         return fert.save_fert_stage(self.user["id"], {"unit_code": "NRD", "work_date": DAY,
                                                       "equipment_id": equipment_id, "stage": stage, **kwargs})
 
+    def test_cycle_checks_share_the_retry_and_learn_loading_and_unloading_times(self):
+        tractors = [self.crew(0), self.equipment("tractor", "847")]
+        truck = self.equipment("truck", "612")
+        self.plan(0, tractors=tractors, trucks=[truck])
+        front_id = self.fronts[0]["id"]
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_000):
+            self.stage(truck, "loading")
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_300):
+            self.stage(truck, "loaded", cycle_check={"phase": "loading", "front_id": front_id,
+                                                      "since": 1_000_000, "retry_at": None, "postpone": False})
+        with patch("backend.models.production.fert.common.time.time", return_value=1_001_000):
+            self.stage(truck, "unloading")
+        check = {"phase": "unloading", "front_id": front_id, "since": 1_001_000, "retry_at": None, "postpone": True}
+        original_revision = self.overview()["cycle_revision"]
+        with patch("backend.models.production.fert.common.time.time", return_value=1_001_400):
+            self.assertEqual(self.stage(truck, "empty", cycle_check=check)["retry_at"], 1_002_000)
+        reader = fert.fert_overview(self.viewer["id"], "NRD", DAY)
+        self.assertGreater(reader["cycle_revision"], original_revision)
+        self.assertEqual(fert.fert_cycle_revision(self.viewer["id"], "NRD", DAY)["revision"], reader["cycle_revision"])
+        self.assertEqual(next(item for item in reader["equipment"] if item["id"] == truck)["cycle_check_at"], 1_002_000)
+        second = {"unit_code": "NRD", "work_date": DAY, "equipment_id": truck, "stage": "empty", "cycle_check": check}
+        self.assertEqual(fert.save_fert_stage(self.admin["id"], second), {"ok": True, "changed": False, "retry_at": 1_002_000})
+        with patch("backend.models.production.fert.common.time.time", return_value=1_001_600):
+            self.assertTrue(fert.save_fert_stage(self.admin["id"], {**second, "cycle_check": {**check, "postpone": False}})["changed"])
+        with self.assertRaisesRegex(ValueError, "etapa do CV 612 mudou"):
+            self.stage(truck, "empty", cycle_check=check)
+        overview = self.overview()
+        cv = next(item for item in overview["equipment"] if item["id"] == truck)
+        self.assertEqual((cv["cycle_stage"], cv["cycle_check_at"]), ("empty", None))
+        self.assertEqual(self.front(overview, 0)["cycle_estimates"], {"loading": 300, "unloading": 600})
+        fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "work_date": DAY, "kind": "tractor", "status": self.STOPPED},
+                                 equipment_id=tractors[0], partial=True)
+        self.assertEqual(self.front(self.overview(), 0)["cycle_estimates"], {"loading": 300, "unloading": 1200})
+
     def test_shared_cycle_operation_reuses_the_phase_and_send_clock(self):
         params = {"unit_code": "NRD", "name": "Conferência da carga", "phase": "loaded", "color": "violet"}
         with self.assertRaises(PermissionError):

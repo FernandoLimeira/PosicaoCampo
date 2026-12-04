@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from statistics import median
 from typing import Any
 
 from ....services.fert_dimensioning import (
@@ -84,12 +85,50 @@ def _send_times(conn: sqlite3.Connection, unit: str, work_date: str, fronts: lis
         front["next_send_at"] = int(sent + interval * 60) if sent and interval else None
 
 
+def _cycle_revision(conn: sqlite3.Connection, unit: str, work_date: str) -> int:
+    row = conn.execute("SELECT MAX(id) FROM production_fert_events WHERE unit_code=? AND work_date=?", (unit, work_date)).fetchone()
+    return int(row[0] or 0)
+
+
+def fert_cycle_revision(user_id: int, unit_code: Any, work_date: Any) -> dict[str, int]:
+    unit = fert_unit(unit_code)
+    selected_date = _normalize_work_date(work_date)
+    with connection() as conn:
+        fert_access(conn, user_id, unit)
+        return {"revision": _cycle_revision(conn, unit, selected_date)}
+
+
+def _cycle_estimates(conn: sqlite3.Connection, unit: str, fronts: list[dict[str, Any]]) -> None:
+    samples: dict[tuple[int, str], list[int]] = {}
+    for row in conn.execute(
+        """SELECT service_front_id, completed_phase, cycle_work_seconds FROM (
+               SELECT service_front_id, completed_phase, cycle_work_seconds,
+                      ROW_NUMBER() OVER (PARTITION BY service_front_id, completed_phase ORDER BY id DESC) AS recent
+               FROM production_fert_events WHERE unit_code=? AND cycle_work_seconds IS NOT NULL
+           ) WHERE recent<=5""", (unit,),
+    ):
+        samples.setdefault((row[0], row[1]), []).append(row[2])
+    for front in fronts:
+        front_id, tractors = front["service_front_id"], front["calc"]["tractors"]
+        params = front["params"]
+        loading = samples.get((front_id, "loading"))
+        unloading = samples.get((front_id, "unloading"))
+        load_h = params["load_h"] if params["load_h"] is not None else DEFAULTS["load_h"]
+        aux_h = params["aux_h"] if params["aux_h"] is not None else DEFAULTS["aux_h"]
+        # A mediana da carga é em segundos. Na descarga, cada amostra foi normalizada pelos tratores.
+        front["cycle_estimates"] = {
+            "loading": median(loading) if loading else load_h * 3600,
+            "unloading": (median(unloading) if unloading else aux_h * 3600) / tractors if tractors else None,
+        }
+
+
 def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any]:
     """Painel da fertirrigação: frentes, dimensionamento, frota, recomendações e movimentações."""
     unit = fert_unit(unit_code)
     selected_date = _normalize_work_date(work_date)
     with connection() as conn:
         access = fert_access(conn, user_id, unit)
+        cycle_revision = _cycle_revision(conn, unit, selected_date)
         catalog = StatusCatalog(conn)
         equipment = unit_equipment(conn, unit, catalog)
         by_id = {item["id"]: item for item in equipment}
@@ -114,6 +153,7 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
             fronts.append(front)
         _locate(equipment, fronts)
         _send_times(conn, unit, selected_date, fronts)
+        _cycle_estimates(conn, unit, fronts)
         # Frota por tipo: livres (contam e estão sem frente), fora de operação e quantos em cada status.
         fleet = {}
         for kind in EQUIPMENT_KINDS:
@@ -135,5 +175,6 @@ def fert_overview(user_id: int, unit_code: Any, work_date: Any) -> dict[str, Any
         "unit": unit, "work_date": selected_date, "fronts": fronts, "totals": totals(fronts),
         "equipment": equipment, "fleet": fleet, "statuses": catalog.options(), "events": events, "defaults": DEFAULTS, "week": week,
         "cycle_stages": stages, "cycle_colors": CYCLE_COLORS,
+        "cycle_revision": cycle_revision,
         "permissions": {"edit": access["edit"], "configure_cycle": access["configure_cycle"]},
     }

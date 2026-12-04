@@ -394,28 +394,23 @@ for (const selector of ['#production-fert-cv-body', '#production-fert-board']) {
   });
 }
 // Etapa do CV no ciclo (ficha): grava a etapa com a hora; "Indo carregado" conta como envio da frente.
-async function saveFertStage(equipmentId, stage, arrival = null) {
+async function saveFertStage(equipmentId, stage) {
   const unit = fertData.unit;
   const prefix = fertData.equipment.find(item => item.id === equipmentId)?.prefix || '';
   const label = fertCycleStages().find(entry => entry.key === stage)?.name;
-  let saved = false;
   try {
     const result = await apiRequest('/api/production/fert/stage', { method: 'PUT', body: JSON.stringify({
-      unit_code: unit, work_date: fertData.work_date, equipment_id: equipmentId, stage, ...(arrival && { arrival }) }) });
-    saved = true;
-    if (!arrival && result.changed && fertData?.unit === unit) {
+      unit_code: unit, work_date: fertData.work_date, equipment_id: equipmentId, stage }) });
+    if (result.changed && fertData?.unit === unit) {
       const modal = document.querySelector('#production-fert-cv-modal');
       if (modal && !modal.hidden && Number(modal.dataset.equipmentId) === equipmentId) closeModal(modal.id);
     }
-    showToast(`CV ${prefix}: ${arrival ? 'chegada confirmada' : label || 'etapa atualizada'}.`);
+    showToast(`CV ${prefix}: ${label || 'etapa atualizada'}.`);
   } catch (error) {
-    showToast(error.message || (arrival ? 'Não foi possível confirmar a chegada.' : 'Não foi possível mudar a etapa.'), true);
+    showToast(error.message || 'Não foi possível mudar a etapa.', true);
   }
-  if (!arrival || fertData?.unit === unit) {
-    await loadFertOverview();
-    refreshFertEquipmentDetail(equipmentId, unit);
-  }
-  return saved;
+  await loadFertOverview();
+  refreshFertEquipmentDetail(equipmentId, unit);
 }
 document.querySelector('#production-fert-cv-body')?.addEventListener('submit', async event => {
   const form = event.target;
