@@ -126,6 +126,7 @@ function normalizeUnitsCollection(collection) {
 
 function applyServerPayload(data) {
   if (!Array.isArray(data?.units) || data.units.length !== defaultUnits.length) return false;
+  addFieldStatusOptions(data.field_statuses);
   units = normalizeUnitsCollection(data.units);
   unitMeta = data.meta && typeof data.meta === 'object' ? data.meta : {};
   serverStateReady = true;
@@ -169,6 +170,7 @@ async function refreshDashboardUnit(code) {
   if (index < 0 || !updated || !Number.isInteger(meta?.version) || !updatedWeighing) {
     throw new Error('Não foi possível obter os dados da unidade selecionada.');
   }
+  addFieldStatusOptions(position.field_statuses);
   if (meta.version > (unitMeta[code]?.version ?? 0)) {
     units[index] = normalizeDashboardUnit(updated, index);
     unitMeta[code] = meta;
@@ -316,7 +318,9 @@ function fieldFarmFromSector(sector) {
 }
 
 function fieldDashboardStatusClass(status) {
-  const normalized = normalizeStatus(status);
+  const option = getFieldStatus(status);
+  if (option.custom) return `is-${option.group}`;
+  const normalized = option.label;
   if (normalized.startsWith('MUDANÇA')) return 'is-moving';
   if (normalized.startsWith('TRAJETO TRAVADO')) return 'is-blocked';
   if (normalized === 'AGUARDANDO PIPA') return 'is-waiting';

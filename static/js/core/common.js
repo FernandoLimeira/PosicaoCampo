@@ -14,7 +14,7 @@ const moduleAccess = JSON.parse(document.body.dataset.moduleAccess || '{}');
 function canEditModule(key) { return currentUser?.role === 'admin' || Boolean(moduleAccess[key]?.edit); }
 
 let toastTimer;
-// O catálogo vem do mesmo arquivo usado pelo servidor, sem regras de status duplicadas.
+// As situações padrão e adicionais vêm do servidor.
 const fieldStatusOptions = JSON.parse(document.body.dataset.fieldStatuses || '[]');
 
 function fieldStatusKey(value) {
@@ -24,9 +24,18 @@ function fieldStatusKey(value) {
 const fieldStatusesByKey = new Map(fieldStatusOptions.flatMap(option =>
   [option.label, ...option.aliases].map(label => [fieldStatusKey(label), option])));
 
+function addFieldStatusOptions(options = []) {
+  for (const option of options) {
+    const key = fieldStatusKey(option.label);
+    if (fieldStatusesByKey.has(key)) continue;
+    fieldStatusesByKey.set(key, option);
+    fieldStatusOptions.push(option);
+  }
+}
+
 function getFieldStatus(value) {
   const key = fieldStatusKey(value);
-  return fieldStatusesByKey.get(key.includes('SOLO UMIDO') ? 'SOLO UMIDO' : key) || fieldStatusesByKey.get('MUDANCA');
+  return fieldStatusesByKey.get(key) || fieldStatusesByKey.get(key.includes('SOLO UMIDO') ? 'SOLO UMIDO' : 'MUDANCA');
 }
 
 function fieldUnitBorder(statuses) {

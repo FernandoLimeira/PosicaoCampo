@@ -27,7 +27,7 @@ PRODUCTION_TABLES = (
     "production_fert_equipment", "production_fert_radius", "production_fert_plans", "production_fert_events",
     "production_fert_week", "production_fert_settings", "production_fert_cycle_operations",
 )
-DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_statuses", "field_equipment_orders", "field_weighings", "field_sql_queries") + PRODUCTION_TABLES
+DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_statuses", "field_equipment_orders", "field_weighings", "field_sql_queries", "field_harvest_statuses") + PRODUCTION_TABLES
 USER_REFERENCES = (
     ("units", "updated_by"), ("unit_history", "user_id"),
     ("sector_base", "updated_by"), ("sacarose_positions", "updated_by"),
@@ -781,6 +781,7 @@ def _upgrade_operational_schema(conn):
     initialize_front_notes(conn)
     from .front_equipment import initialize_front_equipment
     initialize_front_equipment(conn)
+    conn.execute(FIELD_HARVEST_STATUSES_SQL)
     _create_return_soil_wet_table(conn)
     _create_field_weighing_table(conn)
     _reset_stale_fert_tables(conn)
@@ -967,6 +968,12 @@ CREATE TABLE IF NOT EXISTS main.field_equipment_statuses (
     PRIMARY KEY (unit_code, label)
 )"""
 
+FIELD_HARVEST_STATUSES_SQL = """
+CREATE TABLE IF NOT EXISTS main.field_harvest_statuses (
+    status_key TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    status_group TEXT NOT NULL CHECK(status_group IN ('active','wet','stopped'))
+)"""
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS main.schema_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -1419,4 +1426,4 @@ CREATE INDEX IF NOT EXISTS idx_production_daily_unit_date ON production_daily_en
 CREATE INDEX IF NOT EXISTS idx_production_daily_owner_date ON production_daily_entries(owner_user_id, work_date);
 CREATE INDEX IF NOT EXISTS idx_production_daily_item_date ON production_daily_entries(user_item_id, work_date, id);
 CREATE INDEX IF NOT EXISTS idx_production_daily_unit_item_date ON production_daily_entries(unit_code, user_item_id, work_date);
-""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n"
+""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n" + FIELD_HARVEST_STATUSES_SQL + ";\n"

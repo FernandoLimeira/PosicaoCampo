@@ -3,6 +3,7 @@ import re
 import time
 from http import HTTPStatus
 
+from ...models.field_statuses import create_field_status
 from ...models.front_notes import (
     FrontNoteConflictError,
     append_front_note,
@@ -101,6 +102,11 @@ def _conflict(req, exc):
 def handle(req):
     path, method, user = req.path, req.method, req.user
 
+    if path == "/api/field-harvest-statuses" and method == "POST":
+        if not user:
+            return req.unauthorized()
+        return req.guarded(lambda: req.json(HTTPStatus.CREATED, {"status": create_field_status(user["id"], req.body())}))
+
     if path == "/api/front-notes" or path.startswith("/api/front-notes/"):
         if not user:
             return req.unauthorized()
@@ -192,7 +198,7 @@ def handle(req):
                 # Dia sem pesagem no arquivo importado: a tela fica vazia, sem puxar a
                 # posição do Preencher (nem observações) de outro dia.
                 has_weighing = weighing["closed_until"] is not None
-                result["position"] = unit_position_before(code, cutoff) if has_weighing else None
+                result["position"] = unit_position_before(code, cutoff, include_statuses=True) if has_weighing else None
                 result["note_summaries"] = front_notes_summary(code, user, before=cutoff) if has_weighing else {}
             return req.json(HTTPStatus.OK, result)
 

@@ -1351,21 +1351,21 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-stop.is-front { background: var(--cv-unloading-soft); border-color: #bfd5ea; }
 .fert-stop-cvs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .fert-stop-cvs em { color: var(--muted); font-size: 12px; font-style: normal; }
-.fert-road { display: grid; grid-template-rows: 1fr 1fr; gap: 6px; padding: 4px 0; }
-.fert-track { position: relative; min-height: 30px; border-radius: 999px; }
+.fert-road { display: grid; align-content: center; gap: 6px; padding: 4px 0; }
+.fert-track { min-width: 0; padding: 4px 8px; border-radius: 12px; }
 .fert-track.is-go { background: linear-gradient(90deg, var(--cv-loaded-soft), #d2ecdf); }
 .fert-track.is-back { background: var(--cv-empty-soft); }
-.fert-track::after { content: ""; position: absolute; left: 12px; right: 12px; top: 50%; border-top: 2px dashed rgba(14, 29, 33, .15); }
-.fert-track-label { position: absolute; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; z-index: 1; }
-.fert-track.is-go .fert-track-label { right: 12px; }
-.fert-track.is-back .fert-track-label { left: 12px; }
+.fert-track-positions { position: relative; min-height: 16px; }
+.fert-track-positions::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed rgba(14, 29, 33, .15); }
+.fert-track-label { display: block; color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; }
+.fert-track.is-go .fert-track-label { text-align: right; }
 .fert-cv { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 24px; padding: 0 6px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(14, 29, 33, .25); }
-.fert-track .fert-cv { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; transition: left .6s ease; }
+.fert-cycle-cv { border: 0; cursor: pointer; font-family: inherit; }
+.fert-track .fert-cv { position: absolute; width: max-content; max-width: 100%; z-index: 1; }
 .fert-cv.is-loading { background: var(--cv-loading); }
 .fert-cv.is-loaded { background: var(--cv-loaded); }
 .fert-cv.is-unloading { background: var(--cv-unloading); }
 .fert-cv.is-empty { background: var(--cv-empty); }
-@media (prefers-reduced-motion: reduce) { .fert-track .fert-cv { transition: none; } }
 @media (max-width: 760px) {
   .fert-cycle-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fert-route { grid-template-columns: 1fr; }
@@ -1590,12 +1590,13 @@ button.fert-tractor:focus-visible { outline: 2px solid var(--status-ok); outline
 .fert-send-results, .fert-send-fronts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .fert-send-result, .fert-send-front { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--data-border); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .fert-send-result:hover:not([disabled]), .fert-send-front:hover:not([disabled]) { border-color: var(--status-ok); }
-.fert-send-result.is-off, .fert-send-front.is-off { cursor: not-allowed; opacity: .55; }
+.fert-send-front.is-off { cursor: not-allowed; opacity: .55; }
 .fert-send-cv { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #bfe0cf; border-radius: 10px; background: #f3faf6; }
 .fert-send-warning { margin: 0; padding: 10px 12px; border: 1px solid var(--status-stop); border-radius: 8px; background: var(--status-stop-soft); }
 .fert-send-warning p { margin: 0; color: var(--status-stop-text); font-size: 13px; font-weight: 700; }
-.fert-send-warning form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 8px; }
-.fert-send-warning form .field { flex: 1 1 180px; margin: 0; min-width: 0; }
+.fert-send-status { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.fert-send-warning .fert-send-status { margin-top: 8px; }
+.fert-send-status .field { flex: 1 1 180px; margin: 0; min-width: 0; }
 .fert-send-step { margin: 0; color: #4d5a61; font-size: 12px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; }
 .fert-send-step small { margin-left: 6px; color: var(--muted); font-weight: 600; letter-spacing: 0; text-transform: none; }
 .fert-send-front { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }

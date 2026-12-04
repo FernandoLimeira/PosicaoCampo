@@ -1204,6 +1204,9 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
 
 .field-status-menu { position: fixed; z-index: 1200; display: grid; gap: 8px; width: 264px; max-width: calc(100vw - 24px); padding: 10px; background: #ffffff; border: 1px solid #d6e2dc; border-radius: 10px; box-shadow: 0 14px 34px rgba(24, 48, 40, .18); }
 .field-status-menu[hidden] { display: none; }
+.field-status-menu { max-height: calc(100dvh - 24px); overflow-y: auto; }
+.field-status-config-modal { width: min(430px, calc(100% - 24px)); }
+.field-status-config-form > .field { margin: 14px 20px; }
 .field-status-menu-head { display: grid; gap: 1px; padding: 0 2px 6px; border-bottom: 1px solid #e6eeea; }
 .field-status-menu-head strong { color: #263f38; font-size: 13px; }
 .field-status-menu-head small { color: #6b7d84; font-size: 11px; }

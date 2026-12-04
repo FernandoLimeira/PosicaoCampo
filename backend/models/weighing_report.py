@@ -15,6 +15,8 @@ from typing import Any
 from ..services.field_status import field_status
 from ..services.operational_shifts import FIELD_TIMEZONE, unit_timezone
 from ..services.xlsx_writer import build_xlsx
+from .field_statuses import custom_field_statuses
+from .storage import connection
 from .units import parse_br_number, list_units, unit_position_before
 from .weighings import weighing_summary
 
@@ -30,10 +32,10 @@ def _diff(a, b):
     return round(a - b, 1) if a is not None and b is not None else None
 
 
-def _position_indicators(unit: dict[str, Any]) -> dict[str, Any]:
+def _position_indicators(unit: dict[str, Any], statuses: dict) -> dict[str, Any]:
     rows = [row for row in unit.get("rows") or []
             if isinstance(row, list) and (str(row[0] or "").strip() or str(row[1] or "").strip())]
-    groups = [field_status(row[3])["group"] if len(row) > 3 else None for row in rows]
+    groups = [field_status(row[3], statuses)["group"] if len(row) > 3 else None for row in rows]
     metrics = unit.get("metrics") or []
     industry = parse_br_number(str(metrics[0][2])) if metrics and len(metrics[0]) > 2 else None
     return {
@@ -53,9 +55,12 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
         for unit in summary["units"]:
             saved = unit_position_before(unit["code"], unit["position_until"])
             if saved:
-                positions[unit["code"]] = _position_indicators(saved["unit"])
+                positions[unit["code"]] = saved["unit"]
     else:
-        positions = {unit.get("code"): _position_indicators(unit) for unit in list_units()}
+        positions = {unit.get("code"): unit for unit in list_units()}
+    with connection() as conn:
+        statuses = custom_field_statuses(conn)
+    positions = {code: _position_indicators(unit, statuses) for code, unit in positions.items()}
     day = summary["work_date"]
 
     header = ["Unidade", "Frentes em atividade", "Frentes", "Indústria (t/h)", "Moagem turno (t/h)", "% da indústria",

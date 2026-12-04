@@ -29,6 +29,32 @@
       </div>
 {% endblock %}
 {% block modals %}
+{% if user.module_access.dashboard.edit %}
+<div id="field-status-config-modal" class="modal-backdrop" hidden>
+  <section class="editor-modal field-status-config-modal" role="dialog" aria-modal="true" aria-labelledby="field-status-config-title">
+    <header class="modal-header">
+      <h2 id="field-status-config-title">Nova situação de colheita</h2>
+      <button type="button" class="modal-close" data-close-modal="field-status-config-modal" aria-label="Fechar">×</button>
+    </header>
+    <form id="field-status-config-form" class="field-status-config-form">
+      <label class="field"><span>Nome da situação</span><input name="label" maxlength="32" required /></label>
+      <label class="field"><span>Grupo operacional</span><select name="group" required>
+        <option value="">Selecione</option>
+        <option value="active">Em atividade</option>
+        <option value="wet">Solo úmido</option>
+        <option value="stopped">Parada</option>
+      </select></label>
+      <footer class="modal-footer">
+        <small id="field-status-config-state" class="field-status-menu-state" role="status" aria-live="polite"></small>
+        <div class="modal-footer-actions">
+          <button type="button" class="modal-button secondary" data-close-modal="field-status-config-modal">Cancelar</button>
+          <button type="submit" class="modal-button save">Cadastrar situação</button>
+        </div>
+      </footer>
+    </form>
+  </section>
+</div>
+{% endif %}
 <div id="field-emission-observation-modal" class="modal-backdrop" hidden>
   <section class="editor-modal field-emission-observation-modal" role="dialog" aria-modal="true" aria-labelledby="field-emission-observation-title">
     <header class="modal-header">

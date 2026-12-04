@@ -41,10 +41,8 @@ function fertRankFronts(item, now = new Date()) {
 function fertAllocResultHtml(item) {
   const where = item.front ? `na ${item.front.front}` : 'livre';
   const gas = fertGasLabel(item, null);
-  const stopped = item.status_group === 'stopped';
-  const selectable = item.working || stopped;
-  const message = item.working ? where : stopped ? 'Altere a situação para alocar' : 'Indisponível para alocação';
-  return `<li><button type="button" class="fert-send-result${selectable ? '' : ' is-off'}" data-fert-alloc-pick="${item.id}" ${selectable ? '' : 'disabled'}>
+  const message = item.working ? where : 'Altere a situação para alocar';
+  return `<li><button type="button" class="fert-send-result" data-fert-alloc-pick="${item.id}">
       <span class="fert-cv is-idle${item.fuel === 'gas' ? ' is-gas' : ''}">${escapeHtml(item.prefix)}</span>
       <span class="fert-alloc-text"><b>${escapeHtml(message)}</b>
         <small>${escapeHtml(`${item.status_name} · ${fertNumber(item.capacity_m3 || fertData.defaults.capacity_m3, 0)} m³ · ${gas.text}`)}</small></span>
@@ -89,17 +87,16 @@ function renderFertAlloc() {
         <small>${escapeHtml(`${item.status_name} · ${fertNumber(item.capacity_m3 || fertData.defaults.capacity_m3, 0)} m³ · ${gas.text}`)}</small></span>
       <button type="button" class="production-secondary-button" data-fert-alloc-change>Trocar CV</button>
     </div>`;
+  const statusForm = fertData.statuses?.length ? `<form class="fert-send-status" data-fert-alloc-status-form>
+    <label class="field"><span>Situação do CV</span><select name="status" required><option value="">Selecione</option>
+      ${fertStatusOptions(item.status)}</select></label>
+    <button type="submit" class="production-secondary-button">Atualizar situação</button>
+  </form>` : '';
   if (!item.working) {
     fertAlloc.frontId = null;
-    const stopped = item.status_group === 'stopped';
-    const options = stopped ? fertAllocReleaseStatuses() : [];
     body.innerHTML = `${selected}<section class="fert-send-warning">
-      <p role="status">${stopped ? 'CV parado. Atualize a situação para liberar a escolha da frente.' : 'CV indisponível para alocação.'}</p>
-      ${options.length ? `<form data-fert-alloc-status-form>
-        <label class="field"><span>Nova situação</span><select name="status" required><option value="">Selecione</option>
-          ${options.map(option => `<option value="${escapeHtml(option.code)}">${escapeHtml(option.name)}</option>`).join('')}</select></label>
-        <button type="submit" class="production-secondary-button">Atualizar situação</button>
-      </form>` : ''}
+      <p role="status">${item.status_group === 'stopped' ? 'CV parado.' : 'CV indisponível para alocação.'} Atualize a situação para liberar a escolha da frente.</p>
+      ${statusForm}
     </section>`;
     save.disabled = true;
     save.textContent = 'Enviar';
@@ -112,7 +109,7 @@ function renderFertAlloc() {
     fertAlloc.frontId = suggested?.front.service_front_id || null;
   }
   const recipes = fertRecipes();
-  body.innerHTML = `${selected}
+  body.innerHTML = `${selected}${statusForm}
     <p class="fert-send-step">2. Para qual frente? <small>${suggested ? 'a sugerida é a que mais precisa agora' : 'nenhuma frente pode receber este CV'}</small></p>
     <ul class="fert-send-fronts">${ranked.map(entry => {
       const { front } = entry;
@@ -133,10 +130,6 @@ function renderFertAlloc() {
   save.disabled = !front;
   save.textContent = front ? `Enviar para ${front.name}` : 'Enviar';
   preview.innerHTML = front ? `<span>CV <b>${escapeHtml(item.prefix)}</b> → <b>${escapeHtml(front.name)}</b> · sai agora indo carregado</span>` : '<span>Escolha a frente.</span>';
-}
-
-function fertAllocReleaseStatuses() {
-  return (fertData.statuses || []).filter(status => status.group === 'waiting' || status.group === 'active');
 }
 
 function focusFertAllocSearch() {
@@ -213,9 +206,10 @@ async function saveFertAlloc() {
   const front = item && fertData.fronts.find(entry => entry.service_front_id === fertAlloc.frontId);
   if (!front || !item.working || !fertData.permissions.edit) return;
   const button = document.querySelector('#production-fert-alloc-save');
-  if (button.disabled) return;
+  if (button.disabled || fertAlloc.pending) return;
   const draft = fertAlloc;
   const unit = fertData.unit;
+  draft.pending = true;
   button.disabled = true;
   let result;
   try {
@@ -223,6 +217,7 @@ async function saveFertAlloc() {
       unit_code: fertData.unit, work_date: fertData.work_date, equipment_id: item.id, service_front_id: front.service_front_id
     }) });
   } catch (error) {
+    draft.pending = false;
     if (fertAlloc === draft && fertData?.unit === unit) {
       setFertAllocStatus(error.message || 'Não foi possível enviar o CV.', true);
       button.disabled = false;
@@ -265,22 +260,40 @@ fertAllocBody?.addEventListener('submit', async event => {
   if (!form.matches('[data-fert-alloc-status-form]')) return;
   event.preventDefault();
   const item = fertAllocItem();
-  if (!fertData?.permissions.edit || item?.status_group !== 'stopped') return;
-  const status = fertAllocReleaseStatuses().find(option => option.code === form.elements.status.value);
-  const button = form.querySelector('button[type="submit"]');
-  if (!status || button.disabled) return;
   const draft = fertAlloc;
+  if (!fertData?.permissions.edit || !item || draft.pending) return;
+  const status = fertData.statuses?.find(option => option.code === form.elements.status.value);
+  const button = form.querySelector('button[type="submit"]');
+  if (!status || status.code === item.status || button.disabled) return;
+  const send = document.querySelector('#production-fert-alloc-save');
+  const wasDisabled = send.disabled;
   const unit = fertData.unit;
+  draft.pending = true;
+  form.elements.status.disabled = true;
   button.disabled = true;
+  send.disabled = true;
+  let saved;
   try {
-    const saved = await fertSaveEquipment(item, { status: status.code }, `Situação do CV ${item.prefix} atualizada.`);
-    if (saved && fertAlloc === draft && fertData?.unit === unit && fertAlloc.cvId === item.id
-      && !document.querySelector('#production-fert-alloc-modal')?.hidden) {
-      renderFertAlloc();
-      document.querySelector('[data-fert-alloc-front][aria-pressed="true"]')?.focus();
+    saved = await fertSaveEquipment(item, { status: status.code }, `Situação do CV ${item.prefix} atualizada.`);
+    if (saved?.equipment && fertData?.unit === unit && fertAllocItem() === item) {
+      // Se a leitura do painel falhou após o PATCH, use a situação que acabou de ser gravada.
+      Object.assign(item, saved.equipment);
+      if (!item.working) Object.assign(item, { front: null, gas_trips: null });
     }
   } finally {
+    draft.pending = false;
+    form.elements.status.disabled = false;
     button.disabled = false;
+    if (fertAlloc === draft && fertData?.unit === unit && !document.querySelector('#production-fert-alloc-modal')?.hidden) {
+      if (saved) {
+        renderFertAlloc();
+        const next = document.querySelector('[data-fert-alloc-front][aria-pressed="true"]')
+          || document.querySelector('[data-fert-alloc-status-form] select');
+        next?.focus();
+      } else {
+        send.disabled = wasDisabled;
+      }
+    }
   }
 });
 fertAllocBody?.addEventListener('input', event => {
@@ -304,7 +317,7 @@ fertAllocBody?.addEventListener('keydown', event => {
   }
 });
 fertAllocBody?.addEventListener('click', event => {
-  if (!fertAlloc) return;
+  if (!fertAlloc || fertAlloc.pending) return;
   const pick = event.target.closest('[data-fert-alloc-pick]');
   if (pick) return pickFertAllocCv(Number(pick.dataset.fertAllocPick));
   const front = event.target.closest('[data-fert-alloc-front]');

@@ -57,6 +57,7 @@ async function loadManagementReport() {
     if (!isCurrent()) return;
     if (data?.units?.[0]?.code !== code) throw new Error('Fechamento da unidade indisponível.');
     if (data.position?.unit) {
+      addFieldStatusOptions(data.position.field_statuses);
       data.position.unit = normalizeDashboardUnit(data.position.unit, units.findIndex(unit => unit.code === code));
     }
     managementClosing = { key, data };

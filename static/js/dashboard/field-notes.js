@@ -115,6 +115,7 @@ async function saveFieldFrontRow(context, { status, sector, atr } = {}) {
 // o mesmo do "Ver"). Fica no <body> com posição fixa porque a tabela recorta o que passa dela.
 const FIELD_STATUS_MENU_GROUPS = [['active', 'Em operação'], ['wet', 'Solo úmido'], ['stopped', 'Parada']];
 let fieldStatusMenuState = null;
+let fieldStatusConfigTrigger = null;
 
 function fieldStatusMenuElement() {
   let menu = document.querySelector('#field-status-menu');
@@ -126,11 +127,12 @@ function fieldStatusMenuElement() {
     menu.hidden = true;
     document.body.appendChild(menu);
     menu.addEventListener('click', event => {
+      if (event.target.closest('[data-field-status-config]')) return openFieldStatusConfig();
       const option = event.target.closest('[data-field-status-option]');
       if (option && !option.disabled) chooseFieldStatus(option.dataset.fieldStatusOption);
     });
     menu.addEventListener('keydown', event => {
-      const items = [...menu.querySelectorAll('[data-field-status-option]:not([disabled])')];
+      const items = [...menu.querySelectorAll('[role^="menuitem"]:not([disabled])')];
       const current = items.indexOf(document.activeElement);
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -166,7 +168,8 @@ function fieldStatusMenuHtml(front, status) {
     </div>`;
   }).join('');
   return `<header class="field-status-menu-head"><strong>Frente ${escapeHtml(front)}</strong><small>Escolha a nova situação</small></header>
-    ${groups}<p class="field-status-menu-state" role="status" aria-live="polite"></p>`;
+    ${groups}<p class="field-status-menu-state" role="status" aria-live="polite"></p>
+    ${canEditModule('dashboard') ? '<button type="button" role="menuitem" class="field-status-option" data-field-status-config>Configurar situações</button>' : ''}`;
 }
 
 function positionFieldStatusMenu(menu, trigger) {
@@ -234,6 +237,44 @@ async function chooseFieldStatus(status) {
       : error.message || 'Não foi possível salvar a situação.';
   }
 }
+
+function openFieldStatusConfig() {
+  const form = document.querySelector('#field-status-config-form');
+  if (!form || !canEditModule('dashboard') || !fieldStatusMenuState || fieldStatusMenuState.saving) return;
+  fieldStatusConfigTrigger = fieldStatusMenuState.trigger;
+  closeFieldStatusMenu();
+  form.reset();
+  document.querySelector('#field-status-config-state').textContent = '';
+  openModal('field-status-config-modal');
+  requestAnimationFrame(() => form.elements.label.focus());
+}
+
+document.querySelector('#field-status-config-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('[type="submit"]');
+  if (button.disabled || !canEditModule('dashboard')) return;
+  const modal = document.querySelector('#field-status-config-modal');
+  const state = document.querySelector('#field-status-config-state');
+  const trigger = fieldStatusConfigTrigger;
+  button.disabled = true;
+  state.textContent = 'Cadastrando…';
+  try {
+    const { status } = await apiRequest('/api/field-harvest-statuses', { method: 'POST', body: JSON.stringify({
+      label: form.elements.label.value, group: form.elements.group.value,
+    }) });
+    addFieldStatusOptions([status]);
+    if (!modal.hidden && trigger === fieldStatusConfigTrigger) {
+      closeModal(modal.id);
+      if (trigger?.isConnected) toggleFieldStatusMenu(trigger);
+    }
+    showToast('Situação cadastrada. Selecione-a no menu da frente para aplicá-la.');
+  } catch (error) {
+    state.textContent = error.message || 'Não foi possível cadastrar a situação.';
+  } finally {
+    button.disabled = false;
+  }
+});
 
 async function loadFieldFrontObservation(context) {
   const input = document.querySelector('#field-front-note-text');

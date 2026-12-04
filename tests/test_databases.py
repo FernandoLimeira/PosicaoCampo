@@ -17,6 +17,36 @@ from backend.models.security import hash_password, token_digest
 
 
 class DatabaseTests(unittest.TestCase):
+    def test_harvest_status_keeps_its_group_in_position_and_sacarose(self):
+        from backend.models.field_statuses import create_field_status, custom_field_statuses
+        from backend.models.units import unit_position_before
+        from backend.models.weighing_report import _position_indicators
+
+        admin, _ = self.seed()
+        uid = admin["id"]
+        # Simula um banco operacional que ainda não tinha o cadastro de situações.
+        with storage.connection() as conn:
+            conn.execute("DROP TABLE field_harvest_statuses")
+        db.init_db()
+        status = create_field_status(uid, {"label": "  Retenção   para vistoria ", "group": "stopped"})
+        self.assertEqual((status["label"], status["image_status"], status["color"]),
+                         ("RETENÇÃO PARA VISTORIA", "RETENÇÃO PARA VISTORIA", "red"))
+        db.save_sector_base_item("101", "10", "Fazenda A", uid)
+        payload = db.list_units_payload("PPT")
+        unit = payload["units"][0]
+        unit["rows"] = [["02", "101", "green", status["label"], "0"]]
+        saved = db.save_unit(unit, 0, uid, payload["meta"]["PPT"]["version"])
+        self.assertEqual(saved["unit"]["border"], "critical")
+        self.assertEqual(saved["unit"]["rows"][0][2:5], ["red", status["label"], "0"])
+        db.save_sacarose_positions({"PPT": [{"front": "02", "sector": "101", "section": "10", "exclude_image": True}]},
+                                   uid, {"PPT": saved["meta"]["version"]})
+        historical = unit_position_before("PPT", int(time.time()) + 60, include_statuses=True)
+        self.assertIn(status, historical["field_statuses"])
+        self.assertEqual(historical["unit"]["rows"][0][3], status["label"])
+        with storage.connection() as conn:
+            calculated = _position_indicators(historical["unit"], custom_field_statuses(conn))
+        self.assertEqual((calculated["active"], calculated["all_stopped"]), (0, True))
+
     def test_rain_labels_migrate_once_without_changing_fronts_values_or_notes(self):
         self.seed()
         with storage.connection() as conn:

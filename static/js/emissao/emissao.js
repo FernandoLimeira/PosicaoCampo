@@ -27,6 +27,7 @@ document.querySelector('#emit-global-position')?.addEventListener('click', async
     ]);
     const ordered = ['NRD', 'PPT', 'RBR', 'PST'].map(code => payload.units?.find(unit => unit.code === code));
     if (ordered.some(unit => !unit)) throw new Error('Cadastre as quatro unidades antes de emitir a Posição de Campo.');
+    addFieldStatusOptions(payload.field_statuses);
     status.textContent = 'Gerando imagem em alta definição…';
     const blob = await generateReportImageBlob(ordered, weighing);
     downloadBlobFile(blob, `Posicao-de-Campo-Global-${saoPauloDateParts().isoDate.split('-').reverse().join('-')}.png`);

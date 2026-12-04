@@ -91,7 +91,8 @@ test('o CV parado só pode ser alocado após a confirmação da nova situação'
   assert.match(body.innerHTML, /data-fert-alloc-pick="9"\s*>[\s\S]+Altere a situação para alocar/);
   await handlers.click({ target: { closest: selector => selector === '[data-fert-alloc-pick]' ? { dataset: { fertAllocPick: '9' } } : null } });
   assert.match(body.innerHTML, /CV parado\.[\s\S]+Atualizar situação/);
-  assert.doesNotMatch(body.innerHTML, /Solo úmido|data-fert-alloc-front/);
+  assert.match(body.innerHTML, /Solo úmido/);
+  assert.doesNotMatch(body.innerHTML, /data-fert-alloc-front/);
   assert.equal(save.disabled, true);
 
   let resolveStatus;
@@ -107,11 +108,23 @@ test('o CV parado só pode ser alocado após a confirmação da nova situação'
   assert.equal(request.equipment, 9);
   assert.equal(request.changes.status, 'AGO');
   assert.equal(save.disabled, true);
-  vm.runInContext(`Object.assign(fertData.equipment[0], { working: true, status_group: 'waiting', status_name: 'Aguardando atividade' });`, context);
-  resolveStatus({ ok: true });
+  resolveStatus({ equipment: { working: true, status: 'AGO', status_group: 'waiting', status_name: 'Aguardando atividade' } });
   await update;
   assert.match(body.innerHTML, /data-fert-alloc-front="1"/);
+  assert.match(body.innerHTML, /<option value="AGO" selected>/);
   assert.equal(save.disabled, false);
+
+  // A situação também pode ser editada em um CV apto, sem enviar enquanto a mudança estiver pendente.
+  form.elements.status.value = 'WET';
+  const makeUnavailable = handlers.submit({ target: form, preventDefault() {} });
+  assert.equal(request.changes.status, 'WET');
+  assert.equal(save.disabled, true);
+  resolveStatus({ equipment: { working: false, status: 'WET', status_group: 'wet', status_name: 'Solo úmido' } });
+  await makeUnavailable;
+  assert.match(body.innerHTML, /<option value="WET" selected>/);
+  assert.doesNotMatch(body.innerHTML, /data-fert-alloc-front/);
+  assert.equal(save.disabled, true);
+  assert.match(context.fertAllocResultHtml(vm.runInContext('fertData.equipment[0]', context)), /data-fert-alloc-pick="9">/);
 });
 
 test('só renderiza a semana e o dimensionamento quando os respectivos popups estão abertos', async () => {

@@ -11,6 +11,7 @@ import time
 from typing import Any
 
 from .constants import ALLOWED_UNIT_CODES, MAX_SECTOR_LENGTH, METRIC_DEFINITIONS, UNIT_DEFINITIONS, WEIGHING_BATCH_KEY
+from .field_statuses import custom_field_statuses
 from .storage import connection, validate_actor
 from ..services.field_status import field_status, field_unit_border
 from ..services.front_identifiers import position_front_key, standardize_rain_labels
@@ -117,7 +118,7 @@ def _metric_value_text(value: Any, unit: str) -> str:
     return f"{text} {unit}"
 
 
-def _normalize_unit_payload(unit: dict[str, Any], position: int) -> dict[str, Any]:
+def _normalize_unit_payload(unit: dict[str, Any], position: int, custom_statuses: dict | None = None) -> dict[str, Any]:
     if not isinstance(unit, dict):
         raise ValueError("Unidade inválida.")
 
@@ -145,14 +146,13 @@ def _normalize_unit_payload(unit: dict[str, Any], position: int) -> dict[str, An
             raise ValueError("Frente ou setor excede o tamanho permitido.")
         if not front and not sector:
             continue
-        status = _normalize_status(raw_row[3])
-        color = field_status(status)["color"]
+        status = field_status(raw_row[3], custom_statuses)
         atr = str(raw_row[4] if len(raw_row) > 4 and raw_row[4] is not None else "").strip()
         if len(atr) > 12:
             raise ValueError("ATR excede o tamanho permitido.")
-        rows.append([front, sector, color, status, atr])
+        rows.append([front, sector, status["color"], status["label"], atr])
 
-    border = field_unit_border([row[3] for row in rows])
+    border = field_unit_border([row[3] for row in rows], custom_statuses)
 
     raw_metrics = unit.get("metrics", [])
     metrics: list[list[str]] = []
@@ -296,6 +296,7 @@ def list_units_payload(unit_code: str | None = None) -> dict[str, Any]:
             ORDER BY CASE u.code WHEN 'PPT' THEN 0 WHEN 'NRD' THEN 1 WHEN 'RBR' THEN 2 WHEN 'PST' THEN 3 ELSE 99 END, u.id ASC
             """, (unit_code,)
         ).fetchall()
+        statuses = custom_field_statuses(conn)
 
     units: list[dict[str, Any]] = []
     meta: dict[str, dict[str, Any]] = {}
@@ -316,7 +317,7 @@ def list_units_payload(unit_code: str | None = None) -> dict[str, Any]:
                 "updated_at": int(row["updated_at"] or 0),
                 "updated_by": row["updated_by_name"] or "-",
             }
-    return {"units": units, "meta": meta}
+    return {"units": units, "meta": meta, "field_statuses": list(statuses.values())}
 
 
 def list_unit_versions() -> dict[str, Any]:
@@ -326,7 +327,7 @@ def list_unit_versions() -> dict[str, Any]:
     return {"meta": {row["code"]: {"version": int(row["version"] or 1)} for row in rows}}
 
 
-def unit_position_before(unit_code: str, cutoff: int) -> dict[str, Any] | None:
+def unit_position_before(unit_code: str, cutoff: int, *, include_statuses: bool = False) -> dict[str, Any] | None:
     """Última posição registrada antes do início da hora seguinte ao fechamento."""
     with connection() as conn:
         row = conn.execute(
@@ -338,12 +339,14 @@ def unit_position_before(unit_code: str, cutoff: int) -> dict[str, Any] | None:
                ORDER BY saved.updated_at DESC,saved.version DESC LIMIT 1""",
             (unit_code, cutoff),
         ).fetchone()
+        statuses = list(custom_field_statuses(conn).values()) if row and include_statuses else None
     unit = _decode_unit(row) if row else None
     if not unit:
         return None
     return {"unit": {**unit, "code": unit_code, "name": UNIT_DEFINITIONS[unit_code]["name"]},
             "meta": {"version": row["version"], "updated_at": row["updated_at"],
-                     "updated_by": row["updated_by_name"] or "-"}}
+                     "updated_by": row["updated_by_name"] or "-"},
+            **({"field_statuses": statuses} if statuses is not None else {})}
 
 
 def list_units() -> list[dict[str, Any]]:
@@ -376,14 +379,14 @@ def initialize_units(units: list[dict[str, Any]], user_id: int) -> dict[str, Any
     if not isinstance(units, list) or len(units) != len(ALLOWED_UNIT_CODES):
         raise ValueError("A inicialização exige as quatro unidades.")
 
-    normalized_units = [_normalize_unit_payload(unit, position) for position, unit in enumerate(units)]
-    if tuple(unit["code"] for unit in normalized_units) != ALLOWED_UNIT_CODES:
-        raise ValueError("Ordem das unidades inválida.")
-
     now = int(time.time())
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
+        statuses = custom_field_statuses(conn)
+        normalized_units = [_normalize_unit_payload(unit, position, statuses) for position, unit in enumerate(units)]
+        if tuple(unit["code"] for unit in normalized_units) != ALLOWED_UNIT_CODES:
+            raise ValueError("Ordem das unidades inválida.")
         # Unidades criadas vazias por _seed_missing_units (sem autor, versão 1 e
         # sem histórico) ainda podem receber a primeira posição.
         existing_codes = {
@@ -506,25 +509,22 @@ def save_unit(
     *,
     atr_batch_id: str | None = None,
 ) -> dict[str, Any]:
-    normalized_unit = _normalize_unit_payload(unit, position)
-    code = normalized_unit["code"]
-    name = normalized_unit["name"]
-    if atr_batch_id is not None:
-        override = normalized_unit.get("image_overrides") or {}
-        if not isinstance(atr_batch_id, str) or not re.fullmatch(r"[0-9a-f]{32}", atr_batch_id):
-            raise ValueError("Importação da conferência do ATR inválida.")
-        atr = override.get("values", {}).get("atr")
-        if override.get("batch_id") != atr_batch_id or atr is None or not 0 <= atr < 1000:
-            raise ValueError("Informe o ATR geral conferido para esta importação.")
-
     now = int(time.time())
-    payload = json.dumps(normalized_unit, ensure_ascii=False)
     with connection() as conn:
         # Serializa as gravações antes da leitura da versão para impedir
         # que duas edições concorrentes validem a mesma versão ao mesmo tempo.
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
+        normalized_unit = _normalize_unit_payload(unit, position, custom_field_statuses(conn))
+        code, name = normalized_unit["code"], normalized_unit["name"]
+        payload = json.dumps(normalized_unit, ensure_ascii=False)
         if atr_batch_id is not None:
+            override = normalized_unit.get("image_overrides") or {}
+            if not isinstance(atr_batch_id, str) or not re.fullmatch(r"[0-9a-f]{32}", atr_batch_id):
+                raise ValueError("Importação da conferência do ATR inválida.")
+            atr = override.get("values", {}).get("atr")
+            if override.get("batch_id") != atr_batch_id or atr is None or not 0 <= atr < 1000:
+                raise ValueError("Informe o ATR geral conferido para esta importação.")
             current_batch = conn.execute("SELECT value FROM schema_info WHERE key=?", (WEIGHING_BATCH_KEY,)).fetchone()
             if not current_batch or current_batch["value"] != atr_batch_id:
                 raise WeighingBatchConflictError("O SELECT mudou durante a gravação. Confira o ATR no novo fechamento.")

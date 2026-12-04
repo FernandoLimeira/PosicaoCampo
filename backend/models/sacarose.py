@@ -4,10 +4,10 @@ import time
 from typing import Any
 
 from .constants import SACAROSE_UNIT_CODES, UNIT_DEFINITIONS
+from .field_statuses import custom_field_statuses
 from .sectors import _normalize_sector_code
 from .storage import connection, validate_actor
-from .units import UnitConflictError, _decode_unit, _history_insert, _normalize_status, _normalize_unit_payload, list_units_payload
-from ..services.field_status import field_status
+from .units import UnitConflictError, _decode_unit, _history_insert, _normalize_unit_payload, list_units_payload
 from ..services.front_identifiers import (
     position_front_key as _sacarose_match_key,
     position_front_sort_key as _sacarose_front_key,
@@ -70,6 +70,7 @@ def save_sacarose_positions(
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
+        statuses = custom_field_statuses(conn)
         known_sectors: dict[str, list[tuple[str, str]]] = {}
         for row in conn.execute(
             "SELECT sector, section FROM sector_base ORDER BY sector COLLATE NOCASE, section COLLATE NOCASE"
@@ -204,19 +205,18 @@ def save_sacarose_positions(
                 match = row_by_front.get(_sacarose_match_key(item["front"]))
                 if match:
                     display_front = str(match[0] or item["front"]).strip() or item["front"]
-                    status = _normalize_status(match[3])
+                    status = match[3]
                 else:
                     display_front = item["front"]
                     status = "EM ATIVIDADE"
-                color = field_status(status)["color"]
                 atr = str(match[4] or "").strip() if match and len(match) > 4 else ""
-                synced_rows.append([display_front, item["sector"], color, status, atr])
+                synced_rows.append([display_front, item["sector"], "", status, atr])
 
             synced_rows.sort(key=lambda row: _sacarose_front_key(row[0]))
             current_unit["code"] = code
             current_unit["name"] = UNIT_DEFINITIONS[code]["name"]
             current_unit["rows"] = synced_rows
-            normalized_unit = _normalize_unit_payload(current_unit, UNIT_DEFINITIONS[code]["position"])
+            normalized_unit = _normalize_unit_payload(current_unit, UNIT_DEFINITIONS[code]["position"], statuses)
             after_json = json.dumps(normalized_unit, ensure_ascii=False)
             before_json = unit_row["data_json"]
 

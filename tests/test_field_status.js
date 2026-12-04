@@ -90,6 +90,27 @@ async function main() {
   assert.deepEqual(drawn.filter(item => item.y === vm.runInContext('GLOBAL_LEGEND_Y', ctx)).map(item => item.text), ['Em atividade']);
   assert(!drawn.some(item => /mudança ou teste/i.test(item.text)));
 
+  const config = ctx.document.querySelector('#field-status-config-form');
+  const custom = { label: 'MUDANÇA PARA OFICINA', status_group: 'stopped', group: 'stopped', color: 'red',
+    image_status: 'MUDANÇA PARA OFICINA', aliases: [], custom: true };
+  config.elements = { label: { value: 'Mudança para oficina' }, group: { value: 'stopped' } };
+  ctx.document.querySelector('#field-status-config-modal').hidden = true;
+  ctx.showToast = () => {};
+  ctx.apiRequest = async (path, request) => {
+    assert.equal(path, '/api/field-harvest-statuses');
+    assert.deepEqual(JSON.parse(request.body), { label: 'Mudança para oficina', group: 'stopped' });
+    return { status: custom };
+  };
+  await config.listeners.submit({ currentTarget: config, preventDefault() {} });
+  assert.match(ctx.fieldStatusMenuHtml('01', custom.label), /is-stopped[^>]*data-field-status-option="MUDANÇA PARA OFICINA"/);
+  assert.match(ctx.fieldStatusMenuHtml('01', custom.label), /Configurar situações/);
+  assert.equal(ctx.calculateUnitBorder([['01', '101', '', custom.label]]), 'critical');
+  drawn.length = 0;
+  await ctx.generateReportImageBlob(['PPT', 'NRD', 'RBR', 'PST'].map(code => ({ ...source, code,
+    rows: [['01', '101', '', custom.label, '145']] })));
+  assert(drawn.some(item => item.text === 'Mudança para oficina' && item.color === '#d78225'));
+  assert.deepEqual(drawn.filter(item => item.y === vm.runInContext('GLOBAL_LEGEND_Y', ctx)).map(item => item.text), ['Parado / oficina / crítico']);
+
   // Salvar em Ver usa a versão aberta e mantém observações, chuva, ATR e demais frentes/unidades.
   vm.runInContext('unitMeta.PPT = { version: 7 };', ctx);
   const opened = vm.runInContext('clone(units[0])', ctx);

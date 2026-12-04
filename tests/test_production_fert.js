@@ -65,6 +65,40 @@ assert.equal(context.fertSendInfo(sendFront(30), now).tone, 'is-late');
 assert.equal(context.fertSendInfo({ calc: { balance: -1 }, last_sent_at: null, next_send_at: null }, now).text, 'nenhum CV enviado hoje');
 console.log('OK: prévia da fertirrigação igual à planilha.');
 
+test('separa CVs próximos ou na mesma posição e mantém a direção ao redimensionar', () => {
+  const chip = (progress, width, stage = 'loaded') => ({
+    dataset: { cvProgress: String(progress), cvStage: stage }, offsetWidth: width, style: {},
+  });
+  const outbound = [chip(0.01, 42), chip(0.011, 68), chip(0.01, 42), chip(0.9, 42)];
+  const inbound = [chip(0, 36, 'empty'), chip(0.01, 36, 'empty'), chip(1, 36, 'empty')];
+  const tracks = [outbound, inbound].map(chips => ({ clientWidth: 250, style: {}, querySelectorAll: () => chips }));
+  const box = { querySelectorAll: () => tracks };
+  const coordinate = (item, axis) => parseFloat(item.style[axis]);
+  const verifyTracks = () => {
+    for (const [index, chips] of [outbound, inbound].entries()) {
+      chips.forEach((first, position) => {
+        const left = coordinate(first, 'left');
+        assert(left >= 0 && left + first.offsetWidth <= tracks[index].clientWidth);
+        for (const second of chips.slice(position + 1)) {
+          if (first.style.top !== second.style.top) continue;
+          const other = coordinate(second, 'left');
+          assert(left + first.offsetWidth <= other || other + second.offsetWidth <= left);
+        }
+      });
+    }
+  };
+  context.layoutFertTracks(box);
+  assert.equal(tracks[0].style.height, '96px');
+  assert.equal(tracks[1].style.height, '64px');
+  assert.equal(coordinate(inbound[0], 'left'), 214);
+  assert.equal(coordinate(inbound[2], 'left'), 0);
+  verifyTracks();
+  tracks.forEach(track => { track.clientWidth = 75; });
+  context.layoutFertTracks(box);
+  assert.equal(tracks[0].style.height, '128px');
+  verifyTracks();
+});
+
 test('avisa a chegada do CV na hora prevista, permite adiar e confirma a viagem correta', async () => {
   let clock = Date.parse('2026-11-27T14:59:59Z');
   const departure = Date.parse('2026-11-27T14:00:00Z') / 1000;

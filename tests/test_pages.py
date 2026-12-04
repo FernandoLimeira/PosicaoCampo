@@ -102,6 +102,25 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(response["status"], 302)
                 self.assertEqual(response["headers"]["Location"], "/login")
 
+    def test_harvest_status_catalog_requires_dashboard_edit_and_rejects_duplicates(self):
+        from backend.models.module_access import MODULES
+
+        modules = {spec["key"]: {"view": False, "edit": False} for spec in MODULES}
+        modules["dashboard"] = {"view": True, "edit": False}
+        viewer = self.db.create_user("HarvestStatusViewer", "Strong-password-42", role="analyst", module_access=modules)
+        cookie = f"{config.SESSION_COOKIE}={self.db.create_session(viewer['id'])}"
+        route = "/api/field-harvest-statuses"
+        data = {"label": "Aguardando inspeção", "group": "active"}
+        self.assertEqual(self.request(route, method="POST", body=data)["status"], 401)
+        self.assertEqual(self.request(route, cookie=cookie, method="POST", body=data)["status"], 403)
+        response = self.request(route, role="admin", method="POST", body=data)
+        self.assertEqual(response["status"], 201, response["body"])
+        status = json.loads(response["body"])["status"]
+        self.assertIn(status, json.loads(self.request("/api/units", cookie=cookie)["body"])["field_statuses"])
+        for label in (" Aguardando inspecao ", "parado"):
+            duplicate = self.request(route, role="admin", method="POST", body={**data, "label": label})
+            self.assertEqual(duplicate["status"], 400)
+
     def test_dashboard_refresh_endpoints_filter_to_the_requested_unit(self):
         for path in ("/api/units", "/api/weighings/summary"):
             with self.subTest(path=path):
