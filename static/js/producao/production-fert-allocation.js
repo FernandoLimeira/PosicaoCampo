@@ -105,14 +105,24 @@ function renderFertAlloc() {
     preview.innerHTML = '<span>O CV precisa estar disponível para alocação.</span>';
     return;
   }
+  const assigned = fertData.fronts.find(front => front.service_front_id === item.front?.front_id);
+  const currentStage = item.cycle_stage || 'loading';
+  const stages = fertSelectableCycleStages(currentStage);
+  const dispatchBlocked = assigned && fertDispatchBlockReason(assigned) && stages.find(stage => stage.key === currentStage)?.phase !== 'loaded';
+  const stageForm = assigned ? `<form class="fert-send-status" data-fert-alloc-stage-form>
+    <label class="field"><span>Etapa do ciclo</span><select name="stage" required>
+      ${stages.map(({ key, name, phase }) => `<option value="${escapeHtml(key)}"${key === currentStage ? ' selected' : ''}${dispatchBlocked && phase === 'loaded' ? ' disabled' : ''}>${escapeHtml(name)}</option>`).join('')}
+    </select></label><button type="submit" class="production-secondary-button">Atualizar etapa</button>
+  </form>` : '';
   const ranked = fertRankFronts(item);
+  const canSend = ranked.some(entry => !entry.reason);
   const suggested = ranked.find(entry => !entry.reason && !entry.gasShort);
   if (!fertAlloc.frontId || !ranked.some(entry => entry.front.service_front_id === fertAlloc.frontId && !entry.reason)) {
     fertAlloc.frontId = suggested?.front.service_front_id || null;
   }
   const recipes = fertRecipes();
-  body.innerHTML = `${selected}${statusForm}
-    <p class="fert-send-step">2. Para qual frente? <small>${suggested ? 'a sugerida é a que mais precisa agora' : 'nenhuma frente pode receber este CV'}</small></p>
+  body.innerHTML = `${selected}${statusForm || stageForm ? `<div class="fert-alloc-editors">${statusForm}${stageForm}</div>` : ''}
+    <p class="fert-send-step">Frente de destino${canSend ? '' : ' <small>nenhuma frente pode receber este CV</small>'}</p>
     <ul class="fert-send-fronts">${ranked.map(entry => {
       const { front } = entry;
       const send = fertSendInfo(front);
@@ -259,24 +269,28 @@ async function fertAllocate(equipmentId, target) {
 const fertAllocBody = document.querySelector('#production-fert-alloc-body');
 fertAllocBody?.addEventListener('submit', async event => {
   const form = event.target;
-  if (!form.matches('[data-fert-alloc-status-form]')) return;
+  const isStage = form.matches('[data-fert-alloc-stage-form]');
+  if (!isStage && !form.matches('[data-fert-alloc-status-form]')) return;
   event.preventDefault();
   const item = fertAllocItem();
   const draft = fertAlloc;
   if (!fertData?.permissions.edit || !item || draft.pending) return;
-  const status = fertData.statuses?.find(option => option.code === form.elements.status.value);
+  const field = isStage ? form.elements.stage : form.elements.status;
+  const stage = isStage && item.working && item.front ? fertCycleStages().find(option => option.key === field.value) : null;
+  const status = isStage ? null : fertData.statuses?.find(option => option.code === field.value);
   const button = form.querySelector('button[type="submit"]');
-  if (!status || status.code === item.status || button.disabled) return;
+  if (button.disabled || (isStage ? !stage || stage.key === (item.cycle_stage || 'loading') : !status || status.code === item.status)) return;
   const send = document.querySelector('#production-fert-alloc-save');
   const wasDisabled = send.disabled;
   const unit = fertData.unit;
   draft.pending = true;
-  form.elements.status.disabled = true;
+  field.disabled = true;
   button.disabled = true;
   send.disabled = true;
   let saved;
   try {
-    saved = await fertSaveEquipment(item, { status: status.code }, `Situação do CV ${item.prefix} atualizada.`);
+    saved = isStage ? await saveFertStage(item.id, stage.key)
+      : await fertSaveEquipment(item, { status: status.code }, `Situação do CV ${item.prefix} atualizada.`);
     if (saved?.equipment && fertData?.unit === unit && fertAllocItem() === item) {
       // Se a leitura do painel falhou após o PATCH, use a situação que acabou de ser gravada.
       Object.assign(item, saved.equipment);
@@ -284,12 +298,12 @@ fertAllocBody?.addEventListener('submit', async event => {
     }
   } finally {
     draft.pending = false;
-    form.elements.status.disabled = false;
+    field.disabled = false;
     button.disabled = false;
     if (fertAlloc === draft && fertData?.unit === unit && !document.querySelector('#production-fert-alloc-modal')?.hidden) {
       if (saved) {
         renderFertAlloc();
-        const next = document.querySelector('[data-fert-alloc-front][aria-pressed="true"]')
+        const next = document.querySelector(isStage ? '[data-fert-alloc-stage-form] select' : '[data-fert-alloc-front][aria-pressed="true"]')
           || document.querySelector('[data-fert-alloc-status-form] select');
         next?.focus();
       } else {

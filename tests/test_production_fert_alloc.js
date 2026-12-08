@@ -132,6 +132,36 @@ test('o CV parado só pode ser alocado após a confirmação da nova situação'
   assert.match(context.fertAllocResultHtml(vm.runInContext('fertData.equipment[0]', context)), /data-fert-alloc-pick="9">/);
 });
 
+test('edita a etapa do CV alocado pelo popup e preserva a frente de destino', async () => {
+  const save = {};
+  const elements = { '#production-fert-alloc-body': body, '#production-fert-alloc-save': save,
+    '#production-fert-alloc-preview': {}, '#production-fert-alloc-modal': { hidden: false } };
+  context.document.querySelector = selector => elements[selector] ?? null;
+  vm.runInContext(`fertData = { unit: 'NRD', work_date: '2026-11-27', permissions: { edit: true },
+    fronts: [frente, { ...frente, service_front_id: 2, name: 'FT.56' }],
+    defaults: { capacity_m3: 53 }, statuses: [{ code: 'ATV', name: 'Em atividade' }],
+    equipment: [{ id: 9, prefix: '612', kind: 'truck', fuel: 'diesel', status: 'ATV',
+      working: true, cycle_stage: 'loaded', front: { front_id: 1, front: 'FT.54' } }] };
+    fertAlloc = { cvId: 9, frontId: 2 };`, context);
+  context.saveFertStage = async (id, stage) => {
+    assert.equal(save.disabled, true);
+    assert.equal(id, 9);
+    assert.equal(stage, 'waiting_unload');
+    vm.runInContext("fertData.equipment[0].cycle_stage = 'waiting_unload'", context);
+    return { changed: true };
+  };
+  context.renderFertAlloc();
+  assert.match(body.innerHTML, /fert-alloc-editors[^]*?data-fert-alloc-status-form[^]*?data-fert-alloc-stage-form/);
+  assert.match(body.innerHTML, /<option value="waiting_unload">Aguardando descarregamento<\/option>/);
+  const button = {};
+  const form = { matches: selector => selector === '[data-fert-alloc-stage-form]', elements: { stage: { value: 'waiting_unload' } },
+    querySelector: () => button };
+  await handlers.submit({ target: form, preventDefault() {} });
+  assert.match(body.innerHTML, /value="waiting_unload" selected/);
+  assert.equal(save.textContent, 'Enviar para FT.56');
+  assert.equal(save.disabled, false);
+});
+
 test('só renderiza a semana e o dimensionamento quando os respectivos popups estão abertos', async () => {
   const week = 'production-fert-week-view-modal';
   const fronts = 'production-fert-fronts-modal';

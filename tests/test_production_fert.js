@@ -74,14 +74,14 @@ test('mantém a rota, destaca o posto e exibe apenas cards de etapas com CVs', a
   loadScripts(ctx, ['core/format.js', 'producao/production-fert.js']);
   ctx.overview = {
     unit: 'NRD', work_date: '2026-11-27', permissions: { edit: true }, defaults,
-    fronts: [{ service_front_id: 54, name: 'FT.54', tractors: [8], trucks: [1, 2, 3, 4, 5, 6, 7],
-      radius_km: 30, params: {}, orders: {}, calc: { tractors: 1, trucks: 7, cycle_h: null }, dispatch_stopped: false }],
+    fronts: [{ service_front_id: 54, name: 'FT.54', tractors: [9], trucks: [1, 2, 3, 4, 5, 6, 7, 8],
+      radius_km: 30, params: {}, orders: {}, calc: { tractors: 1, trucks: 8, cycle_h: null }, dispatch_stopped: false }],
     cycle_colors: { violet: 'Roxo' },
     cycle_stages: [...ctx.fertCycleStages(), { key: 'operation-1', name: 'Conferência da carga', phase: 'loaded', color: 'violet' }],
-    equipment: ['loaded', 'loaded', 'empty', 'refueling', 'operation-1', 'loading', 'unloading'].map((cycle_stage, index) => ({
+    equipment: ['loaded', 'loaded', 'empty', 'refueling', 'operation-1', 'loading', 'unloading', 'waiting_unload'].map((cycle_stage, index) => ({
       id: index + 1, prefix: String(612 + index), working: true, cycle_stage, cycle_stage_at: at(30) })),
   };
-  ctx.overview.equipment.push({ id: 8, kind: 'tractor', working: true, prefix: '4280', status_name: 'Em atividade' });
+  ctx.overview.equipment.push({ id: 9, kind: 'tractor', working: true, prefix: '4280', status_name: 'Em atividade' });
   vm.runInContext('fertData = overview;', ctx);
   ctx.renderFertCycle();
   assert.match(box.innerHTML, /aria-pressed="false"/);
@@ -90,8 +90,9 @@ test('mantém a rota, destaca o posto e exibe apenas cards de etapas com CVs', a
   assert.match(box.innerHTML, /<strong>1<\/strong><span>Voltando vazio/);
   assert.match(box.innerHTML, /fert-cycle-count is-loaded fert-color-violet[^]*<strong>1<\/strong><span>Conferência da carga/);
   assert.match(box.innerHTML, /<strong>1<\/strong><span>Abastecimento no posto/);
-  assert.match(box.innerHTML, /class="fert-lane-team"><span>Tratores <b>1<\/b><\/span>\s*<button[^]*?data-fert-cv="8"[^]*?<\/button>\s*<div class="fert-station"><span>CVs · Abastecimento no posto<\/span>[^]*?data-fert-cv="4"/);
+  assert.match(box.innerHTML, /class="fert-lane-team"><span>Tratores <b>1<\/b><\/span>\s*<button[^]*?data-fert-cv="9"[^]*?<\/button>\s*<div class="fert-station"><span>CVs · Abastecimento no posto<\/span>[^]*?data-fert-cv="4"/);
   assert.match(box.innerHTML, /fert-stop is-base[^]*data-fert-cv="6"[^]*fert-road[^]*fert-stop is-front[^]*data-fert-cv="7"/);
+  assert.match(box.innerHTML, /fert-unload-queue[^]*?is-waiting-unload[^]*?data-fert-cv="8"/);
   ctx.overview.equipment[3].cycle_stage = 'loading';
   ctx.overview.equipment[4].cycle_stage = 'loaded';
   ctx.renderFertCycle();
@@ -118,10 +119,10 @@ test('mantém a rota, destaca o posto e exibe apenas cards de etapas com CVs', a
   assert.match(box.innerHTML, /Bloqueio automático/);
 });
 
-test('CVs carregados que saem juntos avançam em fila na mesma faixa', () => {
+test('CVs avançam em fila na mesma faixa nos dois sentidos', () => {
   const chip = (stage, departed) => ({ dataset: { cvProgress: '0.25', cvStage: stage, cvDeparted: departed }, offsetWidth: 40, style: {} });
   const outgoing = [chip('loaded', '1'), chip('loaded', '2')];
-  const returning = [chip('empty', '1')];
+  const returning = [chip('empty', '1'), chip('empty', '2')];
   const tracks = [outgoing, returning].map(chips => ({ dataset: { fertTravel: chips[0].dataset.cvStage },
     parentElement: { clientWidth: 240 }, style: {}, querySelectorAll: () => chips }));
   const box = { querySelectorAll: () => tracks };
@@ -129,11 +130,16 @@ test('CVs carregados que saem juntos avançam em fila na mesma faixa', () => {
   assert.equal(outgoing[0].style.left, '100px');
   assert.equal(outgoing[1].style.left, '52px');
   assert.equal(outgoing[0].style.top, outgoing[1].style.top);
-  assert.equal(returning[0].style.left, '150px');
+  assert.equal(returning[0].style.left, '100px');
+  assert.equal(returning[1].style.left, '148px');
+  assert.equal(returning[0].style.top, returning[1].style.top);
   outgoing.forEach(item => { item.dataset.cvProgress = '0.5'; });
+  returning.forEach(item => { item.dataset.cvProgress = '0.5'; });
   context.layoutFertTracks(box);
   assert.equal(outgoing[0].style.left, '148px');
   assert.equal(outgoing[1].style.left, '100px');
+  assert.equal(returning[0].style.left, '52px');
+  assert.equal(returning[1].style.left, '100px');
   tracks[0].parentElement.clientWidth = 50;
   context.layoutFertTracks(box);
   assert.equal(tracks[0].style.minWidth, '96px');
@@ -237,7 +243,7 @@ test('sincroniza as previsões do ciclo, adia dez minutos e fecha avisos atualiz
   await answer(0);
   assert.equal(modal.hidden, true);
   assert.deepEqual(request, { path: '/api/production/fert/stage', method: 'PUT', data: {
-    unit_code: 'NRD', work_date: '2026-11-27', equipment_id: 1, stage: 'unloading',
+    unit_code: 'NRD', work_date: '2026-11-27', equipment_id: 1, stage: 'waiting_unload',
     cycle_check: { phase: 'loaded', front_id: 54, since: departure, retry_at: null, postpone: true },
   } });
   clock += 599999;

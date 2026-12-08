@@ -23,7 +23,9 @@ FUELS = {"diesel": "Diesel", "gas": "Gás"}
 ALLOCATABLE_GROUPS = frozenset({"active", "waiting"})
 # Etapa do CV no ciclo, informada pelo analista (a alocação já põe o CV "indo carregado").
 CYCLE_STAGES = {"loading": "Carregando na base", "loaded": "Indo carregado",
+                "waiting_unload": "Aguardando descarregamento",
                 "unloading": "Descarregando na frente", "empty": "Voltando vazio", "refueling": "Abastecimento no posto"}
+WAITING_UNLOAD_NAMES = frozenset({"aguardando descarregamento", "aguardando descarregamento na frente"})
 CYCLE_COLORS = {"amber": "Âmbar", "green": "Verde", "sky": "Azul médio", "blue": "Azul escuro",
                 "violet": "Roxo", "rose": "Rosa", "teal": "Verde-azulado", "slate": "Cinza"}
 # Situações da versão anterior (lista fixa), ainda gravadas em frotas antigas: valem pelo grupo.
@@ -66,8 +68,9 @@ def cycle_stages(conn: sqlite3.Connection) -> dict[str, dict[str, str]]:
     stages = {key: {"key": key, "name": name, "phase": key} for key, name in CYCLE_STAGES.items()}
     for row in conn.execute("SELECT id,name,phase,color_key FROM production_fert_cycle_operations ORDER BY id"):
         key = f"operation-{row['id']}"
-        stages[key] = {"key": key, "name": row["name"], "phase": row["phase"]}
-        if row["color_key"] in CYCLE_COLORS:
+        waiting = normalize_label(row["name"]) in WAITING_UNLOAD_NAMES
+        stages[key] = {"key": key, "name": row["name"], "phase": "waiting_unload" if waiting else row["phase"]}
+        if not waiting and row["color_key"] in CYCLE_COLORS:
             stages[key]["color"] = row["color_key"]
     return stages
 

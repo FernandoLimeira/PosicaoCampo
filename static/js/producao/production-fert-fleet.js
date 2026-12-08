@@ -134,7 +134,7 @@ function openFertCv(equipmentId) {
   const canSetStage = item.kind === 'truck' && front && working;
   const canConfigureCycle = item.kind === 'truck' && fertData.permissions.configure_cycle;
   const currentStage = item.cycle_stage || 'loading';
-  const stages = fertCycleStages();
+  const stages = fertSelectableCycleStages(currentStage);
   const stageLabel = stages.find(entry => entry.key === currentStage)?.name || '—';
   const dispatchBlocked = front && fertDispatchBlockReason(front) && stage?.stage !== 'loaded';
   const stagePicker = canSetStage && editable ? `<div class="fert-stage-pick" role="group" aria-label="Mudar a etapa do CV" data-fert-stage-cv="${item.id}">${stages.map(({ key, name, phase, color }) =>
@@ -145,7 +145,7 @@ function openFertCv(equipmentId) {
     <form class="fert-cycle-operation-form" data-fert-cycle-operation-form="${item.id}">
       <label class="field"><span>Nome da operação</span><input name="name" required maxlength="60" /></label>
       <label class="field"><span>Fase do ciclo</span><select name="phase" required><option value="">Selecione</option>
-        ${Object.entries(FERT_CYCLE_STAGES).filter(([key]) => key !== 'refueling')
+        ${Object.entries(FERT_CYCLE_STAGES).filter(([key]) => !['refueling', 'waiting_unload'].includes(key))
           .map(([key, [name]]) => `<option value="${key}">${escapeHtml(name)}</option>`).join('')}</select></label>
       ${colors.length ? `<fieldset class="fert-stage-palette"><legend>Cor da etapa</legend><div>
         ${colors.map(([key, name]) => `<label class="fert-color-${escapeHtml(key)}"><input name="color" type="radio" value="${escapeHtml(key)}" required /><i aria-hidden="true"></i>${escapeHtml(name)}</label>`).join('')}
@@ -398,8 +398,9 @@ async function saveFertStage(equipmentId, stage) {
   const unit = fertData.unit;
   const prefix = fertData.equipment.find(item => item.id === equipmentId)?.prefix || '';
   const label = fertCycleStages().find(entry => entry.key === stage)?.name;
+  let result;
   try {
-    const result = await apiRequest('/api/production/fert/stage', { method: 'PUT', body: JSON.stringify({
+    result = await apiRequest('/api/production/fert/stage', { method: 'PUT', body: JSON.stringify({
       unit_code: unit, work_date: fertData.work_date, equipment_id: equipmentId, stage }) });
     if (result.changed && fertData?.unit === unit) {
       const modal = document.querySelector('#production-fert-cv-modal');
@@ -411,6 +412,7 @@ async function saveFertStage(equipmentId, stage) {
   }
   await loadFertOverview();
   refreshFertEquipmentDetail(equipmentId, unit);
+  return result;
 }
 document.querySelector('#production-fert-cv-body')?.addEventListener('submit', async event => {
   const form = event.target;

@@ -17,7 +17,7 @@ from ...storage import connection, validate_actor
 from ..common import _clean_text, _normalize_work_date
 from .common import (
     EQUIPMENT_KINDS, MAX_EQUIPMENT, StatusCatalog, all_equipment_stopped, base_key, fert_access, fert_unit,
-    CYCLE_COLORS, CYCLE_STAGES, cycle_stages, dispatch_locked_fronts, front_names, log_event, parse_front_id, require_unit_front,
+    CYCLE_COLORS, WAITING_UNLOAD_NAMES, cycle_stages, dispatch_locked_fronts, front_names, log_event, parse_front_id, require_unit_front,
     set_stage, set_status, unit_equipment,
 )
 from .sources import (
@@ -25,7 +25,7 @@ from .sources import (
     without_equipment, write_plan,
 )
 
-CYCLE_CHECK_NEXT = {"loading": "loaded", "loaded": "unloading", "unloading": "empty"}
+CYCLE_CHECK_TARGETS = {"loading": ("loaded",), "loaded": ("waiting_unload", "unloading"), "unloading": ("empty",)}
 CYCLE_RECHECK_SECONDS = 10 * 60
 
 
@@ -273,7 +273,7 @@ def save_fert_cycle_operation(user_id: int, payload: Any) -> dict[str, Any]:
     name = _clean_text(payload.get("name"), "o nome da operação", 60, required=True)
     name_key = normalize_label(name)
     phase = payload.get("phase")
-    if not isinstance(phase, str) or phase not in CYCLE_STAGES or phase == "refueling":
+    if not isinstance(phase, str) or phase not in {"loading", "loaded", "unloading", "empty"}:
         raise ValueError("Escolha uma fase do ciclo.")
     color = payload.get("color")
     if color is not None and (not isinstance(color, str) or color not in CYCLE_COLORS):
@@ -285,7 +285,7 @@ def save_fert_cycle_operation(user_id: int, payload: Any) -> dict[str, Any]:
         if not fert_access(conn, user_id, unit, edit=True)["configure_cycle"]:
             raise PermissionError("A configuração das etapas exige acesso à Fertirrigação em PPT e NRD.")
         validate_actor(conn, user_id)
-        if any(normalize_label(stage["name"]) == name_key for stage in cycle_stages(conn).values()):
+        if name_key in WAITING_UNLOAD_NAMES or any(normalize_label(stage["name"]) == name_key for stage in cycle_stages(conn).values()):
             raise ValueError("Já existe uma etapa com esse nome.")
         result = conn.execute(
             "INSERT INTO production_fert_cycle_operations(name,name_key,phase,color_key,created_by,created_at) VALUES (?,?,?,?,?,?)",
@@ -313,7 +313,7 @@ def save_fert_stage(user_id: int, payload: Any) -> dict[str, Any]:
                                 or type(arrival.get("departed_at")) is not int):
         raise ValueError("Confirmação de chegada inválida.")
     if check is not None and (arrival is not None or not isinstance(check, dict) or not isinstance(check.get("phase"), str)
-                               or CYCLE_CHECK_NEXT.get(check["phase"]) != stage
+                               or stage not in CYCLE_CHECK_TARGETS.get(check["phase"], ())
                                or type(check.get("front_id")) is not int or type(check.get("since")) is not int
                                or type(check.get("postpone")) is not bool
                                or (check.get("retry_at") is not None and type(check["retry_at"]) is not int)):

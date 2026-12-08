@@ -1330,7 +1330,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 @media (min-width: 1100px) { .fert-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .fert-cycle[hidden] { display: none; }
 .fert-cycle, .fert-plan-modal, .fert-cv-modal, .fert-alloc-modal { --cv-loading: #d99a1b; --cv-loading-soft: #fdf1d8; --cv-loaded: #2e8b6e; --cv-loaded-soft: #e1f2ea;
-  --cv-unloading: #2f6fa8; --cv-unloading-soft: #e3eef8; --cv-empty: #233d89; --cv-empty-soft: #e4eaff;
+  --cv-unloading: #2f6fa8; --cv-unloading-soft: #e3eef8; --cv-waiting-unload: #a93843; --cv-empty: #233d89; --cv-empty-soft: #e4eaff;
   --cv-refueling: #694298; --cv-refueling-soft: #f0e6f7; }
 .fert-cycle-counts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(132px, 1fr); gap: 10px; padding: 0 16px 14px; overflow-x: auto; }
 .fert-cycle-count { display: grid; grid-template-columns: 12px auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 10px 14px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; }
@@ -1341,6 +1341,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-cycle-count.is-empty i { background: var(--cv-empty); }
 .fert-cycle-count.is-loading i { background: var(--cv-loading); }
 .fert-cycle-count.is-unloading i { background: var(--cv-unloading); }
+.fert-cycle-count.is-waiting-unload i { background: var(--cv-waiting-unload); }
 .fert-cycle-count.is-refueling i { background: var(--cv-refueling); }
 .fert-lanes { display: grid; gap: 14px; padding: 0 16px 16px; }
 .fert-lane { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; cursor: pointer; }
@@ -1352,19 +1353,21 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-stop.is-front { background: var(--cv-unloading-soft); border-color: #bfd5ea; }
 .fert-stop-cvs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .fert-stop-cvs em { color: var(--muted); font-size: 12px; font-style: normal; }
+.fert-unload-queue { margin-top: 4px; }
+.fert-unload-queue > small { color: var(--status-stop-text); }
 .fert-station { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 8px; border-radius: 7px; background: var(--cv-refueling-soft); }
 .fert-station > span { color: var(--ink); font-size: 11px; font-weight: 800; }
 .fert-station .fert-stop-cvs { margin-top: 0; }
 .fert-road { display: grid; align-content: center; gap: 6px; min-width: 0; padding: 4px 0; }
 .fert-track { min-width: 0; padding: 4px 8px; border-radius: 12px; }
 .fert-track.is-go { background: linear-gradient(90deg, var(--cv-loaded-soft), #d2ecdf); }
-.fert-track.is-go .fert-track-viewport { overflow-x: auto; }
+.fert-track-viewport { overflow-x: auto; }
 .fert-track.is-back { background: var(--cv-empty-soft); }
 .fert-track-positions { position: relative; min-height: 16px; }
 .fert-track-positions:not(.is-unmeasured)::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed rgba(14, 29, 33, .15); }
-.fert-track-positions.is-unmeasured { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
-.fert-track.is-go .fert-track-positions.is-unmeasured { flex-wrap: nowrap; }
-.fert-track.is-go .is-unmeasured .fert-cv { flex: none; }
+.fert-track-positions.is-unmeasured { display: flex; gap: 8px; padding: 4px; }
+.fert-track-positions.is-unmeasured .fert-cv { flex: none; }
+.fert-track.is-back .fert-track-positions.is-unmeasured { flex-direction: row-reverse; width: max-content; min-width: 100%; }
 .fert-track-label { display: block; color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; }
 .fert-track.is-go .fert-track-label { text-align: right; }
 .fert-cv { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 24px; padding: 0 6px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(14, 29, 33, .25); }
@@ -1373,6 +1376,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-cv.is-loading { background: var(--cv-loading); }
 .fert-cv.is-loaded { background: var(--cv-loaded); }
 .fert-cv.is-unloading { background: var(--cv-unloading); }
+.fert-cv.is-waiting-unload { background: var(--cv-waiting-unload); }
 .fert-cv.is-empty { background: var(--cv-empty); }
 .fert-cv.is-refueling { background: var(--cv-refueling); }
 @media (max-width: 760px) {
@@ -1551,6 +1555,9 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-alloc-text { display: grid; flex: 1; min-width: 0; }
 .fert-alloc-text b { color: var(--ink); font-size: 12px; font-weight: 800; }
 .fert-alloc-text small { overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.fert-alloc-editors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 8px; }
+.fert-alloc-editors .fert-send-status { display: grid; justify-items: start; padding: 10px 12px; border: 1px solid var(--data-border); border-radius: 8px; }
+.fert-alloc-editors .fert-send-status .field { width: 100%; }
 /* Semana e Movimentações em popup: o título já está no cabeçalho do popup. */
 #production-fert-week .catalog-section-header h2 { display: none; }
 
@@ -1648,6 +1655,7 @@ button.fert-tractor:focus-visible { outline: 2px solid var(--status-ok); outline
 .fert-stage-pick .is-loading { --fert-phase-color: var(--cv-loading); }
 .fert-stage-pick .is-loaded { --fert-phase-color: var(--cv-loaded); }
 .fert-stage-pick .is-unloading { --fert-phase-color: var(--cv-unloading); }
+.fert-stage-pick .is-waiting-unload { --fert-phase-color: var(--cv-waiting-unload); }
 .fert-stage-pick .is-empty { --fert-phase-color: var(--cv-empty); }
 .fert-stage-pick .is-refueling { --fert-phase-color: var(--cv-refueling); }
 .fert-stage-pick button.is-current { border-color: transparent; color: #fff; background: var(--fert-stage-color, var(--fert-phase-color)); }

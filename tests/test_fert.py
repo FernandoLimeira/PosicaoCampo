@@ -616,6 +616,11 @@ class FertTests(unittest.TestCase):
         with patch("backend.models.production.fert.common.time.time", return_value=1_000_300):
             self.stage(truck, "loaded", cycle_check={"phase": "loading", "front_id": front_id,
                                                       "since": 1_000_000, "retry_at": None, "postpone": False})
+        with patch("backend.models.production.fert.common.time.time", return_value=1_000_700):
+            self.stage(truck, "waiting_unload", cycle_check={"phase": "loaded", "front_id": front_id,
+                                                              "since": 1_000_300, "retry_at": None, "postpone": False})
+        waiting = next(item for item in self.overview()["equipment"] if item["id"] == truck)
+        self.assertEqual((waiting["cycle_stage"], waiting["cycle_tractors"]), ("waiting_unload", None))
         with patch("backend.models.production.fert.common.time.time", return_value=1_001_000):
             self.stage(truck, "unloading")
         check = {"phase": "unloading", "front_id": front_id, "since": 1_001_000, "retry_at": None, "postpone": True}
