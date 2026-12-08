@@ -498,6 +498,29 @@ class FertTests(unittest.TestCase):
             "unit_code": "NRD", "work_date": DAY, "equipment_id": equipment_id,
             "service_front_id": None if index is None else self.fronts[index]["id"]})
 
+    def test_dispatch_reactivates_a_stopped_cv_only_after_a_valid_allocation(self):
+        truck = self.equipment("truck", "612")
+        self.plan(0, trucks=[truck])
+        stopped = fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "work_date": DAY, "kind": "truck",
+                                                            "status": self.STOPPED}, equipment_id=truck, partial=True)
+        self.assertEqual(stopped["parked_front_id"], self.fronts[0]["id"])
+        payload = {"unit_code": "NRD", "work_date": DAY, "equipment_id": truck,
+                   "service_front_id": self.fronts[1]["id"]}
+        with self.assertRaisesRegex(ValueError, "não tem trator"):
+            fert.allocate_fert_equipment(self.user["id"], {**payload, "reactivate": True})
+        item = next(entry for entry in self.overview()["equipment"] if entry["id"] == truck)
+        self.assertEqual((item["status"], item["front"], item["parked_front_id"]), (self.STOPPED, None, stopped["parked_front_id"]))
+
+        self.plan(1, tractors=[self.crew(1)])
+        with self.assertRaisesRegex(ValueError, "612 está em parado"):
+            fert.allocate_fert_equipment(self.user["id"], payload)
+        fert.allocate_fert_equipment(self.user["id"], {**payload, "reactivate": True})
+        overview = self.overview()
+        item = next(entry for entry in overview["equipment"] if entry["id"] == truck)
+        self.assertEqual((item["status"], item["cycle_stage"], item["parked_front_id"]), (self.BUSY, "loaded", None))
+        self.assertEqual(self.front(overview, 1)["trucks"], [truck])
+        self.assertTrue(any(event["prefix"] == "612" and event["detail"] == "Parado → Em atividade" for event in overview["events"]))
+
     def test_dispatch_board_allocates_moves_and_releases(self):
         truck = self.equipment("truck", "612")
         self.plan(0, params={"base": "SANTA CRUZ", "hours": 5})

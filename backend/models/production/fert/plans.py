@@ -94,7 +94,7 @@ class _Move:
 
 
 def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int, stored: dict[str, Any],
-                user_id: int) -> tuple[set[int], _Move]:
+                user_id: int, *, reactivate_id: int | None = None) -> tuple[set[int], _Move]:
     """Grava o plano da frente: confere a frota, faz as trocas de frente (CV só com a mesma
     recomendação), atualiza a situação dos equipamentos e registra o histórico."""
     names = front_names(conn)
@@ -108,6 +108,8 @@ def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int,
     # CV só entra em frente com ao menos 1 trator na conta (Em atividade ou Aguardando): sem trator a
     # frente não aplica e a necessidade de CVs é zero.
     new_trucks = set(stored["trucks"]) - previous
+    if reactivate_id is not None:
+        new_trucks.add(reactivate_id)
     if new_trucks and front in dispatch_locked_fronts(conn, unit):
         raise ValueError(f"A {names.get(front, front)} está bloqueada para novos envios.")
     if new_trucks and all_equipment_stopped(previous, equipment):
@@ -116,6 +118,15 @@ def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int,
                               for item_id in stored["tractors"]):
         raise ValueError(f"A {names.get(front, front)} não tem trator em atividade: configure ao menos 1 trator "
                          "na frente antes de enviar CV.")
+    if reactivate_id is not None:
+        active = catalog.default("active")
+        if not active:
+            raise ValueError("Cadastre uma situação do grupo Em atividade para reativar o CV.")
+        item = equipment[reactivate_id]
+        log_event(conn, unit, work_date, user_id, item, "status", f"{item['status_name']} → {active['name']}")
+        set_status(conn, item, active["code"], user_id)
+        item.update(working=True, status_group="active")
+        conn.execute("UPDATE production_fert_equipment SET parked_front_id=NULL WHERE id=?", (reactivate_id,))
     taken_from: dict[int, set[int]] = {}
     moved: set[int] = set()
     for ids, kind in ((stored["tractors"], "tractor"), (stored["trucks"], "truck")):
@@ -144,8 +155,11 @@ def _apply_plan(conn: sqlite3.Connection, unit: str, work_date: str, front: int,
     for item_id in selected - previous - moved:
         log_event(conn, unit, work_date, user_id, equipment[item_id], "allocate", f"Alocado na {names.get(front, front)}",
                   front_id=front)
-    for item_id in set(stored["trucks"]) - previous:
+    for item_id in new_trucks:
         set_stage(conn, item_id, "loaded")  # alocado = saiu da base carregado para esta frente
+    if reactivate_id in previous:
+        log_event(conn, unit, work_date, user_id, equipment[reactivate_id], "dispatch",
+                  f"Saiu carregado para a {names.get(front, front)}", front_id=front)
     for item_id in previous - selected:
         if item_id in equipment:
             set_stage(conn, item_id, "")
@@ -212,6 +226,9 @@ def allocate_fert_equipment(user_id: int, payload: Any) -> dict[str, Any]:
     equipment_id = _ids([payload.get("equipment_id")], "equipamentos")[0]
     target = payload.get("service_front_id")
     target = None if target in (None, "") else parse_front_id(target)
+    reactivate = payload.get("reactivate", False)
+    if type(reactivate) is not bool or (reactivate and target is None):
+        raise ValueError("Confirmação de volta à atividade inválida.")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         fert_access(conn, user_id, unit, edit=True)
@@ -221,6 +238,8 @@ def allocate_fert_equipment(user_id: int, payload: Any) -> dict[str, Any]:
         fleet_ids = {entry["id"] for entry in fleet}
         if not item:
             raise ValueError("Equipamento não encontrado na frota da unidade.")
+        if reactivate and (item["kind"] != "truck" or item["status_group"] != "stopped"):
+            raise ValueError("A situação do equipamento mudou. Reabra a alocação e confira a situação atual.")
         key = "trucks" if item["kind"] == "truck" else "tractors"
         plans = read_plans(conn, unit, work_date)
         fronts = fert_items(conn, unit, work_date)
@@ -236,10 +255,11 @@ def allocate_fert_equipment(user_id: int, payload: Any) -> dict[str, Any]:
         if target not in fronts:
             raise ValueError("A frente não está com fertirrigação no dia.")
         stored = _raw_plan(plans.get(target, {}), fleet_ids)
-        if equipment_id in stored[key]:
+        if equipment_id in stored[key] and not reactivate:
             return {"ok": True, "moved": 0}
-        stored[key] = [*stored[key], equipment_id]
-        moved, _ = _apply_plan(conn, unit, work_date, target, stored, user_id)
+        if equipment_id not in stored[key]:
+            stored[key].append(equipment_id)
+        moved, _ = _apply_plan(conn, unit, work_date, target, stored, user_id, reactivate_id=equipment_id if reactivate else None)
     return {"ok": True, "moved": len(moved)}
 
 

@@ -539,7 +539,7 @@ function renderFertCycle() {
           <div class="fert-stop is-base"><small>Base · carregando</small><b>${escapeHtml(front.base || '—')}</b><div class="fert-stop-cvs">${chipsAt('loading') || '<em>—</em>'}</div></div>
           <div class="fert-road">${tracks}</div>
           <div class="fert-stop is-front"><small>Frente · descarregando</small><b>Setor ${escapeHtml(front.sector || '—')}</b><div class="fert-stop-cvs">${chipsAt('unloading') || '<em>—</em>'}</div>
-            ${waitingUnload ? `<div class="fert-unload-queue"><small>Aguardando descarregamento</small><div class="fert-stop-cvs">${waitingUnload}</div></div>` : ''}</div>
+            ${waitingUnload ? `<div class="fert-stop-cvs fert-unload-queue">${waitingUnload}</div>` : ''}</div>
         </div></article>`;
     }).join('') || '<p class="production-empty">Nenhuma frente de fertirrigação na Posição de Campo desta unidade.</p>'}</div>`;
   layoutFertTracks(box);

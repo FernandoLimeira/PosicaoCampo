@@ -81,7 +81,7 @@ test('exibe o intervalo de envio e fecha a alocação após a confirmação', as
   assert.equal(vm.runInContext('fertAlloc', context), null);
 });
 
-test('o CV parado só pode ser alocado após a confirmação da nova situação', async () => {
+test('o CV parado volta à atividade apenas ao confirmar o envio', async () => {
   const save = {};
   const status = { classList: { toggle() {} } };
   const elements = { '#production-fert-alloc-body': body, '#production-fert-alloc-save': save,
@@ -93,43 +93,28 @@ test('o CV parado só pode ser alocado após a confirmação da nova situação'
     statuses: [{ code: 'AGO', group: 'waiting', name: 'Aguardando atividade' }, { code: 'WET', group: 'wet', name: 'Solo úmido' }] };
     fertAlloc = { search: '612', cvId: null, frontId: null };`, context);
   context.renderFertAlloc();
-  assert.match(body.innerHTML, /data-fert-alloc-pick="9"\s*>[\s\S]+Altere a situação para alocar/);
+  assert.match(body.innerHTML, /data-fert-alloc-pick="9"\s*>[\s\S]+Confirme a volta à atividade/);
   await handlers.click({ target: { closest: selector => selector === '[data-fert-alloc-pick]' ? { dataset: { fertAllocPick: '9' } } : null } });
-  assert.match(body.innerHTML, /CV parado\.[\s\S]+Atualizar situação/);
-  assert.match(body.innerHTML, /Solo úmido/);
-  assert.doesNotMatch(body.innerHTML, /data-fert-alloc-front/);
-  assert.equal(save.disabled, true);
-
-  let resolveStatus;
-  let request;
-  context.fertSaveEquipment = (item, changes) => {
-    request = { equipment: item.id, changes };
-    return new Promise(resolve => { resolveStatus = resolve; });
-  };
-  const button = {};
-  const form = { matches: selector => selector === '[data-fert-alloc-status-form]', elements: { status: { value: 'AGO' } },
-    querySelector: () => button };
-  const update = handlers.submit({ target: form, preventDefault() {} });
-  assert.equal(request.equipment, 9);
-  assert.equal(request.changes.status, 'AGO');
-  assert.equal(save.disabled, true);
-  resolveStatus({ equipment: { working: true, status: 'AGO', status_group: 'waiting', status_name: 'Aguardando atividade' } });
-  await update;
+  assert.match(body.innerHTML, /Selecione a frente e confirme a volta do CV à atividade/);
+  assert.doesNotMatch(body.innerHTML, /livre|name="status"|name="stage"/);
   assert.match(body.innerHTML, /data-fert-alloc-front="1"/);
-  assert.match(body.innerHTML, /<option value="AGO" selected>/);
+  assert.equal(save.disabled, true);
+  await handlers.click({ target: { closest: selector => selector === '[data-fert-alloc-front]' ? { dataset: { fertAllocFront: '1' } } : null } });
   assert.equal(save.disabled, false);
+  assert.equal(save.textContent, 'Confirmar volta e enviar');
 
-  // A situação também pode ser editada em um CV apto, sem enviar enquanto a mudança estiver pendente.
-  form.elements.status.value = 'WET';
-  const makeUnavailable = handlers.submit({ target: form, preventDefault() {} });
-  assert.equal(request.changes.status, 'WET');
-  assert.equal(save.disabled, true);
-  resolveStatus({ equipment: { working: false, status: 'WET', status_group: 'wet', status_name: 'Solo úmido' } });
-  await makeUnavailable;
-  assert.match(body.innerHTML, /<option value="WET" selected>/);
-  assert.doesNotMatch(body.innerHTML, /data-fert-alloc-front/);
-  assert.equal(save.disabled, true);
-  assert.match(context.fertAllocResultHtml(vm.runInContext('fertData.equipment[0]', context)), /data-fert-alloc-pick="9">/);
+  const actions = [];
+  context.apiRequest = async (path, request) => {
+    assert.equal(path, '/api/production/fert/allocate');
+    assert.deepEqual(JSON.parse(request.body), { unit_code: 'NRD', work_date: '2026-11-27', equipment_id: 9,
+      service_front_id: 1, reactivate: true });
+    actions.push('enviou');
+    return { moved: 0 };
+  };
+  context.closeModal = () => actions.push('fechou');
+  context.loadFertOverview = async () => actions.push('atualizou');
+  await context.saveFertAlloc();
+  assert.deepEqual(actions, ['enviou', 'fechou', 'atualizou']);
 });
 
 test('edita a etapa do CV alocado pelo popup e preserva a frente de destino', async () => {

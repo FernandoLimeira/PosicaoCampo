@@ -1353,8 +1353,6 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-stop.is-front { background: var(--cv-unloading-soft); border-color: #bfd5ea; }
 .fert-stop-cvs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .fert-stop-cvs em { color: var(--muted); font-size: 12px; font-style: normal; }
-.fert-unload-queue { margin-top: 4px; }
-.fert-unload-queue > small { color: var(--status-stop-text); }
 .fert-station { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 8px; border-radius: 7px; background: var(--cv-refueling-soft); }
 .fert-station > span { color: var(--ink); font-size: 11px; font-weight: 800; }
 .fert-station .fert-stop-cvs { margin-top: 0; }

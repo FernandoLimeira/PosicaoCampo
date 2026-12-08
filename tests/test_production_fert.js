@@ -101,6 +101,7 @@ test('mantém a rota, destaca o posto e exibe apenas cards de etapas com CVs', a
   assert.equal((box.innerHTML.match(/data-fert-cv="10"/g) || []).length, 1);
   assert.match(box.innerHTML, /fert-stop is-base[^]*data-fert-cv="6"[^]*fert-road[^]*fert-stop is-front[^]*data-fert-cv="7"/);
   assert.match(box.innerHTML, /fert-unload-queue[^]*?is-waiting-unload[^]*?data-fert-cv="8"/);
+  assert.doesNotMatch(box.innerHTML, /<small>Aguardando descarregamento<\/small>/);
   ctx.overview.equipment[3].cycle_stage = 'loading';
   ctx.overview.equipment[4].cycle_stage = 'loaded';
   ctx.renderFertCycle();
