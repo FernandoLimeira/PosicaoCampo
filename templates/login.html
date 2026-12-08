@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Entrar · Posição de Campo{% endblock %}
+{% block title %}{{ 'Definir nova senha' if page == 'password_change' else 'Entrar' }} · Posição de Campo{% endblock %}
 {% block styles %}<link rel="stylesheet" href="/css/auth.css?v={{ asset_version }}" /><link rel="stylesheet" href="/css/auth.dark.css?v={{ asset_version }}" media="(prefers-color-scheme: dark)" />{% endblock %}
 {% block public_content %}
 <main class="auth-page">
@@ -15,13 +15,24 @@
         <path d="M20 47C6 42 1 30 3 16c15 4 20 15 17 31Z" fill="#338e73" />
         <path d="M20 47C14 34 9 24 3 16c-2 14 3 26 17 31Z" fill="#176951" />
       </svg>
+      {% set changing_password = page == 'password_change' %}
       <div class="auth-heading">
         <p>ACESSO AO PAINEL</p>
-        <h1 id="auth-title">Entrar</h1>
-        <span>Use seu usuário e senha para acessar o preenchimento das unidades.</span>
+        <h1 id="auth-title">{{ 'Definir nova senha' if changing_password else 'Entrar' }}</h1>
+        <span>{% if changing_password %}Substitua a senha provisória para continuar. Use pelo menos 8 caracteres.{% else %}Use seu usuário e senha para acessar o preenchimento das unidades.{% endif %}</span>
       </div>
 
-      <form id="login-form" class="auth-form" autocomplete="on">
+      <form id="login-form" class="auth-form" method="post" autocomplete="on">
+        {% if changing_password %}
+        <div class="auth-field">
+          <label for="password">Nova senha</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="256" required autofocus />
+        </div>
+        <div class="auth-field">
+          <label for="password-confirmation">Confirmar nova senha</label>
+          <input id="password-confirmation" name="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="256" required />
+        </div>
+        {% else %}
         <div class="auth-field">
           <label for="name">Usuário</label>
           <div class="auth-input-wrap">
@@ -58,8 +69,10 @@
           </label>
           <small id="remember-help">Manter acesso por até 30 dias neste dispositivo. Use apenas em dispositivos pessoais.</small>
         </div>
+        {% endif %}
         <p id="auth-error" class="auth-error" role="alert" hidden></p>
-        <button id="submit-button" type="submit">Entrar</button>
+        <button id="submit-button" type="submit">{{ 'Salvar nova senha e entrar' if changing_password else 'Entrar' }}</button>
+        {% if changing_password %}<button id="auth-sign-out" class="auth-sign-out" type="button">Voltar ao login</button>{% endif %}
       </form>
 
     </section>

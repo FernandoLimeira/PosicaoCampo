@@ -19,7 +19,6 @@
 {% macro module_panel(group, caption, key, mode) %}
 <section class="user-permission-panel" data-permission-panel="{{ key }}" aria-labelledby="permission-heading-{{ mode }}-{{ key }}" {% if key != 'reports' %}hidden{% endif %}>
   <header class="user-panel-heading">
-    <span class="modal-kicker">Configuração de acesso</span>
     <h3 id="permission-heading-{{ mode }}-{{ key }}">{{ group }}</h3>
     <p>{{ caption }}</p>
   </header>
@@ -43,30 +42,26 @@
   'users': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M21.5 20a6.5 6.5 0 0 0-4-6"/>'
 } %}
 {% set groups = [
-  ('reports', 'Relatório', 'Produtividade e mudanças de área'),
-  ('ctt', 'CTT', 'Sacarose e Posição de Campo'),
-  ('production', 'Produção Agrícola', 'Operações e permissões por unidade'),
-  ('emission', 'Emissão Global', 'Acesso automático para analistas'),
-  ('sectors', 'Cadastro de Setores', 'Consulta e manutenção de setores'),
-  ('history', 'Histórico', 'Registro de alterações'),
-  ('users', 'Usuários', 'Contas e permissões')
+  ('reports', 'Relatório'),
+  ('ctt', 'CTT'),
+  ('production', 'Produção Agrícola'),
+  ('emission', 'Emissão Global'),
+  ('sectors', 'Cadastro de Setores'),
+  ('history', 'Histórico'),
+  ('users', 'Usuários')
 ] %}
 <div class="user-permission-workspace" data-permission-workspace>
-  <aside class="user-permission-sidebar" aria-label="Módulos disponíveis">
-    <div class="user-permission-nav-title">Módulos de acesso <small>Selecione para configurar</small></div>
-    <nav class="user-permission-nav" aria-label="Configuração por módulo">
-      {% for key, name, caption in groups %}
+    <nav class="user-permission-nav" aria-label="Permissões por módulo">
+      {% for key, name in groups %}
       <button type="button" data-permission-target="{{ key }}" aria-pressed="{{ 'true' if key == 'reports' else 'false' }}" class="user-permission-nav-item{% if key == 'reports' %} is-active{% endif %}">
         <span class="user-permission-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{{ permission_icons[key]|safe }}</svg></span>
-        <span class="user-permission-nav-label">{{ name }}</span><small data-permission-count="{{ key }}">{% if key == 'emission' %}Liberado{% else %}Configurar{% endif %}</small>
+        <span class="user-permission-nav-label">{{ name }}</span>
       </button>
       {% endfor %}
     </nav>
-  </aside>
-  <div class="user-permission-main">
-    <label class="user-permission-mobile-nav">Módulo para configurar
+    <label class="user-permission-mobile-nav">Módulo
       <select data-permission-picker>
-        {% for key, name, caption in groups %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+        {% for key, name in groups %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
       </select>
     </label>
     {{ module_panel('Relatório', 'Escolha o que o analista pode consultar ou editar.', 'reports', mode) }}
@@ -81,11 +76,9 @@
         </div>
       </div>
       <div class="user-production-access" data-production-settings-panel="units" hidden aria-label="Unidades da Produção Agrícola">
-        <div class="user-production-top">
-          <label class="user-production-toggle user-production-configure"{% if not user.production_access.permissions.configure %} hidden{% endif %}><input data-production-access-configure type="checkbox" /><span><strong>Configuração global</strong><small>Permite alterações nas áreas autorizadas e exige as quatro unidades.</small></span></label>
-        </div>
+        <label class="user-production-toggle"{% if not user.production_access.permissions.configure %} hidden{% endif %}><input data-production-access-configure type="checkbox" /><span><strong>Configuração global</strong><small>Permite alterações nas áreas autorizadas e exige as quatro unidades.</small></span></label>
         <div class="user-unit-toolbar">
-          <div><strong>Operações por unidade</strong><p>A unidade base inicia o cadastro. Adicione outras unidades e defina cada operação separadamente.</p></div>
+          <div><strong>Operações por unidade</strong><p>Vincule as unidades e escolha o que o usuário pode fazer em cada uma.</p></div>
           <div class="user-unit-add-control">
             <label class="user-visually-hidden" for="production-unit-picker-{{ mode }}">Unidade para adicionar</label>
             <select id="production-unit-picker-{{ mode }}" data-production-unit-picker aria-label="Unidade para adicionar">
@@ -113,12 +106,10 @@
       </div>
     </section>
     <section class="user-permission-panel" data-permission-panel="emission" aria-labelledby="permission-heading-{{ mode }}-emission" hidden>
-      <header class="user-panel-heading"><span class="modal-kicker">Acesso padrão</span><h3 id="permission-heading-{{ mode }}-emission">Emissão Global</h3><p>Disponível automaticamente a todos os analistas ativos.</p></header>
-      <div class="user-permission-section"><p class="user-emission-note"><strong>Acesso liberado</strong><span>A emissão consolidada não exige configuração individual. As demais permissões deste usuário não serão alteradas.</span></p></div>
+      <header class="user-panel-heading"><h3 id="permission-heading-{{ mode }}-emission">Emissão Global</h3><p>Disponível automaticamente para usuários ativos.</p></header>
     </section>
     {{ module_panel('Cadastro de Setores', 'Controle quem pode consultar ou manter o cadastro de setores.', 'sectors', mode) }}
     {{ module_panel('Histórico', 'Libere a consulta ao registro de alterações.', 'history', mode) }}
     {{ module_panel('Usuários', 'Defina quem pode consultar ou administrar contas e permissões.', 'users', mode) }}
-  </div>
 </div>
 {% endmacro %}

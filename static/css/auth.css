@@ -79,6 +79,9 @@
   outline-offset: 2px;
   border-color: #768d94;
 }
+.auth-form .auth-field > input:not([type="checkbox"]) { padding-inline: 16px; }
+.auth-sign-out { justify-self: center; padding: 8px; border: 0; background: transparent; color: var(--ink); text-decoration: underline; cursor: pointer; }
+.auth-sign-out:disabled { cursor: wait; }
 .auth-input-icon {
   position: absolute;
   top: 50%;

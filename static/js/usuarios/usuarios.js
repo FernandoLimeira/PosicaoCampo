@@ -58,8 +58,8 @@ function userItemHtml(user) {
       </div>
       ${canManageUsers() ? `
       <form class="user-password-form" data-user-id="${escapeHtml(user.id)}" hidden>
-        <input class="user-password-input" type="password" autocomplete="new-password" required placeholder="Nova senha" aria-label="Nova senha para ${escapeHtml(user.name || 'usuário')}" />
-        <button class="user-action user-action-primary" type="submit">Salvar senha</button>
+        <input class="user-password-input" type="password" autocomplete="new-password" minlength="8" maxlength="256" required placeholder="Senha provisória" aria-label="Senha provisória para ${escapeHtml(user.name || 'usuário')}" />
+        <button class="user-action user-action-primary" type="submit">Salvar senha provisória</button>
         <button class="user-action" type="button" data-user-action="cancel-password">Cancelar</button>
       </form>` : ''}` : '';
   return `
@@ -184,28 +184,6 @@ function selectProductionSettings(root, key = 'areas') {
   });
 }
 
-function updatePermissionSummaries(root) {
-  const workspace = root?.querySelector('[data-permission-workspace]');
-  if (!workspace) return;
-  // Depois de atualizar os textos, marca os módulos sem acesso para o visual em cinza.
-  requestAnimationFrame(() => workspace.querySelectorAll('[data-permission-count]').forEach(label => {
-    label.classList.toggle('is-empty', label.textContent.trim() === 'Sem acesso');
-  }));
-  workspace.querySelectorAll('[data-permission-count]').forEach(label => {
-    const key = label.dataset.permissionCount;
-    if (key === 'emission') { label.textContent = 'Liberado'; return; }
-    if (key === 'production') {
-      const enabled = Boolean(root.querySelector('[data-production-access-enabled]')?.checked);
-      const quantity = enabled ? root.querySelectorAll('[data-production-area] [data-module-view]:checked').length : 0;
-      label.textContent = quantity ? `${quantity} ${quantity === 1 ? 'área' : 'áreas'}` : 'Sem acesso';
-      return;
-    }
-    const panel = workspace.querySelector(`[data-permission-panel="${key}"]`);
-    const quantity = Array.from(panel?.querySelectorAll('[data-module-view]') || []).filter(input => input.checked).length;
-    label.textContent = quantity ? `${quantity} ${quantity === 1 ? 'função' : 'funções'}` : 'Sem acesso';
-  });
-}
-
 function focusPermissionMenu(root) {
   const mobile = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 680px)').matches;
   root.querySelector(mobile ? '[data-permission-picker]' : '[data-permission-target="reports"]')?.focus();
@@ -227,8 +205,6 @@ function setCreateStep(form, step, focus = false) {
   if (next) next.hidden = active !== 'identity';
   if (back) back.hidden = active !== 'permissions';
   if (submit) submit.hidden = active !== 'permissions';
-  const help = form.querySelector('[data-user-step-help]');
-  if (help) help.textContent = active === 'identity' ? 'Etapa 1 de 2 · Dados da conta' : 'Etapa 2 de 2 · Permissões por módulo';
   if (focus) {
     if (active === 'identity') form.querySelector('#quick-user-name')?.focus();
     else focusPermissionMenu(form);
@@ -279,7 +255,6 @@ function toggleProductionUnit(root, unit, active, flags = null) {
   }
   updateProductionPicker(root);
   syncProductionAccessDisabled(root);
-  updatePermissionSummaries(root);
 }
 
 function markProductionBaseUnit(root, unit) {
@@ -353,7 +328,6 @@ function resetCreateUserForm(form) {
   selectPermissionPanel(form, 'reports');
   selectProductionSettings(form);
   setCreateStep(form, 'identity');
-  updatePermissionSummaries(form);
   const status = document.querySelector('#user-create-status');
   if (status) {
     status.textContent = '';
@@ -521,7 +495,7 @@ async function resetUserPassword(form) {
       method: 'PUT',
       body: JSON.stringify({ password })
     });
-    showToast('Senha redefinida. O usuário deverá entrar novamente.');
+    showToast('Senha provisória salva. O usuário vai trocá-la no próximo acesso.');
     if (input) input.value = '';
     form.hidden = true;
   } catch (error) {
@@ -549,7 +523,6 @@ function applyAccessToForm(form, access, baseUnit = 'PPT') {
   updateProductionPicker(form);
   syncProductionAccessDisabled(form);
   selectProductionSettings(form);
-  updatePermissionSummaries(form);
 }
 
 let accessRequestId = 0;
@@ -565,14 +538,12 @@ async function openAccessModal(button) {
   const requestId = ++accessRequestId;
   const userName = (item.querySelector('.user-list-copy strong')?.textContent || 'usuário').replace(' · conectado', '');
   document.querySelector('#user-access-modal-name').textContent = userName;
-  const avatar = document.querySelector('#user-access-modal-avatar');
-  if (avatar) avatar.textContent = userName.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toLocaleUpperCase('pt-BR') || '?';
   document.querySelector('#user-access-status').textContent = '';
   form.dataset.userAccessForm = String(userId);
   form.hidden = true;
   save.disabled = true;
   loading.hidden = false;
-  loading.textContent = 'Carregando acessos...';
+  loading.textContent = 'Carregando permissões…';
   openModal('user-access-modal');
   try {
     const data = await apiRequest(`/api/users/${userId}/access`);
@@ -586,7 +557,9 @@ async function openAccessModal(button) {
     // Somente ações de alteração são bloqueadas; consulta deve permitir mudar de módulo.
     if (!canManageUsers()) {
       form.querySelectorAll('input, select, button').forEach(input => {
-        if (!input.matches('[data-permission-target], [data-permission-picker]')) input.disabled = true;
+        if (!input.matches('[data-permission-target], [data-permission-picker], [data-production-settings-target]')) {
+          input.disabled = true;
+        }
       });
     }
     focusPermissionMenu(form);
@@ -608,7 +581,10 @@ async function saveAccessForm(form) {
   try {
     validateProductionAccess(access.production);
     if (save) save.disabled = true;
-    if (status) status.textContent = 'Salvando acessos...';
+    if (status) {
+      status.classList.remove('is-error');
+      status.textContent = 'Salvando permissões…';
+    }
     await apiRequest(`/api/users/${userId}/access`, {
       method: 'PUT',
       body: JSON.stringify({ access })
@@ -619,7 +595,10 @@ async function saveAccessForm(form) {
   } catch (error) {
     console.error(error);
     const message = error.message || 'Não foi possível salvar os acessos.';
-    if (status && requestId === accessRequestId) status.textContent = message;
+    if (status && requestId === accessRequestId) {
+      status.textContent = message;
+      status.classList.add('is-error');
+    }
     showToast(message, true);
   } finally {
     if (save && requestId === accessRequestId) save.disabled = false;
@@ -656,7 +635,6 @@ for (const selector of ['#quick-user-form', '#user-access-form']) {
     if (event.target.matches('[data-production-access-enabled], [data-module-view="production_fronts"]')) syncProductionAccessDisabled(form);
     if (event.target.matches('[data-module-view], [data-module-edit]')) syncModuleAccessDisabled(form);
     if (event.target.matches('[data-permission-picker]')) selectPermissionPanel(form, event.target.value);
-    updatePermissionSummaries(form);
   });
   form?.addEventListener('click', event => {
     const nav = event.target.closest('[data-permission-target]');

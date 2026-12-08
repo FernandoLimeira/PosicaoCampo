@@ -19,12 +19,6 @@
 .user-password-form { border-top: 1px solid #434343; }
 .user-password-input { border: 1px solid #4a4a4a; background: #2a2a2a; color: #d9d9d9; }
 .user-password-input:focus { border-color: #616161; }
-.user-create-modal-description, .user-access-modal-description { color: #999999; }
-.user-access-modal-description strong { color: #d0d0d0; }
-.quick-user-form.user-create-form { background: #2a2a2a; }
-.access-loading { color: #999999; }
-.user-create-status, .user-access-status { color: #a8cfdb; }
-.user-create-status.is-error, .user-access-status:not(:empty) { color: #d4666e; }
 .user-create-steps { border-bottom: 1px solid #434343; background: #272727; }
 .user-step { background: #2a2a2a; color: #999999; }
 .user-step:hover { border-color: #474747; }
@@ -33,31 +27,15 @@
 .user-step-index { border: 1px solid #494949; color: #999999; background: #2a2a2a; }
 .user-step.is-active .user-step-index { background: #2c9655; border-color: #30a65e; color: #ffffff; }
 .user-step-divider { background: #2b363c; }
-.user-section-heading h3 { color: #d4d4d4; }
-.user-section-heading p { color: #999999; }
-.user-step-tip strong { color: #c3c3c3; }
-.user-step-tip p { color: #999999; }
-.user-permission-nav-title { color: #cdcdcd; }
-.user-permission-nav-title small { color: #999999; }
-.user-permission-nav-item span { color: #a7a7a7; }
-.user-permission-nav-item small { color: #999999; }
-.user-permission-nav-item:hover { background: #232323; }
-.user-permission-nav-item.is-active { border-color: #424e46; background: #1d2820; }
-.user-permission-nav-item.is-active span { color: #a4e8bf; }
-.user-permission-nav-item.is-active small { color: #8bcb9f; }
 .user-permission-nav-item:focus-visible, .user-step:focus-visible { outline: 2px solid #616161; }
 .user-permission-panel { background: #2a2a2a; }
-.user-panel-heading { border-bottom: 1px solid #424242; }
-.user-panel-heading h3 { color: #cdcdcd; }
+.user-panel-heading { border-bottom-color: #424242; }
 .user-panel-heading p { color: #999999; }
 .user-access-hint { color: #9e9e9e; }
 .user-module-description strong { color: #d3d3d3; }
 .user-module-description small { color: #999999; }
 .user-module-controls label, .user-unit-operations label { color: #b8b8b8; }
 .user-module-controls input, .user-production-access input[type="checkbox"] { accent-color: #3d3d3d; }
-.user-emission-note { border: 1px solid #454545; background: #242424; }
-.user-emission-note strong { color: #abd0db; }
-.user-emission-note span { color: #a0a0a0; }
 .user-production-toggle { background: #292929; border: 1px solid #444444; }
 .user-production-toggle strong { color: #cecece; }
 .user-production-toggle small { color: #999999; }
@@ -74,17 +52,8 @@
 @media (max-width: 680px) {
   .user-permission-mobile-nav { color: #a0a0a0; }
 }
-.user-access-avatar { color: #ffffff; background: linear-gradient(135deg, #3d3d3d, #3d3d3d); }
-.user-permission-sidebar { background: #262626; }
-.user-permission-nav-title { color: #a8a8a8; }
 .user-permission-nav-icon { color: #a8a8a8; background: #2a2a2a; border: 1px solid #444444; }
-.user-permission-nav-item .user-permission-nav-label { color: #bdbdbd; }
-.user-permission-nav-item small { color: #aacbd5; background: #202020; }
-.user-permission-nav-item small.is-empty { color: #999999; background: #222222; }
-.user-permission-nav-item:hover { background: #2a2a2a; }
-.user-permission-nav-item.is-active { background: #2a2a2a; border-color: #414d47; }
 .user-permission-nav-item.is-active .user-permission-nav-icon { color: #ffffff; }
-.user-permission-nav-item.is-active .user-permission-nav-label { color: #d9d9d9; }
 .user-panel-heading { background: linear-gradient(180deg, #292929, #2a2a2a); }
 .user-panel-heading h3 { color: #e0e0e0; }
 .user-module-row { background: #2a2a2a; border-color: #434343; }
@@ -97,3 +66,11 @@
 .user-module-row.is-sensitive { border-color: #4a3f40; background: linear-gradient(90deg, #292929, #2a2a2a 60%); }
 .user-module-row.is-sensitive .user-module-controls label:has(input:checked) { border-color: #4d4142; color: #cd7782; }
 .user-module-lock-hint { color: #b18186 !important; }
+
+.user-account-modal-description, .user-create-fields .field small, .user-access-loading { color: #aaa; }
+.user-account-status { color: #a8cfdb; }
+.user-account-status.is-error { color: #d4666e; }
+.user-permission-nav { background: #262626; }
+.user-permission-nav-item { color: #bdbdbd; }
+.user-permission-nav-item:hover { background: #2a2a2a; }
+.user-permission-nav-item.is-active { color: #e0e0e0; background: #2a2a2a; border-color: #414d47; }

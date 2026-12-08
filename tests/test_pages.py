@@ -95,6 +95,12 @@ class PageTests(unittest.TestCase):
         result["body"] = raw_body if binary else raw_body.decode("utf-8")
         return result
 
+    def complete_password_change(self, cookie, password="Personal-pass-42"):
+        response = self.request("/api/auth/change-initial-password", method="POST", cookie=cookie,
+                                body={"password": password, "confirmation": password})
+        self.assertEqual(response["status"], 200, response["body"])
+        return response["headers"]["Set-Cookie"].split(";", 1)[0]
+
     def test_pages_require_a_session(self):
         for path in ("/", "/sacarose", "/producao", "/setores", "/relatorios", "/retornos", "/historico", "/usuarios", "/usuarios/cadastro", "/emitir-posicao-global"):
             with self.subTest(path=path):
@@ -700,6 +706,8 @@ class PageTests(unittest.TestCase):
             self.assertEqual(login['status'], 200)
             self.assertEqual(json.loads(login['body'])['user']['base_unit'], 'RBR')
             cookie = login['headers']['Set-Cookie'].split(';', 1)[0]
+            if role != 'admin':
+                cookie = self.complete_password_change(cookie)
             html = self.request('/', cookie=cookie)['body']
             self.assertIn('data-user-base-unit="RBR"', html)
             self.assertEqual('href="/usuarios"' in html, role == 'admin')
@@ -742,7 +750,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request(f'/api/users/{user_id}/active', role='admin', method='PUT', body={'is_active':True})['status'], 200)
         login = self.request('/api/auth/login', method='POST', body=credentials)
         self.assertEqual(login['status'], 200)
-        cookie = login['headers']['Set-Cookie'].split(';', 1)[0]
+        cookie = self.complete_password_change(login['headers']['Set-Cookie'].split(';', 1)[0])
         self.assertEqual(self.request('/api/auth/me', cookie=cookie)['status'], 200)
         self.assertEqual(self.request(f'/api/users/{user_id}/active', role='admin', method='PUT', body={'is_active':False})['status'], 200)
         self.assertEqual(self.request('/api/auth/me', cookie=cookie)['status'], 401)
@@ -838,6 +846,57 @@ class PageTests(unittest.TestCase):
         denied = self.request("/api/auth/login", method="POST", body={"name": "TestAdmin", "password": "wrong-password"})
         self.assertEqual(denied["status"], 401)
 
+    def test_temporary_password_requires_change_before_pages_and_apis(self):
+        user = {"name": "FirstLogin", "password": "Temporary-pass-42"}
+        created = self.request("/api/users", role="admin", method="POST", body=user)
+        self.assertEqual(created["status"], 201)
+        self.assertTrue(json.loads(created["body"])["user"]["require_password_change"])
+        self.assertEqual(self.request("/alterar-senha")["headers"]["Location"], "/login")
+        endpoint = "/api/auth/change-initial-password"
+        self.assertEqual(self.request(endpoint, method="POST")["status"], 401)
+
+        login = self.request("/api/auth/login", method="POST", body={**user, "remember_me": True})
+        self.assertEqual(json.loads(login["body"])["landing_page"], "/alterar-senha")
+        old_cookie = login["headers"]["Set-Cookie"].split(";", 1)[0]
+        for path in ("/", "/login", "/producao/fertirrigacao"):
+            self.assertEqual(self.request(path, cookie=old_cookie)["headers"]["Location"], "/alterar-senha")
+        for path, method in (("/api/auth/me", "GET"), ("/api/units/PPT", "PUT")):
+            self.assertEqual(self.request(path, method=method, cookie=old_cookie)["status"], 403)
+        html = self.request("/alterar-senha", cookie=old_cookie)["body"]
+        self.assertIn('id="password-confirmation"', html)
+        self.assertNotIn('id="remember-me"', html)
+        self.assertEqual(self.request("/js/login.js", cookie=old_cookie)["status"], 200)
+
+        for password, confirmation in (("short", "short"), (user["password"], user["password"]), ("Personal-pass-42", "Mismatch-42")):
+            response = self.request(endpoint, method="POST", cookie=old_cookie,
+                                    body={"password": password, "confirmation": confirmation})
+            self.assertEqual(response["status"], 400, response["body"])
+
+        new_password = "Personal-pass-42"
+        changed = self.request(endpoint, method="POST", cookie=old_cookie,
+                               body={"password": new_password, "confirmation": new_password})
+        self.assertEqual(changed["status"], 200, changed["body"])
+        self.assertEqual(json.loads(changed["body"])["landing_page"], "/")
+        new_cookie = changed["headers"]["Set-Cookie"]
+        self.assertIn("Max-Age=", new_cookie)
+        new_cookie = new_cookie.split(";", 1)[0]
+        self.assertNotEqual(old_cookie, new_cookie)
+        self.assertEqual(self.request("/api/auth/me", cookie=old_cookie)["status"], 401)
+        self.assertEqual(self.request("/api/auth/me", cookie=new_cookie)["status"], 200)
+        self.assertEqual(self.request(endpoint, method="POST", cookie=new_cookie)["status"], 403)
+        self.assertEqual(self.request("/api/auth/login", method="POST", body=user)["status"], 401)
+        login = self.request("/api/auth/login", method="POST", body={**user, "password": new_password})
+        self.assertEqual(json.loads(login["body"])["landing_page"], "/")
+
+        user_id = json.loads(created["body"])["user"]["id"]
+        reset = self.request(f"/api/users/{user_id}/password", role="admin", method="PUT",
+                             body={"password": "Reset-pass-42"})
+        self.assertEqual(reset["status"], 200)
+        login_cookie = login["headers"]["Set-Cookie"].split(";", 1)[0]
+        self.assertEqual(self.request("/api/auth/me", cookie=login_cookie)["status"], 401)
+        login = self.request("/api/auth/login", method="POST", body={**user, "password": "Reset-pass-42"})
+        self.assertEqual(json.loads(login["body"])["landing_page"], "/alterar-senha")
+
     def test_login_and_its_assets_are_public(self):
         response = self.request("/login")
         self.assertEqual(response["status"], 200)
@@ -887,7 +946,10 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(cookie["samesite"], "Strict")
                 self.assertEqual(cookie["path"], "/")
                 self.assertEqual(response["headers"]["Cache-Control"], "no-store")
-                self.assertNotIn("password", response["body"])
+                self.assertNotIn("Test-password-42", response["body"])
+                user = json.loads(response["body"])["user"]
+                self.assertNotIn("password", user)
+                self.assertNotIn("password_hash", user)
                 with auth_connection() as conn:
                     row = conn.execute("SELECT token_hash, created_at, expires_at FROM sessions WHERE token_hash=?", (token_digest(cookie.value),)).fetchone()
                     self.assertEqual(row["expires_at"] - row["created_at"], lifetime)
@@ -1088,8 +1150,10 @@ class PageTests(unittest.TestCase):
             'production_access': {'enabled': False, 'permissions': {'fill': False}, 'units': []},
         })
         self.assertEqual(response['status'], 201, response['body'])
-        created = json.loads(response['body'])['user']
-        cookie = f"{config.SESSION_COOKIE}={self.db.create_session(created['id'])}"
+        login = self.request('/api/auth/login', method='POST', body={
+            'name':'OnlyReadSacarose', 'password':'Test-password-42'
+        })
+        cookie = self.complete_password_change(login['headers']['Set-Cookie'].split(';', 1)[0])
         self.assertEqual(self.request('/sacarose', cookie=cookie)['status'], 200)
         self.assertEqual(self.request('/', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/setores', cookie=cookie)['status'], 403)
@@ -1105,7 +1169,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request('/api/return-analysis/layouts', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/api/units/PPT', cookie=cookie, method='PUT')['status'], 403)
         login = self.request('/api/auth/login', method='POST', body={
-            'name':'OnlyReadSacarose', 'password':'Test-password-42'
+            'name':'OnlyReadSacarose', 'password':'Personal-pass-42'
         })
         self.assertEqual(json.loads(login['body'])['landing_page'], '/sacarose')
 
@@ -1136,7 +1200,8 @@ class PageTests(unittest.TestCase):
             })
             self.assertEqual(response['status'], 201, response['body'])
             user_id = json.loads(response['body'])['user']['id']
-            cookie = f"{config.SESSION_COOKIE}={self.db.create_session(user_id)}"
+            login = self.request('/api/auth/login', method='POST', body={'name': name, 'password': 'Test-password-42'})
+            cookie = self.complete_password_change(login['headers']['Set-Cookie'].split(';', 1)[0])
             self.assertEqual(self.request('/ctt/equipamentos', cookie=cookie)['status'], 200)
             self.assertEqual(self.request('/', cookie=cookie)['status'], 403)
             self.assertEqual(self.request('/api/front-equipment', cookie=cookie, overrides={'QUERY_STRING': 'unit=PST'})['status'], 200)

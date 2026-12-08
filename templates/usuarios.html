@@ -32,41 +32,34 @@
 {% endblock %}
 {% block modals %}
 <div id="user-create-modal" class="modal-backdrop" hidden>
-  <section class="editor-modal user-create-modal" role="dialog" aria-modal="true" aria-labelledby="user-create-modal-title" aria-describedby="user-create-modal-description">
+  <section class="editor-modal user-account-modal" role="dialog" aria-modal="true" aria-labelledby="user-create-modal-title">
     <header class="modal-header">
-      <div>
-        <span class="modal-kicker">Gerenciamento de usuários</span>
-        <h2 id="user-create-modal-title">Novo usuário</h2>
-        <p id="user-create-modal-description" class="user-create-modal-description">Cadastre a conta e personalize seus acessos em duas etapas.</p>
-      </div>
+      <h2 id="user-create-modal-title">Novo usuário</h2>
       <button class="modal-close" type="button" data-close-modal="user-create-modal" aria-label="Fechar cadastro de usuário">×</button>
     </header>
     {% include "usuario_cadastro.html" %}
   </section>
 </div>
 <div id="user-access-modal" class="modal-backdrop" hidden>
-  <section class="editor-modal user-access-modal" role="dialog" aria-modal="true" aria-labelledby="user-access-modal-title" aria-describedby="user-access-modal-description">
+  <section class="editor-modal user-account-modal" role="dialog" aria-modal="true" aria-labelledby="user-access-modal-title" aria-describedby="user-access-modal-name">
     <header class="modal-header">
-      <span id="user-access-modal-avatar" class="user-access-avatar" aria-hidden="true"></span>
-      <div class="user-access-modal-heading">
-        <span class="modal-kicker">Gerenciamento de acesso</span>
+      <div>
         <h2 id="user-access-modal-title">Permissões do usuário</h2>
-        <p id="user-access-modal-description" class="user-access-modal-description">Selecione o módulo e configure os acessos de <strong id="user-access-modal-name"></strong>.</p>
+        <p id="user-access-modal-name" class="user-account-modal-description"></p>
       </div>
       <button class="modal-close" type="button" data-close-modal="user-access-modal" aria-label="Fechar gerenciamento de acesso">×</button>
     </header>
-    <div class="user-access-modal-body">
-      <p id="user-access-loading" class="access-loading" role="status">Carregando acessos...</p>
-      <form id="user-access-form" class="user-access-form" hidden>
+    <div class="user-account-modal-body">
+      <p id="user-access-loading" class="user-access-loading" role="status">Carregando permissões…</p>
+      <form id="user-access-form" hidden>
         {{ permission_fields("manage") }}
-        <p id="user-access-status" class="user-access-status" role="status" aria-live="polite"></p>
+        <p id="user-access-status" class="user-account-status" role="status"></p>
       </form>
     </div>
     <footer class="modal-footer">
-      <div class="wizard-footer-info"><strong>Permissões por usuário</strong><p>As alterações são aplicadas ao salvar.</p></div>
       <div class="modal-footer-actions">
         <button class="modal-button secondary" type="button" data-close-modal="user-access-modal">Cancelar</button>
-        <button id="user-access-save" class="modal-button save" type="submit" form="user-access-form" disabled>Salvar acessos</button>
+        <button id="user-access-save" class="modal-button save" type="submit" form="user-access-form" disabled>Salvar permissões</button>
       </div>
     </footer>
   </section>

@@ -36,6 +36,7 @@ def handle(req):
                 email=payload.get("email", ""), is_active=payload.get("is_active", True),
                 production_access=payload.get("production_access"),
                 module_access=payload.get("module_access"), actor_id=user["id"],
+                require_password_change=True,
             )
             return req.json(HTTPStatus.CREATED, {"user": created})
 

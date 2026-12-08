@@ -23,6 +23,7 @@ from .auth import (  # noqa: F401
     LOGIN_MAX_FAILURES_PER_IP,
     LOGIN_TRACKED_KEYS_MAX,
     LOGIN_WINDOW_SECONDS,
+    PASSWORD_CHANGE_PATH,
     _auth_cookie,
     _clear_auth_cookie,
     _clear_login_failures,
@@ -96,6 +97,13 @@ def _handle(environ, start_response):
     response = auth_routes.handle(req)
     if response is not None:
         return response
+
+    if req.user and req.user["require_password_change"]:
+        if req.path.startswith("/api/"):
+            return req.error(HTTPStatus.FORBIDDEN, "Defina sua nova senha antes de acessar o sistema.")
+        if not (req.method == "GET" and tuple(req.path.strip("/").split("/")) in PUBLIC_STATIC_FILES):
+            return _redirect(start_response, PASSWORD_CHANGE_PATH)
+        return pages.handle(req)
 
     required = required_permission(req.path, req.method)
     if required and req.user:

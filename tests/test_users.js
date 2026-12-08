@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const moduleKeys = ['dashboard','emission','sacarose','reports','returns','sectors','history','users'];
+const moduleKeys = ['dashboard','emission','sacarose','reports','returns','sectors','history','users','production_fronts'];
+const readOnlyModules = ['emission','reports','history','production_fronts'];
 
 function context(role = 'admin') {
   const elements = new Map();
@@ -15,16 +16,25 @@ function context(role = 'admin') {
       focus() { this.focused = true; }
     });
   }
-  const moduleViews = moduleKeys.filter(key => key !== 'emission').map(key => ({ dataset:{moduleView:key}, checked:true, disabled:false }));
-  const moduleEdits = moduleKeys.filter(key => !['emission','reports','history'].includes(key))
-    .map(key => ({ dataset:{moduleEdit:key}, checked:true, disabled:false }));
+  const moduleViews = moduleKeys.filter(key => key !== 'emission').map(key => ({
+    dataset:{moduleView:key}, checked:false, disabled:false,
+    closest: selector => key === 'production_fronts' && selector === '[data-production-area]' ? {} : null
+  }));
+  const moduleEdits = moduleKeys.filter(key => !readOnlyModules.includes(key))
+    .map(key => ({ dataset:{moduleEdit:key}, checked:false, disabled:false }));
   function mockAccessForm(form) {
     form.dataset = {};
-    const master = {checked:true,disabled:false};
-    const configure = {checked:false,disabled:false};
+    const control = (attribute = '') => ({
+      checked:false, disabled:false,
+      matches: selector => selector.split(', ').includes(`[${attribute}]`),
+      closest: () => null,
+      hasAttribute: () => false
+    });
+    const master = control('data-production-access-enabled');
+    const configure = control('data-production-access-configure');
     const rows = ['PPT','NRD','RBR','PST'].map(unit => {
-      const fill = {checked:true,disabled:false};
-      const summary = {checked:true,disabled:false};
+      const fill = control('data-production-unit-fill');
+      const summary = control('data-production-unit-summary');
       const badge = {hidden:true};
       return {hidden:true,dataset:{productionUnitRow:unit},querySelector(selector) {
         if (selector === '[data-production-unit-fill]') return fill;
@@ -34,8 +44,8 @@ function context(role = 'admin') {
       }, fill, summary};
     });
     const options = rows.map(row => ({value:row.dataset.productionUnitRow,disabled:false}));
-    const picker = {value:'PPT',querySelectorAll:()=>options,get selectedOptions(){return options.filter(option => option.value === this.value);}};
-    const add = {disabled:false};
+    const picker = {...control('data-production-unit-picker'),value:'PPT',querySelectorAll:()=>options,get selectedOptions(){return options.filter(option => option.value === this.value);}};
+    const add = control('data-production-add-unit');
     const empty = {hidden:true};
     const selectors = {
       '[data-production-access-enabled]':master,'[data-production-access-configure]':configure,
@@ -45,6 +55,8 @@ function context(role = 'admin') {
     form.querySelector = selector => {
       const unit = selector.match(/^\[data-production-unit-row="([^"]+)"\]$/);
       if (unit) return rows.find(row => row.dataset.productionUnitRow===unit[1]) || null;
+      const view = selector.match(/^\[data-module-view="([^"]+)"\]$/);
+      if (view) return moduleViews.find(input => input.dataset.moduleView===view[1]) || null;
       const edit = selector.match(/^\[data-module-edit="([^"]+)"\]$/);
       if (edit) return moduleEdits.find(input => input.dataset.moduleEdit===edit[1]) || null;
       return selectors[selector] || null;
@@ -52,8 +64,8 @@ function context(role = 'admin') {
     form.querySelectorAll = selector => {
       if (selector === '[data-production-unit-row]') return rows;
       if (selector === '[data-module-view]') return moduleViews;
+      if (selector === '[data-module-view], [data-module-edit]') return [...moduleViews, ...moduleEdits];
       if (selector.includes('[data-production-unit-fill]')) return [configure,picker,add,...rows.flatMap(row=>[row.fill,row.summary])];
-      if (selector === '[data-production-access-configure], [data-production-unit-picker], [data-production-add-unit], [data-production-unit-fill], [data-production-unit-summary], [data-production-remove-unit]') return [configure,picker,add,...rows.flatMap(row=>[row.fill,row.summary])];
       return [];
     };
     return {master,configure,rows,picker,add};
@@ -69,10 +81,10 @@ function context(role = 'admin') {
     elements.get('#quick-user-role').value = 'analyst';
     elements.get('#quick-user-base-unit').value = 'PPT';
     elements.get('#quick-user-active').value = 'active';
-    production.master.checked = true;
+    production.master.checked = false;
     production.configure.checked = false;
-    moduleViews.forEach(input=>input.checked=input.dataset.moduleView!=='users');
-    moduleEdits.forEach(input=>input.checked=input.dataset.moduleEdit!=='users');
+    moduleViews.forEach(input=>input.checked=false);
+    moduleEdits.forEach(input=>input.checked=false);
   };
   elements.set('#user-create-modal', { hidden: true });
   elements.set('#open-user-create', { focused: false, focus() { this.focused = true; }, listeners: {}, addEventListener(type, handler) { this.listeners[type] = handler; } });
@@ -83,6 +95,7 @@ function context(role = 'admin') {
   const ctx = vm.createContext({
     console: {error() {}},
     currentUser: { id: 1, role },
+    moduleAccess: {},
     window: { location: { search: '', href: 'https://test.invalid/usuarios' }, history: { replaceState() {} } },
     URLSearchParams,
     URL,
@@ -90,17 +103,7 @@ function context(role = 'admin') {
     openModal(id) { elements.get(`#${id}`).hidden = false; },
     closeModal(id) { elements.get(`#${id}`).hidden = true; },
     document: {
-      querySelector(selector) {
-        if (selector === '#production-access-enabled, [data-production-access-enabled]') return productionEnabled;
-        if (selector === '#production-access-fill, [data-production-access-fill]') return productionFill;
-        return elements.get(selector) || null;
-      },
-      querySelectorAll(selector) {
-        if (selector === '[data-production-access-unit]:checked') return productionUnits.filter(input => input.checked);
-        if (selector === '[data-production-access-unit]') return productionUnits;
-        if (selector.includes('[data-production-access-unit]')) return [productionFill, ...productionUnits];
-        return [];
-      }
+      querySelector: selector => elements.get(selector) || null
     },
     apiRequest: async (url, options) => { requests.push({ url, options }); return {}; },
     showToast() {},
@@ -115,7 +118,7 @@ function context(role = 'admin') {
 }
 
 async function main() {
-  const { ctx, elements, requests, productionUnits, mockAccessForm } = context();
+  const { ctx, elements, requests, productionUnits, production, mockAccessForm, moduleViews, moduleEdits } = context();
   const name = elements.get('#quick-user-name');
   const password = elements.get('#quick-user-password');
   const submit = elements.get('#create-user-button');
@@ -135,6 +138,13 @@ async function main() {
   elements.get('#quick-user-base-unit').value = 'RBR';
   elements.get('#quick-user-base-unit').listeners.change({ target: elements.get('#quick-user-base-unit') });
   elements.get('#quick-user-active').value = 'inactive';
+  production.master.checked = true;
+  moduleViews.forEach(input => { input.checked = input.dataset.moduleView !== 'users'; });
+  moduleEdits.forEach(input => { input.checked = input.dataset.moduleEdit !== 'users'; });
+  ctx.syncProductionAccessDisabled(elements.get('#quick-user-form'));
+  const baseRow = productionUnits.find(row => row.dataset.productionUnitRow === 'RBR');
+  baseRow.fill.checked = true;
+  baseRow.summary.checked = true;
   await send();
   assert.equal(requests[0].url, '/api/users');
   assert.equal(requests[0].options.method, 'POST');
@@ -143,7 +153,7 @@ async function main() {
     role: 'coordinator', base_unit: 'RBR', is_active: false,
     production_access: { enabled: true, permissions: { view: true, fill: true, configure: false, summary: true }, units: ['RBR'],
       unit_permissions: {RBR:{view:true,fill:true,summary:true}} },
-    module_access: Object.fromEntries(moduleKeys.map(key => [key, {view:key!=='users', edit:!['emission','reports','history','users'].includes(key)}]))
+    module_access: Object.fromEntries(moduleKeys.map(key => [key, {view:key!=='users', edit:!readOnlyModules.includes(key) && key!=='users'}]))
   });
   assert.equal(name.value, '');
   assert.equal(password.value, '');
@@ -236,14 +246,14 @@ async function main() {
     querySelector(selector) {if (selector === 'summary') return {focus(){}}; return null;} };
   const accessInputs = mockAccessForm(accessForm);
   const configuredModules = Object.fromEntries(
-    ['dashboard','emission','sacarose','reports','returns','sectors','history','users'].map(key => [key, {view:true,edit:!['emission','reports','history'].includes(key)}])
+    moduleKeys.map(key => [key, {view:true,edit:!readOnlyModules.includes(key)}])
   );
   // A edição usa a mesma configuração compartilhada do cadastro.
   const accessModal = {hidden:true};
   const accessLoading = {hidden:true, textContent:''};
   const accessSave = {disabled:false};
   const accessName = {textContent:''};
-  const accessStatus = {textContent:''};
+  const accessStatus = {textContent:'', classList:{add(){},remove(){}}};
   const originalQuerySelector = ctx.document.querySelector;
   ctx.document.querySelector = selector => ({
     '#user-access-modal':accessModal, '#user-access-form':accessForm,
@@ -273,6 +283,21 @@ async function main() {
   assert.deepEqual(JSON.parse(savedAccess.options.body), {access:{modules:configuredModules, production:{enabled:true, permissions:{view:true,fill:false,configure:false,summary:true}, units:['NRD','RBR'],
     unit_permissions:{NRD:{view:true,fill:false,summary:true},RBR:{view:true,fill:false,summary:true}}}}});
   assert.equal(accessModal.hidden, true);
+
+  ctx.currentUser.role = 'analyst';
+  ctx.moduleAccess = {users: {view:true, edit:false}};
+  const navigation = ['data-permission-target', 'data-permission-picker', 'data-production-settings-target'].map(attribute => ({
+    disabled:false, matches: selector => selector.split(', ').includes(`[${attribute}]`)
+  }));
+  const mutation = {disabled:false, matches: () => false};
+  const originalQuerySelectorAll = accessForm.querySelectorAll;
+  accessForm.querySelectorAll = selector => selector === 'input, select, button'
+    ? [...navigation, mutation] : originalQuerySelectorAll(selector);
+  await ctx.openAccessModal({dataset:{userId:'2'}, closest:() => ({dataset:{userBaseUnit:'NRD'},querySelector:() => ({textContent:'Analista'})})});
+  assert.equal(accessSave.hidden, true);
+  assert.equal(mutation.disabled, true);
+  assert(navigation.every(control => !control.disabled));
+
   // Os painéis visuais não recriam campos nem alteram dados ao trocar de módulo.
   const panels = ['reports','ctt','production','emission','sectors','history','users'].map(key =>
     ({dataset:{permissionPanel:key},hidden:key!=='reports'}));
@@ -288,14 +313,13 @@ async function main() {
   const stages = ['identity','permissions'].map(step => ({dataset:{userStep:step},hidden:step!=='identity'}));
   const steps = stages.map(stage => ({dataset:{userStepButton:stage.dataset.userStep},
     classList:{toggle(name,on){this[name]=on;}},setAttribute(){},removeAttribute(){}}));
-  const back = {hidden:true}, next = {hidden:false}, create = {hidden:true}, help = {textContent:''};
+  const back = {hidden:true}, next = {hidden:false}, create = {hidden:true};
   const invalidField = {checkValidity:()=>false,focus(){this.focused=true;},reportValidity(){this.reported=true;}};
   const uiForm = {querySelector(selector) {
     if (selector==='[data-permission-workspace]') return workspace;
     if (selector==='[data-user-step-next]') return next;
     if (selector==='[data-user-step-back]') return back;
     if (selector==='#create-user-button') return create;
-    if (selector==='[data-user-step-help]') return help;
     if (selector==='[data-permission-target="reports"]') return navs[0];
     return null;
   }, querySelectorAll(selector) {

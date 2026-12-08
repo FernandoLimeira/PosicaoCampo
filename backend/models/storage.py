@@ -937,6 +937,7 @@ def _upgrade_user_profile(conn):
     for column, definition in (
         ("email", "TEXT NOT NULL DEFAULT ''"),
         ("base_unit", "TEXT NOT NULL DEFAULT 'PPT'"),
+        ("require_password_change", "INTEGER NOT NULL DEFAULT 0"),
     ):
         if column not in columns:
             conn.execute(f"ALTER TABLE auth.users ADD COLUMN {column} {definition}")
@@ -1011,7 +1012,8 @@ CREATE TABLE IF NOT EXISTS auth.users (
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL,
     email TEXT NOT NULL DEFAULT '',
-    base_unit TEXT NOT NULL DEFAULT 'PPT'
+    base_unit TEXT NOT NULL DEFAULT 'PPT',
+    require_password_change INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS auth.user_module_permissions (

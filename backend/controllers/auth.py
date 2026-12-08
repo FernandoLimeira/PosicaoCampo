@@ -8,6 +8,7 @@ from ..models.production import get_user_access as get_production_user_access
 from ..models.users import get_user_by_session
 from .http import _cookies, _request_is_https
 
+PASSWORD_CHANGE_PATH = "/alterar-senha"
 LOGIN_WINDOW_SECONDS = 5 * 60
 LOGIN_MAX_FAILURES = 10
 LOGIN_MAX_FAILURES_PER_IP = 30
@@ -75,6 +76,9 @@ def _session_user(environ):
     user = get_user_by_session(_cookies(environ).get(SESSION_COOKIE))
     if not user:
         return None
+    if user["require_password_change"]:
+        user["home_path"] = PASSWORD_CHANGE_PATH
+        return user
     try:
         user["module_access"] = get_module_access(int(user["id"]))
         user["production_access"] = get_production_user_access(int(user["id"]))

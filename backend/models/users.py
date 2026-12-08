@@ -16,7 +16,8 @@ from .production import (
 from .security import hash_password, new_session_token, token_digest, verify_password
 from .storage import ALL_USER_REFERENCES, auth_connection, connection
 
-USER_COLUMNS = "id, name, role, is_active, created_at, email, base_unit"
+USER_FIELDS = ("id", "name", "role", "is_active", "created_at", "email", "base_unit", "require_password_change")
+USER_COLUMNS = ", ".join(USER_FIELDS)
 _DUMMY_PASSWORD_HASH = hash_password("__invalid_user_timing_guard__")
 
 
@@ -24,15 +25,19 @@ def _validate_credentials(name: str, password: str) -> tuple[str, str]:
     cleaned_name = name.strip()
     if not cleaned_name:
         raise ValueError("Informe o nome do usuário.")
-    if password == "":
+    if not password:
         raise ValueError("Informe a senha.")
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise ValueError(f"A senha deve ter pelo menos {MIN_PASSWORD_LENGTH} caracteres.")
+    _validate_password(password)
     if len(cleaned_name) > 80:
         raise ValueError("O nome do usuário deve ter no máximo 80 caracteres.")
+    return cleaned_name, password
+
+
+def _validate_password(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"A senha deve ter pelo menos {MIN_PASSWORD_LENGTH} caracteres.")
     if len(password) > 256:
         raise ValueError("A senha deve ter no máximo 256 caracteres.")
-    return cleaned_name, password
 
 
 def _user_payload(row: sqlite3.Row) -> dict[str, Any]:
@@ -44,12 +49,14 @@ def _user_payload(row: sqlite3.Row) -> dict[str, Any]:
         "created_at": int(row["created_at"] or 0),
         "email": row["email"] or "",
         "base_unit": row["base_unit"] if row["base_unit"] in ALLOWED_UNIT_CODES else "PPT",
+        "require_password_change": bool(row["require_password_change"]),
     }
 
 
 def create_user(name: str, password: str, *, role: str = ROLE_USER,
                 base_unit: str = "PPT", email: str = "", is_active: bool = True,
-                production_access: Any = None, module_access: Any = None, actor_id: int | None = None) -> dict[str, Any]:
+                production_access: Any = None, module_access: Any = None, actor_id: int | None = None,
+                require_password_change: bool = False) -> dict[str, Any]:
     cleaned_name, password = _validate_credentials(name, password)
     if not isinstance(role, str) or role not in ALLOWED_ROLES:
         raise ValueError("Nível de acesso inválido.")
@@ -76,8 +83,11 @@ def create_user(name: str, password: str, *, role: str = ROLE_USER,
             validate_delegated_grants(conn, actor_id, permissions or {}, access)
         try:
             cursor = conn.execute(
-                "INSERT INTO users (name, password_hash, role, is_active, created_at, email, base_unit) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (cleaned_name, hash_password(password), role, int(is_active), now, email, base_unit),
+                """INSERT INTO users
+                   (name, password_hash, role, is_active, created_at, email, base_unit, require_password_change)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (cleaned_name, hash_password(password), role, int(is_active), now, email, base_unit,
+                 int(require_password_change)),
             )
         except sqlite3.IntegrityError as exc:
             raise ValueError("Este nome de usuário já está cadastrado.") from exc
@@ -118,7 +128,8 @@ def create_or_update_admin(name: str, password: str) -> dict[str, Any]:
 
         # O utilitário recupera esta conta, sem rebaixar outros administradores.
         conn.execute(
-            "UPDATE users SET name = ?, password_hash = ?, role = 'admin', is_active = 1 WHERE id = ?",
+            """UPDATE users SET name = ?, password_hash = ?, role = 'admin', is_active = 1,
+               require_password_change = 0 WHERE id = ?""",
             (cleaned_name, password_hash, user_id),
         )
 
@@ -202,21 +213,19 @@ def set_user_active(user_id: int, is_active: bool, current_user_id: int) -> dict
 
 
 def reset_user_password(user_id: int, password: str, current_user_id: int) -> None:
-    if password == "":
+    if not password:
         raise ValueError("Informe a nova senha.")
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise ValueError(f"A senha deve ter pelo menos {MIN_PASSWORD_LENGTH} caracteres.")
-    if len(password) > 256:
-        raise ValueError("A senha deve ter no máximo 256 caracteres.")
+    _validate_password(password)
     password_hash = hash_password(password)
     with auth_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         _editable_user(conn, user_id, current_user_id)
-        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+        conn.execute("UPDATE users SET password_hash = ?, require_password_change = 1 WHERE id = ?",
+                     (password_hash, user_id))
         conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
 
-def authenticate_user(name: str, password: str) -> dict[str, Any] | None:
+def _authenticated_row(name: str, password: str) -> sqlite3.Row | None:
     cleaned_name = str(name or "").strip()
     password = str(password or "")
     if not cleaned_name or len(cleaned_name) > 80 or len(password) > 256:
@@ -235,27 +244,48 @@ def authenticate_user(name: str, password: str) -> dict[str, Any] | None:
     password_ok = verify_password(password, row["password_hash"])
     if not bool(row["is_active"]) or not password_ok:
         return None
-    return _user_payload(row)
+    return row
 
 
-def create_session(user_id: int, *, remember_me: bool = False, replace_token: str | None = None) -> str:
+def authenticate_user(name: str, password: str) -> dict[str, Any] | None:
+    row = _authenticated_row(name, password)
+    return _user_payload(row) if row else None
+
+
+def login_user(name: str, password: str, *, remember_me: bool, replace_token: str | None) -> tuple[dict, str] | None:
+    row = _authenticated_row(name, password)
+    if row is None:
+        return None
+    token = create_session(row["id"], remember_me=remember_me, replace_token=replace_token,
+                           expected_password_hash=row["password_hash"])
+    return _user_payload(row), token
+
+
+def create_session(user_id: int, *, remember_me: bool = False, replace_token: str | None = None,
+                   expected_password_hash: str | None = None) -> str:
     if not isinstance(remember_me, bool):
         raise ValueError("Lembrar de mim deve ser verdadeiro ou falso.")
+    with auth_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        account = conn.execute("SELECT password_hash FROM users WHERE id = ? AND is_active = 1", (user_id,)).fetchone()
+        # A senha pode ter mudado entre a validação e o início da transação.
+        if not account or (expected_password_hash is not None and account["password_hash"] != expected_password_hash):
+            raise ValueError("Conta indisponível para autenticação.")
+        if replace_token:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_digest(replace_token),))
+        return _replace_user_session(conn, user_id, remember_me)
+
+
+def _replace_user_session(conn: sqlite3.Connection, user_id: int, remember_me: bool) -> str:
     token = new_session_token()
     now = int(time.time())
     lifetime = REMEMBER_SESSION_TTL_SECONDS if remember_me else SESSION_TTL_SECONDS
-    with auth_connection() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        if not conn.execute("SELECT 1 FROM users WHERE id = ? AND is_active = 1", (user_id,)).fetchone():
-            raise ValueError("Conta indisponível para autenticação.")
-        conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
-        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
-        if replace_token:
-            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_digest(replace_token),))
-        conn.execute(
-            "INSERT INTO sessions (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)",
-            (user_id, token_digest(token), now + lifetime, now),
-        )
+    conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+    conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    conn.execute(
+        "INSERT INTO sessions (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)",
+        (user_id, token_digest(token), now + lifetime, now),
+    )
     return token
 
 
@@ -266,8 +296,8 @@ def get_user_by_session(token: str | None) -> dict[str, Any] | None:
     digest = token_digest(token)
     with auth_connection() as conn:
         row = conn.execute(
-            """
-            SELECT users.id, users.name, users.role, users.is_active, users.created_at, users.email, users.base_unit
+            f"""
+            SELECT {", ".join(f"users.{field}" for field in USER_FIELDS)}
             FROM sessions
             JOIN users ON users.id = sessions.user_id
             WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.is_active = 1
@@ -277,6 +307,30 @@ def get_user_by_session(token: str | None) -> dict[str, Any] | None:
         if not row:
             return None
         return _user_payload(row)
+
+
+def change_initial_password(token: str, password: str) -> tuple[dict, str, bool]:
+    _validate_password(password)
+    with auth_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT users.id, users.password_hash, sessions.expires_at - sessions.created_at AS lifetime
+               FROM sessions JOIN users ON users.id = sessions.user_id
+               WHERE sessions.token_hash = ? AND sessions.expires_at > ?
+                 AND users.is_active = 1 AND users.require_password_change = 1""",
+            (token_digest(token), int(time.time())),
+        ).fetchone()
+        if not row:
+            raise PermissionError("A sessão de troca de senha expirou. Entre novamente.")
+        if verify_password(password, row["password_hash"]):
+            raise ValueError("Escolha uma senha diferente da provisória.")
+        user_id = row["id"]
+        conn.execute("UPDATE users SET password_hash = ?, require_password_change = 0 WHERE id = ?",
+                     (hash_password(password), user_id))
+        remember_me = row["lifetime"] > SESSION_TTL_SECONDS
+        new_token = _replace_user_session(conn, user_id, remember_me)
+        user = conn.execute(f"SELECT {USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+        return _user_payload(user), new_token, remember_me
 
 
 def delete_session(token: str | None) -> None:

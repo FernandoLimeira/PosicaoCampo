@@ -15,6 +15,11 @@ from backend import config
 from backend.models import database as db, storage
 from backend.models.security import hash_password, token_digest
 
+USER_PROFILE_COLUMNS = (
+    ",\n    email TEXT NOT NULL DEFAULT '',\n    base_unit TEXT NOT NULL DEFAULT 'PPT',"
+    "\n    require_password_change INTEGER NOT NULL DEFAULT 0"
+)
+
 
 class DatabaseTests(unittest.TestCase):
     def test_harvest_status_keeps_its_group_in_position_and_sacarose(self):
@@ -175,7 +180,7 @@ class DatabaseTests(unittest.TestCase):
                 if not layouts and "return_analysis_" in statement:
                     continue
                 # A base legada anterior não possui os campos novos de perfil.
-                statement = statement.replace(",\n    email TEXT NOT NULL DEFAULT '',\n    base_unit TEXT NOT NULL DEFAULT 'PPT'", "")
+                statement = statement.replace(USER_PROFILE_COLUMNS, "")
                 conn.execute(statement.replace("auth.", ""))
             from backend.models.front_notes import initialize_front_notes
             initialize_front_notes(conn)
@@ -401,7 +406,7 @@ class DatabaseTests(unittest.TestCase):
 
     def test_existing_pair_gets_additive_profile_upgrade_without_losing_accounts(self):
         # Simula o par já separado da versão anterior, sem os campos de perfil.
-        old_schema = storage.SCHEMA_SQL.replace(",\n    email TEXT NOT NULL DEFAULT '',\n    base_unit TEXT NOT NULL DEFAULT 'PPT'", "")
+        old_schema = storage.SCHEMA_SQL.replace(USER_PROFILE_COLUMNS, "")
         with patch.object(storage, 'SCHEMA_SQL', old_schema), patch.object(storage, '_upgrade_user_profile'):
             storage.initialize_databases()
         password_hash = hash_password('Original-pass-42')
@@ -419,6 +424,7 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM pragma_table_info('users') WHERE name IN ('email','base_unit')").fetchone()[0], 2)
         self.assertEqual(db.authenticate_user('Original', 'Original-pass-42')['id'], 42)
         self.assertEqual(db.get_user_by_session('original-session')['base_unit'], 'PPT')
+        self.assertFalse(db.get_user_by_session('original-session')['require_password_change'])
         with storage.connection() as conn:
             storage.check_integrity(conn)
 
