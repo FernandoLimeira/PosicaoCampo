@@ -614,6 +614,7 @@ def _create_production_tables(conn):
             cycle_stage_at INTEGER,
             cycle_check_at INTEGER,
             cycle_tractors INTEGER,
+            parked_front_id INTEGER,
             created_by INTEGER,
             updated_by INTEGER,
             created_at INTEGER NOT NULL,
@@ -806,7 +807,7 @@ def _upgrade_operational_schema(conn):
     _upgrade_fert_equipment_status(conn)
     fleet_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_equipment)")}
     for column, kind in (("cycle_stage", "TEXT NOT NULL DEFAULT ''"), ("cycle_stage_at", "INTEGER"),
-                         ("cycle_check_at", "INTEGER"), ("cycle_tractors", "INTEGER"),
+                         ("cycle_check_at", "INTEGER"), ("cycle_tractors", "INTEGER"), ("parked_front_id", "INTEGER"),
                          ("gas_tank_capacity", "REAL"), ("gas_tank_unit", "TEXT")):
         if column not in fleet_columns:
             conn.execute(f"ALTER TABLE main.production_fert_equipment ADD COLUMN {column} {kind}")
@@ -1349,6 +1350,7 @@ CREATE TABLE IF NOT EXISTS production_fert_equipment (
     cycle_stage_at INTEGER,
     cycle_check_at INTEGER,
     cycle_tractors INTEGER,
+    parked_front_id INTEGER,
     created_by INTEGER,
     updated_by INTEGER,
     created_at INTEGER NOT NULL,

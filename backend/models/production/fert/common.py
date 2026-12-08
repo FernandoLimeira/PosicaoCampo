@@ -198,6 +198,7 @@ def equipment_payload(row: sqlite3.Row, catalog: StatusCatalog) -> dict[str, Any
         "gas_updated_at": int(row["gas_updated_at"] or 0), "gas_updated_by": row["gas_by_name"],
         "cycle_stage": row["cycle_stage"] or "", "cycle_stage_at": int(row["cycle_stage_at"] or 0),
         "cycle_check_at": row["cycle_check_at"], "cycle_tractors": row["cycle_tractors"],
+        "parked_front_id": row["parked_front_id"],
     }
 
 

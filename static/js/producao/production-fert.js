@@ -369,7 +369,7 @@ function fertStageText(item) {
 
 // Tratores da equipe no card da frente: clique abre a ficha para mudar a situação. Só os que estão
 // operando ou disponíveis entram no rendimento (e nos CVs necessários).
-function fertLaneTractorsHtml(front, editable, byId, atStation = '') {
+function fertLaneTractorsHtml(front, editable, byId, atStation = '', outOfService = '') {
   const tractors = front.tractors.map(id => byId.get(id)).filter(Boolean);
   const chips = tractors.map(item => {
     const counts = item.working;
@@ -379,8 +379,19 @@ function fertLaneTractorsHtml(front, editable, byId, atStation = '') {
   }).join('');
   return `<div class="fert-lane-team"><span>Tratores <b>${front.calc.tractors}</b>${tractors.length > front.calc.tractors ? ` de ${tractors.length}` : ''}</span>
     ${chips || '<em>nenhum trator: clique na frente para escolher</em>'}
-    ${atStation ? `<div class="fert-station"><span>CVs · Abastecimento no posto</span><div class="fert-stop-cvs">${atStation}</div></div>` : ''}
+    ${fertCvGroupHtml('CVs · Abastecimento no posto', atStation)}
+    ${fertCvGroupHtml('CVs fora de operação', outOfService, ' is-off')}
   </div>`;
+}
+
+function fertCvGroupHtml(label, chips, tone = '') {
+  return chips ? `<div class="fert-station${tone}"><span>${label}</span><div class="fert-stop-cvs">${chips}</div></div>` : '';
+}
+
+function fertInactiveCvHtml(item) {
+  const label = `CV ${item.prefix} · ${item.status_name || 'Situação não informada'}`;
+  return `<button type="button" class="fert-cv fert-cycle-cv ${item.working ? 'is-idle' : 'is-out-of-service'}" data-fert-cv="${item.id}"
+    title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${escapeHtml(item.prefix)}</button>`;
 }
 
 function fertDispatchButton(front) {
@@ -464,6 +475,22 @@ function renderFertCycle() {
   const now = new Date();
   const stages = fertCycleStages();
   const lanes = fertCycleLanes(now, byId);
+  const frontIds = new Set(lanes.map(({ front }) => front.service_front_id));
+  const assignedTrucks = new Map(lanes.flatMap(({ front }) => front.trucks.map(id => [id, front.service_front_id])));
+  const outOfServiceByFront = new Map();
+  const unassignedTrucks = [];
+  for (const item of fertData.equipment) {
+    if (item.kind !== 'truck') continue;
+    const front = assignedTrucks.get(item.id);
+    if (item.working && front !== undefined) continue;
+    const parked = front ?? item.parked_front_id;
+    if (!item.working && frontIds.has(parked)) {
+      if (!outOfServiceByFront.has(parked)) outOfServiceByFront.set(parked, []);
+      outOfServiceByFront.get(parked).push(item);
+    } else {
+      unassignedTrucks.push(item);
+    }
+  }
   const counts = new Map(stages.map(({ key }) => [key, 0]));
   for (const { positions } of lanes) {
     for (const { stageKey } of positions.trucks) counts.set(stageKey, counts.get(stageKey) + 1);
@@ -481,13 +508,15 @@ function renderFertCycle() {
   const stageCards = stages.filter(({ key }) => counts.get(key) > 0).map(({ key, name, phase, color }) =>
     `<div class="fert-cycle-count ${FERT_CYCLE_STAGES[phase][1]}${fertStageColorClass(color)}"><i aria-hidden="true"></i><strong>${counts.get(key)}</strong><span>${escapeHtml(name)}</span></div>`).join('');
   box.innerHTML = `${stageCards ? `<div class="fert-cycle-counts" data-fert-track-scroll="${fertData.unit}/stages">${stageCards}</div>` : ''}
-    <div class="fert-lanes">${lanes.map(({ front, positions }) => {
+    <div class="fert-lanes">${fertCvGroupHtml('CVs sem frente', unassignedTrucks.map(fertInactiveCvHtml).join(''), ' is-unassigned')}
+    ${lanes.map(({ front, positions }) => {
       const calc = front.calc;
       const missing = [!front.base && 'a base', front.radius_km === null && 'o raio', front.flow_m3_ha === null && 'a vazão',
         front.orders.missing_order && `a O.S. (${front.orders.missing_order} não está aberta)`].filter(Boolean);
       const tone = calc.balance === null ? '' : calc.balance < 0 ? ' is-short' : calc.balance > 0 ? ' is-over' : ' is-ok';
       const chipsAt = stage => positions.trucks.filter(item => item.stage === stage).map(item => chip(item, front)).join('');
       const atStation = chipsAt('refueling');
+      const outOfService = (outOfServiceByFront.get(front.service_front_id) || []).map(fertInactiveCvHtml).join('');
       const waitingUnload = chipsAt('waiting_unload');
       // Topo da frente: nome e receita; logo abaixo rota, ciclo e a necessidade de CVs.
       const head = `<header class="fert-lane-head">
@@ -497,7 +526,7 @@ function renderFertCycle() {
             ${calc.cycle_h !== null ? `<span>ciclo ${fertNumber(calc.cycle_h, 2)} h · saída a cada ${calc.interval_min !== null ? `${fertNumber(calc.interval_min, 0)} min` : '—'}</span>` : ''}
             <span class="fert-lane-need">necessidade <b>${calc.trucks_needed ?? '—'}</b> CVs · alocados <b>${calc.trucks}</b></span>
             ${(() => { const send = fertSendInfo(front, now); return `<span class="fert-lane-send ${send.tone}">${escapeHtml(send.text)}</span>`; })()}</div>
-          ${fertLaneTractorsHtml(front, editable, byId, atStation)}
+          ${fertLaneTractorsHtml(front, editable, byId, atStation, outOfService)}
         </header>
         ${missing.length ? `<p class="fert-col-warn">Falta ${escapeHtml(missing.join(', '))}: clique na frente para ${editable ? 'configurar' : 'ver'}.</p>` : ''}`;
       const open = `data-fert-front-open="${front.service_front_id}" tabindex="0" title="Clique para ver os detalhes da ${escapeHtml(front.name)}"`;

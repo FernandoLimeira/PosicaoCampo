@@ -213,11 +213,19 @@ class FertTests(unittest.TestCase):
         cv = next(item for item in overview["equipment"] if item["prefix"] == "615")
         self.assertEqual((cv["status"], cv["status_name"], cv["working"], cv["status_changed_by"], cv["front"]),
                          (self.WET, "Solo úmido", False, "Analista", None))
+        self.assertEqual(cv["parked_front_id"], ft54["service_front_id"])
+        self.assertIsNone(next(item for item in overview["equipment"] if item["id"] == workshop)["parked_front_id"])
         self.assertEqual((overview["fleet"]["truck"]["by_status"][self.WET], overview["fleet"]["truck"]["out"]), (1, 2))  # + o 621 parado
         self.assertIn(self.WET, [item["code"] for item in overview["statuses"]])
         details = [item["detail"] for item in overview["events"] if item["prefix"] == "615"]
         self.assertIn("Em atividade → Solo úmido", details)
         self.assertIn("Saiu da FT.54 (solo úmido)", details)
+        stopped = fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "truck", "status": self.STOPPED,
+                                                            "work_date": DAY}, equipment_id=trucks[1], partial=True)
+        self.assertEqual(stopped["parked_front_id"], cv["parked_front_id"])
+        back = fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "truck", "status": self.FREE,
+                                                         "work_date": DAY}, equipment_id=trucks[1], partial=True)
+        self.assertIsNone(back["parked_front_id"])
         with self.assertRaisesRegex(ValueError, "621 está em parado"):
             self.allocate(workshop, 0)
         released = fert.save_fert_equipment(self.user["id"], {"unit_code": "NRD", "kind": "truck",

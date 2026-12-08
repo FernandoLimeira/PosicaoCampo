@@ -79,9 +79,14 @@ test('mantém a rota, destaca o posto e exibe apenas cards de etapas com CVs', a
     cycle_colors: { violet: 'Roxo' },
     cycle_stages: [...ctx.fertCycleStages(), { key: 'operation-1', name: 'Conferência da carga', phase: 'loaded', color: 'violet' }],
     equipment: ['loaded', 'loaded', 'empty', 'refueling', 'operation-1', 'loading', 'unloading', 'waiting_unload'].map((cycle_stage, index) => ({
-      id: index + 1, prefix: String(612 + index), working: true, cycle_stage, cycle_stage_at: at(30) })),
+      id: index + 1, prefix: String(612 + index), kind: 'truck', working: true, cycle_stage, cycle_stage_at: at(30) })),
   };
   ctx.overview.equipment.push({ id: 9, kind: 'tractor', working: true, prefix: '4280', status_name: 'Em atividade' });
+  ctx.overview.equipment.push(
+    { id: 10, kind: 'truck', working: false, prefix: '621', status_name: 'Parado', parked_front_id: 54 },
+    { id: 11, kind: 'truck', working: false, prefix: '623', status_name: 'Manutenção' },
+    { id: 12, kind: 'truck', working: true, prefix: '624', status_name: 'Aguardando atividade' },
+  );
   vm.runInContext('fertData = overview;', ctx);
   ctx.renderFertCycle();
   assert.match(box.innerHTML, /aria-pressed="false"/);
@@ -91,6 +96,9 @@ test('mantém a rota, destaca o posto e exibe apenas cards de etapas com CVs', a
   assert.match(box.innerHTML, /fert-cycle-count is-loaded fert-color-violet[^]*<strong>1<\/strong><span>Conferência da carga/);
   assert.match(box.innerHTML, /<strong>1<\/strong><span>Abastecimento no posto/);
   assert.match(box.innerHTML, /class="fert-lane-team"><span>Tratores <b>1<\/b><\/span>\s*<button[^]*?data-fert-cv="9"[^]*?<\/button>\s*<div class="fert-station"><span>CVs · Abastecimento no posto<\/span>[^]*?data-fert-cv="4"/);
+  assert.match(box.innerHTML, /CVs sem frente[^]*?data-fert-cv="11"[^]*?data-fert-cv="12"/);
+  assert.match(box.innerHTML, /fert-lane-team[^]*?data-fert-cv="4"[^]*?CVs fora de operação[^]*?data-fert-cv="10"[^]*?<\/header>/);
+  assert.equal((box.innerHTML.match(/data-fert-cv="10"/g) || []).length, 1);
   assert.match(box.innerHTML, /fert-stop is-base[^]*data-fert-cv="6"[^]*fert-road[^]*fert-stop is-front[^]*data-fert-cv="7"/);
   assert.match(box.innerHTML, /fert-unload-queue[^]*?is-waiting-unload[^]*?data-fert-cv="8"/);
   ctx.overview.equipment[3].cycle_stage = 'loading';

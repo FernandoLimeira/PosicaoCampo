@@ -1358,6 +1358,8 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-station { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 8px; border-radius: 7px; background: var(--cv-refueling-soft); }
 .fert-station > span { color: var(--ink); font-size: 11px; font-weight: 800; }
 .fert-station .fert-stop-cvs { margin-top: 0; }
+.fert-station.is-off { background: var(--status-stop-soft); }
+.fert-station.is-unassigned { justify-self: start; background: var(--data-alternate); }
 .fert-road { display: grid; align-content: center; gap: 6px; min-width: 0; padding: 4px 0; }
 .fert-track { min-width: 0; padding: 4px 8px; border-radius: 12px; }
 .fert-track.is-go { background: linear-gradient(90deg, var(--cv-loaded-soft), #d2ecdf); }
@@ -1379,6 +1381,7 @@ button.pdash-note { padding: 2px 0; border: 0; background: transparent; color: v
 .fert-cv.is-waiting-unload { background: var(--cv-waiting-unload); }
 .fert-cv.is-empty { background: var(--cv-empty); }
 .fert-cv.is-refueling { background: var(--cv-refueling); }
+.fert-cv.is-out-of-service { background: #85414b; }
 @media (max-width: 760px) {
   .fert-route { grid-template-columns: 1fr; }
 }

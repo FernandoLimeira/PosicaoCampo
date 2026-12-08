@@ -105,15 +105,18 @@ def _create(conn: sqlite3.Connection, data: dict[str, Any], user_id: int, now: i
 
 
 def _release_from_plans(conn: sqlite3.Connection, unit: str, work_date: str, item: dict[str, Any], reason: str,
-                        user_id: int) -> None:
+                        user_id: int) -> int | None:
     """CV fora de operação (grupo Solo úmido ou Parado) ou equipamento excluído sai da frente do dia."""
     names = front_names(conn)
+    previous_front = None
     for front, plan in read_plans(conn, unit, work_date).items():
         if item["id"] in plan_equipment(plan):
             write_plan(conn, unit, work_date, front, without_equipment(plan, {item["id"]}), user_id)
             set_stage(conn, item["id"], "")
             log_event(conn, unit, work_date, user_id, item, "release",
                       f"Saiu da {names.get(front, front)} ({reason.lower()})")
+            previous_front = front
+    return previous_front
 
 
 def _update(conn: sqlite3.Connection, data: dict[str, Any], equipment_id: int, user_id: int, now: int) -> None:
@@ -159,8 +162,13 @@ def _update(conn: sqlite3.Connection, data: dict[str, Any], equipment_id: int, u
         detail = f"{catalog.info(before['status'])['name']} → {catalog.info(status)['name']}"
         log_event(conn, unit, data["work_date"], user_id, item, "status", f"{detail} · {data['notes']}" if data["notes"] else detail)
         # Fora de operação: o trator fica na frente (sem contar); o CV volta para a alocação.
-        if not catalog.working(status) and data["kind"] == "truck":
-            _release_from_plans(conn, unit, data["work_date"], item, catalog.info(status)["name"], user_id)
+        if data["kind"] == "truck":
+            if catalog.working(status):
+                conn.execute("UPDATE production_fert_equipment SET parked_front_id=NULL WHERE id=?", (equipment_id,))
+            else:
+                previous_front = _release_from_plans(conn, unit, data["work_date"], item, catalog.info(status)["name"], user_id)
+                if previous_front is not None:
+                    conn.execute("UPDATE production_fert_equipment SET parked_front_id=? WHERE id=?", (previous_front, equipment_id))
 
 
 def save_fert_equipment(user_id: int, payload: Any, *, equipment_id: int | None = None, partial: bool = False) -> dict[str, Any]:
