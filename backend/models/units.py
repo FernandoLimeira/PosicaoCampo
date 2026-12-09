@@ -13,6 +13,7 @@ from typing import Any
 from .constants import ALLOWED_UNIT_CODES, MAX_SECTOR_LENGTH, METRIC_DEFINITIONS, UNIT_DEFINITIONS, WEIGHING_BATCH_KEY
 from .field_statuses import custom_field_statuses
 from .storage import connection, validate_actor
+from .weighings import WeighingBatchConflictError
 from ..services.field_status import field_status, field_unit_border
 from ..services.front_identifiers import position_front_key, standardize_rain_labels
 from ..services.operational_shifts import shift_at, shift_period
@@ -22,10 +23,6 @@ class UnitConflictError(Exception):
     def __init__(self, current: dict[str, Any]):
         super().__init__("Esta unidade foi atualizada por outro usuário.")
         self.current = current
-
-
-class WeighingBatchConflictError(Exception):
-    pass
 
 
 _NUMBER_RE = re.compile(r"\s*(-?[\d.,]+)")
@@ -528,6 +525,8 @@ def save_unit(
             current_batch = conn.execute("SELECT value FROM schema_info WHERE key=?", (WEIGHING_BATCH_KEY,)).fetchone()
             if not current_batch or current_batch["value"] != atr_batch_id:
                 raise WeighingBatchConflictError("O SELECT mudou durante a gravação. Confira o ATR no novo fechamento.")
+            if not conn.execute("SELECT 1 FROM field_weighings WHERE unit_code=? LIMIT 1", (code,)).fetchone():
+                raise WeighingBatchConflictError("A pesagem da unidade foi apagada. Atualize os dados antes de salvar.")
         row = conn.execute(
             """
             SELECT u.data_json, u.version, u.updated_at, users.name AS updated_by_name

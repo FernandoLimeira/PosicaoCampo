@@ -75,6 +75,7 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
 .dashboard-heading-actions {
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 14px;
@@ -106,6 +107,9 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
 .dashboard-import-button { display: inline-flex; align-items: center; cursor: pointer; background: #ffffff; color: var(--green); }
 .dashboard-import-button:hover { color: #ffffff; }
 .dashboard-import-button.is-busy { opacity: .6; pointer-events: none; }
+.dashboard-delete-button { border-color: var(--red); background: var(--surface); color: var(--red); }
+.dashboard-delete-button:hover:not(:disabled) { border-color: var(--red); background: var(--red-soft); }
+.dashboard-delete-button:disabled { opacity: .6; cursor: wait; }
 
 .units-grid {
   width: var(--content-max);

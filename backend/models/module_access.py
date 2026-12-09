@@ -275,7 +275,7 @@ def required_permission(path: str, method: str):
         return (("dashboard", "emission"), "view")
     if path == "/api/field-harvest-statuses" and method == "POST":
         return (("dashboard",), "edit")
-    if path == "/api/weighings/import" and method == "POST":
+    if path == "/api/weighings/import" and method in {"POST", "DELETE"}:
         return (("dashboard",), "edit")
     if path == "/api/weighings/summary" and method == "GET":
         return (("dashboard", "emission"), "view")

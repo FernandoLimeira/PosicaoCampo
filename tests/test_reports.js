@@ -177,6 +177,29 @@ async function main() {
   assert.match(nrdOverview, /Visão geral · NRD/);
   assert.match(nrdOverview, /class="mr-kpi is-yellow"><small>Indústria<\/small><strong>1\.100 <em>t\/h<\/em><\/strong><\/article><article class="mr-kpi is-green"><small>Moagem no turno/);
   assert.match(nrdOverview, /Processado no dia<\/small><strong>880 /);
+
+  const deletion = context('?unit=NRD');
+  loadScripts(deletion.ctx, pageScripts('/'), withoutInitializeApp);
+  deletion.ctx.setupEvents();
+  vm.runInContext("weighingSummary = { units: [{ code: 'NRD', imported_loads: 2, batch_id: 'current' }] };", deletion.ctx);
+  deletion.ctx.renderDashboard();
+  const deleteButton = deletion.elements.get('#dashboard-delete-weighings');
+  assert.equal(deleteButton.hidden, false);
+  const deleteRequests = [];
+  deletion.ctx.apiRequest = async (path, options) => {
+    deleteRequests.push([path, options?.method, options?.body]);
+    return options?.method === 'DELETE' ? { removed: 2 } : { units: [] };
+  };
+  deletion.ctx.askConfirmation = async () => false;
+  await deleteButton.listeners.click({ currentTarget: deleteButton });
+  assert.equal(deleteRequests.length, 0);
+  deletion.ctx.askConfirmation = async options => {
+    assert.match(options.title, /NRD/);
+    return true;
+  };
+  await deleteButton.listeners.click({ currentTarget: deleteButton });
+  assert.deepEqual(deleteRequests[0], ['/api/weighings/import', 'DELETE', '{"unit":"NRD","batch_id":"current"}']);
+  assert.equal(deleteButton.hidden, true);
   assert.match(nrdOverview, /Balança até 17\/11/);
   assert.doesNotMatch(nrdOverview, /PPT|1\.500|data-overview-unit/);
   refresh.ctx.setReportUnit('PPT');
@@ -296,10 +319,12 @@ async function main() {
   const global = ['PPT', 'NRD', 'RBR', 'PST'].map(code => ({ ...unit, code }));
   // A emissão global usa o layout aprovado (720 px de referência, escala 2,5x)
   // e desenha cada unidade em globalDrawCard.
+  const drawGlobalCard = standalone.globalDrawCard;
   standalone.globalDrawCard = (ctx, layout, unit) => drawn.push({ code: unit.code, layout });
   const globalImage = await standalone.generateReportImageBlob(global);
   assert.equal(globalImage.width, 1800);
   assert.deepEqual(drawn.map(item => item.code).sort(), ['NRD', 'PPT', 'PST', 'RBR']);
+  standalone.globalDrawCard = drawGlobalCard;
   await assert.rejects(standalone.generateReportImageBlob([unit]), /quatro unidades/);
 
   // Dados da imagem "Troca de Turno CTT": a balança substitui o digitado; sem pesagem, vale o digitado.
@@ -312,8 +337,15 @@ async function main() {
     { front: '05', from_unit: 'PPT', to_unit: 'RBR', loads: 3, tons: 98 }],
     units: [{ code: 'PPT', loads_day: 300, milling_shift_tph: 846.6, delivery_shift_tph: 818, stock_loads: 48,
       milling_last3h_tph: 832, delivery_last3h_tph: 878, atr: 118.64, milling_day_t: 11763, milling_projection_t: 18822,
-      fronts: [{ front: '02', atr: 121.06 }], received: [{ front: '19', home_unit: 'NRD', atr: 127.91 }] }] };
+      fronts: [{ front: '02', atr: 121.06 }, { front: '19', home_unit: 'NRD', atr: 127.91 }] }] };
   const data = standalone.fieldUnitIndicators(ppt, summary);
+  const labels = [];
+  fakeCtx.fillText = text => labels.push(String(text));
+  await standalone.generateReportImageBlob([ppt, ...global.filter(unit => unit.code !== 'PPT')], {
+    ...summary, units: [{ ...summary.units[0], received: [{ front: '19', home_unit: 'NRD', atr: 127.91 }] }]
+  });
+  assert(labels.includes('ATR GERAL'));
+  assert(!labels.includes('ATR RECEBIDO'));
   assert.deepEqual([data.industry, data.millingShift, data.deliveryShift, data.stock, data.milling3h, data.delivery3h,
     data.atr, data.atrForTotal, data.day, data.projection], [850, 846.6, 818, 48, 832, 878, null, 118.64, 11763, 18822]);
   assert.equal(data.active, 1, 'Solo úmido não conta como frente em atividade');

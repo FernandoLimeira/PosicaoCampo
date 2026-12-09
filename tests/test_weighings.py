@@ -144,8 +144,6 @@ class WeighingTests(unittest.TestCase):
         self.assertFalse(fronts["5"]["external"])
         self.assertTrue(fronts["19"]["external"])
         self.assertEqual(fronts["19"]["home_unit"], "NRD")
-        self.assertEqual([front["front"] for front in ppt["received"]], ["19"])
-        self.assertEqual([front["front"] for front in pst["received"]], ["402"])
         self.assertEqual(units["RBR"]["milling_day_t"], 30.0)
         support = {(item["front"], item["from_unit"], item["to_unit"]) for item in summary["support"]}
         self.assertEqual(support, {("19", "NRD", "PPT"), ("402", "RBR", "PST")})

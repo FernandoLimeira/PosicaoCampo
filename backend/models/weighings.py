@@ -25,7 +25,7 @@ Cálculo hora a hora da planilha "Controle de entrega x Moagem":
   Os horários do arquivo, as horas, os turnos e o relógio do fechamento de cada unidade
   seguem o horário local dela.
 - Frente de outra unidade (troca de cana): a frente é procurada nas frentes da Posição de
-  Campo de cada unidade; se pertence a outra, conta como ATR recebido nesta e apoio daquela.
+  Campo de cada unidade; se pertence a outra, registra a troca de cana.
   O ATR dessa cana entra na média da unidade que recebeu (onde foi pesada), nunca na da dona.
 - ATR (como o relatório do PIMS): nem toda carga traz ATR. O ATR da frente é a média ponderada
   (peso líquido) das cargas com ATR; o da unidade pondera o ATR de cada frente pela tonelagem
@@ -68,6 +68,10 @@ _COLUMNS = (
     "unit_code", "release_no", "movement_date", "truck", "trailer", "front", "sector", "section",
     "net_kg", "atr", "patio_at", "scale_in_at", "scale_out_at", "guarita_at", "extracted_at", "upn1",
 )
+
+
+class WeighingBatchConflictError(Exception):
+    pass
 
 
 def _optional_int(value: Any) -> int | None:
@@ -158,6 +162,20 @@ def import_weighings(user_id: int, records: Any, *, filename: str = "") -> dict[
         "pending": sum(1 for values in prepared if values[12] is None),
         "extracted_at": max((values[14] for values in prepared if values[14]), default=None),
     }
+
+
+def delete_unit_weighings(user_id: int, unit_code: str, expected_batch_id: str | None) -> int:
+    if unit_code not in ALLOWED_UNIT_CODES:
+        raise ValueError("Selecione uma unidade válida.")
+    if expected_batch_id is not None and not isinstance(expected_batch_id, str):
+        raise ValueError("Identificador da importação inválido.")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        validate_actor(conn, user_id)
+        batch = conn.execute("SELECT value FROM schema_info WHERE key=?", (WEIGHING_BATCH_KEY,)).fetchone()
+        if (batch["value"] if batch else None) != expected_batch_id:
+            raise WeighingBatchConflictError("O SELECT mudou. Confira a nova importação antes de apagar.")
+        return conn.execute("DELETE FROM field_weighings WHERE unit_code=?", (unit_code,)).rowcount
 
 
 def _unit_positions(conn) -> dict[str, dict]:
@@ -360,6 +378,7 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
                FROM field_weighings w LEFT JOIN auth.users u ON u.id=w.imported_by
                ORDER BY w.imported_at DESC LIMIT 1"""
         ).fetchone()
+        imported_loads = dict(conn.execute("SELECT unit_code, COUNT(*) FROM field_weighings GROUP BY unit_code"))
         batch = conn.execute("SELECT value FROM schema_info WHERE key=?", (WEIGHING_BATCH_KEY,)).fetchone()
         batch_id = batch["value"] if batch and last_import else None
 
@@ -413,6 +432,7 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
     for code in ((unit_code,) if unit_code else ALLOWED_UNIT_CODES):
         tz = unit_timezone(code)
         unit_start = int(datetime.combine(selected, dtime.min, tz).timestamp())
+        count = imported_loads.get(code, 0)
         unit_hours, unit_closed_until = closing(unit_start, polo_of(code))
         unit_shift = _shift_of_hour(unit_hours[-1], code) if unit_hours else None
         # Moagem, cargas e frentes param no último segundo da última hora fechada.
@@ -545,6 +565,7 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
             "milling_day_t": milling_day,
             "delivery_day_t": _round(sum(item["delivery"] or 0 for item in exact)),
             "loads_day": len(rows),
+            "imported_loads": count,
             "milling_shift_tph": _round(_average(item["milling"] for item in shift_hours)),
             "milling_last3h_tph": _round(_average(item["milling"] for item in recent_hours)),
             "delivery_shift_tph": _round(_average(item["delivery"] for item in shift_hours)),
@@ -563,7 +584,6 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
             "hours": hours,
             **({"shift_totals": shift_totals} if include_shift_totals else {}),
             "fronts": front_list,
-            "received": [front for front in front_list if front["external"]],
         })
 
     return {

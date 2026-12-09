@@ -1,6 +1,41 @@
 // Painel: ligação dos eventos e inicialização da página. Carregado por último.
 // Depende de dashboard/dashboard.js, dashboard/field-notes.js, dashboard/editor.js e
 // dashboard/management-report.js.
+async function deleteDashboardWeighings(event) {
+  const button = event.currentTarget;
+  const code = getReportUnit();
+  const weighing = weighingSummary?.units?.find(unit => unit.code === code);
+  if (button.disabled || !weighing?.imported_loads) return;
+  const confirmed = await askConfirmation({
+    title: `Apagar a pesagem de ${code}?`,
+    message: `Isso exclui as cargas importadas pelo SELECT de ${code}, incluindo as que estão no pátio.`,
+    confirmLabel: 'Apagar pesagem'
+  });
+  if (!confirmed) return;
+
+  button.disabled = true;
+  try {
+    const { removed } = await apiRequest('/api/weighings/import', {
+      method: 'DELETE',
+      body: JSON.stringify({ unit: code, batch_id: weighing.batch_id ?? null })
+    });
+    const message = removed ? `Pesagem de ${code} apagada.` : `${code} já estava sem pesagem importada.`;
+    try {
+      const summary = await loadWeighingSummary();
+      await renderManagementClosing();
+      showToast(summary ? message : `${message} Atualize os dados para conferir a tela.`, !summary);
+    } catch (error) {
+      console.error(error);
+      showToast(`${message} Atualize os dados para conferir a tela.`, true);
+    }
+  } catch (error) {
+    console.error(error);
+    showToast(error.message || 'Não foi possível apagar a pesagem.', true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function setupEvents() {
   setupFieldViewEvents();
   document.addEventListener('click', event => {
@@ -8,6 +43,7 @@ function setupEvents() {
     if (!fillButton || managementReportHistorical()) return;
     openUnitEditor(selectedUnitIndex);
   });
+  document.querySelector('#dashboard-delete-weighings')?.addEventListener('click', deleteDashboardWeighings);
 
   // Importar pesagem (ao lado do Preencher): atualiza moagem, entrega, estoque e o painel.
   document.querySelector('#dashboard-import-file')?.addEventListener('change', async event => {

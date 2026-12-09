@@ -1,6 +1,6 @@
 // Emissão global "Troca de Turno CTT" (quatro unidades), fiel ao modelo aprovado:
 // cabeçalho, resumo geral (frentes, indústrias, moagem do turno, ATR), moagem do dia
-// consolidada e um card por unidade com balança, frentes, ATR recebido e anotações.
+// consolidada e um card por unidade com balança, frentes e anotações.
 // Os números de cada unidade e os totais vêm de core/field-indicators.js (os mesmos do
 // relatório gerencial da Posição de Campo).
 // Depende de core/format.js, core/common.js, core/field-fronts.js, core/field-indicators.js,
@@ -274,7 +274,7 @@ const GLOBAL_CARD = Object.freeze({
 });
 
 // Observação, mudanças e apoio: rótulo à esquerda, texto quebrado à direita.
-function globalNoteBlocks(ctx, unit, item, width) {
+function globalNoteBlocks(ctx, unit, width) {
   const textWidth = width - 120;
   const font = globalFont(13, '500');
   const lines = (value, empty) => {
@@ -283,8 +283,6 @@ function globalNoteBlocks(ctx, unit, item, width) {
     return globalWrap(ctx, content, textWidth, font);
   };
   const blocks = [{ label: ['OBSERVAÇÃO'], color: GLOBAL_COLORS.orangeText, lines: lines(unit.observation, 'Sem observação.') }];
-  // Apoio entre unidades: só o texto digitado no Preencher (etapa Imagem CTT), como o modelo.
-  // A troca de cana da balança aparece só no "ATR recebido"; sem texto, o bloco não sai.
   const support = String(unit.support ?? '').trim();
   if (support && support !== '-') {
     blocks.push({ label: ['APOIO ENTRE', 'UNIDADES'], color: GLOBAL_COLORS.greenText, lines: lines(support, '') });
@@ -293,49 +291,13 @@ function globalNoteBlocks(ctx, unit, item, width) {
   return blocks.map(block => ({ ...block, height: Math.max(block.lines.length, block.label.length) * GLOBAL_CARD.noteLine + 14 }));
 }
 
-// "ATR RECEBIDO" como o modelo: frente em preto e ATR em dourado, separados por " · "; a 1ª
-// linha começa depois do rótulo e as seguintes voltam para a margem do quadro.
-const GLOBAL_RECEIVED_LABEL = 'ATR RECEBIDO';
-const GLOBAL_RECEIVED_LABEL_FONT = '700 10px ' + GLOBAL_FONT;
-const GLOBAL_RECEIVED_FONT = '700 12.5px ' + GLOBAL_FONT;
-
-function globalReceivedLines(ctx, item, width) {
-  if (!item.received.length) return [];
-  const words = [];
-  item.received.forEach((front, index) => {
-    if (index) words.push({ text: '·', color: GLOBAL_COLORS.muted });
-    `FT${fieldFrontNumber(front.front)} (${front.home_unit})`.split(' ').forEach(text => words.push({ text, color: GLOBAL_COLORS.ink }));
-    words.push({ text: front.atr != null ? fieldIndicatorNumber(front.atr, 2) : '—', color: GLOBAL_COLORS.yellowText });
-  });
-  const space = globalTextWidth(ctx, ' ', GLOBAL_RECEIVED_FONT);
-  const labelEnd = globalTextWidth(ctx, GLOBAL_RECEIVED_LABEL, GLOBAL_RECEIVED_LABEL_FONT, GLOBAL_LABEL_SPACING) + 8;
-  const right = width - 52;  // relativo à margem do texto (x + 26), até a margem direita do quadro
-  const lines = [[]];
-  let cursor = labelEnd;
-  words.forEach(word => {
-    const wordWidth = globalTextWidth(ctx, word.text, GLOBAL_RECEIVED_FONT);
-    const line = lines[lines.length - 1];
-    if (line.length && cursor + wordWidth > right) {
-      lines.push([]);
-      cursor = 0;
-    }
-    lines[lines.length - 1].push({ ...word, x: cursor });
-    cursor += wordWidth + space;
-  });
-  return lines;
-}
-
 function globalUnitPlacement(ctx, unit, item, width) {
   const rows = Math.max(1, item.rows.length);
   const rowsEnd = GLOBAL_CARD.firstRow + (rows - 1) * GLOBAL_CARD.rowStep;
-  let cursor = rowsEnd + 18;
-  const receivedLines = globalReceivedLines(ctx, item, width);
-  const received = receivedLines.length ? { y: cursor, height: 16 + receivedLines.length * 18, lines: receivedLines } : null;
-  if (received) cursor += received.height + 12;
-  const notes = globalNoteBlocks(ctx, unit, item, width);
-  const notesY = cursor;
-  cursor += notes.reduce((sum, block) => sum + block.height, 0);
-  return { rowsEnd, received, notes, notesY, height: Math.ceil(cursor + 10) };
+  const notesY = rowsEnd + 18;
+  const notes = globalNoteBlocks(ctx, unit, width);
+  const height = Math.ceil(notesY + notes.reduce((sum, block) => sum + block.height, 0) + 10);
+  return { rowsEnd, notes, notesY, height };
 }
 
 function globalDrawCardBase(ctx, layout, unit, item) {
@@ -475,17 +437,6 @@ function globalDrawCardTable(ctx, layout, unit, item) {
   }
 }
 
-function globalDrawReceived(ctx, layout, placing) {
-  const received = placing.received;
-  if (!received) return;
-  const { x, y, w } = layout;
-  const top = y + received.y;
-  fillRoundedRect(ctx, x + 14, top, w - 28, received.height, 8, GLOBAL_COLORS.yellowSoft);
-  globalDrawText(ctx, GLOBAL_RECEIVED_LABEL, x + 26, top + 17, 110, GLOBAL_RECEIVED_LABEL_FONT, GLOBAL_COLORS.yellowText, 'left', GLOBAL_LABEL_SPACING);
-  received.lines.forEach((line, index) => line.forEach(word =>
-    globalDrawText(ctx, word.text, x + 26 + word.x, top + 17 + index * 18, w - 52 - word.x, GLOBAL_RECEIVED_FONT, word.color)));
-}
-
 function globalDrawCardNotes(ctx, layout, placing) {
   const { x, y, w } = layout;
   let top = y + placing.notesY;
@@ -504,7 +455,6 @@ function globalDrawCard(ctx, layout, unit, placing, item) {
   globalDrawCardMetrics(ctx, layout, item);
   globalDrawProcessed(ctx, layout, item);
   globalDrawCardTable(ctx, layout, unit, item);
-  globalDrawReceived(ctx, layout, placing);
   globalDrawCardNotes(ctx, layout, placing);
 }
 

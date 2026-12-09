@@ -72,7 +72,7 @@ function fieldUnitIndicators(unit, summary) {
   const pick = (key, index) => (hasWeighing && weighing[key] !== null && weighing[key] !== undefined ? weighing[key] : typed(index));
   const overrides = hasWeighing ? fieldImageOverrides(unit, weighing) : {};
   // ATR da frente na balança desta unidade. Cana desta frente pesada em outra unidade (troca
-  // de cana) entra no ATR daquela unidade, como "ATR recebido" lá.
+  // de cana) entra no ATR da unidade que pesou a carga.
   const weighedFronts = new Map((hasWeighing ? weighing.fronts || [] : [])
     .map(front => [canonicalFieldFrontKey(front.front), front]));
   // ATR digitado na frente; sem ele, o ATR da balança da frente.
@@ -116,8 +116,7 @@ function fieldUnitIndicators(unit, summary) {
     closingBatchId: hasWeighing ? weighing.batch_id ?? null : null,
     hours: hasWeighing ? weighing.hours || [] : [],
     fronts: hasWeighing ? weighing.fronts || [] : [],
-    frontAtr,
-    received: hasWeighing ? (weighing.received || []) : []
+    frontAtr
   };
 }
 

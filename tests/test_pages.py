@@ -173,6 +173,44 @@ class PageTests(unittest.TestCase):
                          if modules.get('emission', {}).get('view') else 403)
         self.assertNotIn('href="/entrega-ctt/consultas"', self.request('/historico', cookie=denied_cookie)['body'])
 
+    def test_ctt_delete_imported_weighings_is_unit_scoped_and_rejects_stale_confirmation(self):
+        from backend.models.module_access import MODULES
+        from backend.models.weighings import import_weighings, weighing_summary
+
+        endpoint = "/api/weighings/import"
+        base = [{"unit_code": code, "release_no": "1", "front": "05"} for code in ("PPT", "NRD", "RBR", "PST")]
+        import_weighings(self.admin["id"], base, filename="primeiro.xlsx")
+        previous = weighing_summary()["last_import"]["batch_id"]
+        import_weighings(self.admin["id"], base, filename="atual.xlsx")
+        batch_id = weighing_summary()["last_import"]["batch_id"]
+        payload = {"unit": "NRD", "batch_id": batch_id}
+
+        modules = {item["key"]: {"view": True, "edit": False} for item in MODULES}
+        viewer = self.db.create_user("WeighingReader", "Test-password-42", module_access=modules)
+        viewer_cookie = f"{config.SESSION_COOKIE}={self.db.create_session(viewer['id'])}"
+        self.assertNotIn('id="dashboard-delete-weighings"', self.request("/", cookie=viewer_cookie)["body"])
+        self.assertIn('id="dashboard-delete-weighings"', self.request("/", role="admin")["body"])
+        self.assertEqual(self.request(endpoint, method="DELETE", body=payload)["status"], 401)
+        self.assertEqual(self.request(endpoint, method="DELETE", cookie=viewer_cookie, body=payload)["status"], 403)
+        for invalid in ({"batch_id": batch_id}, {"unit": "NRD"}):
+            self.assertEqual(self.request(endpoint, role="admin", method="DELETE", body=invalid)["status"], 400)
+        outdated = self.request(endpoint, role="admin", method="DELETE", body={**payload, "batch_id": previous})
+        self.assertEqual(outdated["status"], 409)
+        self.assertEqual(weighing_summary(unit_code="NRD")["units"][0]["imported_loads"], 1)
+
+        for expected in (1, 0):
+            result = self.request(endpoint, role="admin", method="DELETE", body=payload)
+            self.assertEqual(result["status"], 200)
+            self.assertEqual(json.loads(result["body"])["removed"], expected)
+        summary = weighing_summary()
+        self.assertEqual({unit["code"]: unit["imported_loads"] for unit in summary["units"]},
+                         {"PPT": 1, "NRD": 0, "RBR": 1, "PST": 1})
+        self.assertEqual(summary["last_import"]["batch_id"], batch_id)
+        for code in ("PPT", "RBR", "PST"):
+            self.assertEqual(self.request(endpoint, role="admin", method="DELETE",
+                                          body={**payload, "unit": code})["status"], 200)
+        self.assertIsNone(weighing_summary()["last_import"])
+
     def test_field_front_notes_http_flow_and_module_permissions(self):
         from backend.models.module_access import MODULES
         self.assertEqual(self.request('/api/front-notes')['status'], 401)

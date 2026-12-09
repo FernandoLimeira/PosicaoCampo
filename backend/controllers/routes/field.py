@@ -16,7 +16,6 @@ from ...models.front_notes import (
 )
 from ...models.units import (
     UnitConflictError,
-    WeighingBatchConflictError,
     initialize_units,
     list_history,
     list_unit_versions,
@@ -36,7 +35,9 @@ from ...models.front_equipment import (
 from ...models.module_access import user_can
 from ...models.weighing_report import XLSX_MIME, build_weighing_report
 from ...models.weighings import (
+    WeighingBatchConflictError,
     delete_delivery_query,
+    delete_unit_weighings,
     import_weighings,
     list_delivery_queries,
     save_delivery_query,
@@ -143,6 +144,20 @@ def handle(req):
         return req.error(HTTPStatus.METHOD_NOT_ALLOWED, "Método não permitido.")
 
     # Pesagem de cana (balança) do CTT: importação do Excel e resumo calculado.
+    if path == "/api/weighings/import" and method == "DELETE":
+        if not user:
+            return req.unauthorized()
+        try:
+            payload = req.body()
+            if "batch_id" not in payload:
+                raise ValueError("Informe a importação que deseja apagar.")
+            removed = delete_unit_weighings(user["id"], payload.get("unit"), payload["batch_id"])
+        except ValueError as exc:
+            return req.error(HTTPStatus.BAD_REQUEST, exc)
+        except WeighingBatchConflictError as exc:
+            return req.error(HTTPStatus.CONFLICT, exc)
+        return req.json(HTTPStatus.OK, {"ok": True, "removed": removed})
+
     if path == "/api/weighings/import" and method == "POST":
         if not user:
             return req.unauthorized()
@@ -197,7 +212,7 @@ def handle(req):
                 result["period"] = shift_at(cutoff - 1)
                 # Dia sem pesagem no arquivo importado: a tela fica vazia, sem puxar a
                 # posição do Preencher (nem observações) de outro dia.
-                has_weighing = weighing["closed_until"] is not None
+                has_weighing = bool(weighing["imported_loads"] and weighing["closed_until"] is not None)
                 result["position"] = unit_position_before(code, cutoff, include_statuses=True) if has_weighing else None
                 result["note_summaries"] = front_notes_summary(code, user, before=cutoff) if has_weighing else {}
             return req.json(HTTPStatus.OK, result)

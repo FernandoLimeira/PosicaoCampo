@@ -158,6 +158,7 @@ async function loadServerState() {
 }
 
 async function refreshDashboardUnit(code) {
+  const previousSummary = weighingSummary;
   const query = new URLSearchParams({ unit: code });
   const [position, balance] = await Promise.all([
     apiRequest(`/api/units?${query}`, { cache: 'no-store' }),
@@ -175,7 +176,7 @@ async function refreshDashboardUnit(code) {
     units[index] = normalizeDashboardUnit(updated, index);
     unitMeta[code] = meta;
   }
-  if ((balance.last_import?.imported_at ?? 0) >= (weighingSummary?.last_import?.imported_at ?? 0)) {
+  if (weighingSummary === previousSummary) {
     const cached = (weighingSummary?.units || []).filter(unit => unit.code !== code);
     const summaries = [...cached, updatedWeighing];
     const reference = Math.max(0, ...summaries.map(unit => unit.reference_at || 0));
@@ -263,6 +264,12 @@ function renderUnitSelection(view) {
     fillButton.hidden = view.historical;
     fillButton.textContent = `Preencher ${unit.code}`;
     fillButton.setAttribute('aria-label', `Preencher informações da unidade ${unit.code} — ${unit.name}`);
+  }
+  const deleteButton = document.querySelector('#dashboard-delete-weighings');
+  if (deleteButton) {
+    const weighing = weighingSummary?.units?.find(item => item.code === unit.code);
+    deleteButton.hidden = !weighing?.imported_loads;
+    deleteButton.setAttribute('aria-label', `Apagar pesagem importada de ${unit.code}`);
   }
 }
 
