@@ -21,8 +21,8 @@ const PAGE_SCRIPTS = {
     'producao/production-fert-week.js', 'producao/production-fert-plan.js', 'producao/production-fert-fleet.js',
     'producao/production-fert-allocation.js'],
   // Os dois scripts da Produção Agrícola só entram para quem tem acesso a ela.
-  '/emitir-posicao-global': [...BASE_SCRIPTS, 'core/field-fronts.js', 'core/field-indicators.js', 'reports-export/shared-drawing.js',
-    'reports-export/field-report-data.js', 'reports-export/global-report.js', 'reports-export/sacarose-export.js',
+  '/emitir-posicao-global': [...BASE_SCRIPTS, 'core/field-fronts.js', 'core/field-indicators.js', 'core/field-rain.js', 'reports-export/shared-drawing.js',
+    'reports-export/field-report-data.js', 'reports-export/global-report.js', 'reports-export/sacarose-export.js', 'reports-export/rain-export.js',
     'producao/production-status-groups.js', 'producao/production-consolidation.js', 'producao/production-export.js', 'emissao/emissao.js'],
   '/setores': [...BASE_SCRIPTS, 'core/sector-base.js', 'setores/setores.js'],
   '/relatorios': [...BASE_SCRIPTS, 'relatorios/relatorios.js'],
@@ -30,6 +30,7 @@ const PAGE_SCRIPTS = {
   '/historico': [...BASE_SCRIPTS, 'historico/historico.js'],
   '/entrega-ctt/consultas': [...BASE_SCRIPTS, 'entrega/entrega.js'],
   '/ctt/equipamentos': [...BASE_SCRIPTS, 'dashboard/front-equipment.js'],
+  '/ctt/chuva': [...BASE_SCRIPTS, 'core/field-rain.js', 'reports-export/shared-drawing.js', 'reports-export/rain-export.js', 'chuva/chuva.js'],
   '/usuarios': [...BASE_SCRIPTS, 'usuarios/usuarios.js'],
 };
 
@@ -39,6 +40,7 @@ const PAGE_TEMPLATES = {
   '/retornos': 'retornos.html', '/historico': 'historico.html', '/usuarios': 'usuarios.html',
   '/entrega-ctt/consultas': 'entrega.html',
   '/ctt/equipamentos': 'equipamentos.html',
+  '/ctt/chuva': 'chuva.html',
 };
 
 // Emissão individual: nenhuma página a carrega (somente os testes).

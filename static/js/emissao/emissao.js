@@ -65,6 +65,27 @@ document.querySelector('#emit-global-sacarose')?.addEventListener('click', async
   }
 });
 
+// Chuva CTT: as quatro unidades no último turno lançado (regra do servidor, models/field_rain.py).
+document.querySelector('#emit-global-rain')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const status = document.querySelector('#rain-emission-status');
+  button.disabled = true;
+  status.textContent = 'Carregando a chuva das quatro unidades…';
+  try {
+    const report = await apiRequest('/api/field-rain/report');
+    status.textContent = 'Gerando imagem em alta definição…';
+    const blob = await generateRainReportImageBlob(report);
+    const { date, shift, label } = report.reference;
+    downloadBlobFile(blob, `Chuva-CTT-${date.split('-').reverse().join('-')}-Turno-${shift}.png`);
+    status.textContent = `Informativo de chuva (${label}) emitido com sucesso.`;
+  } catch (error) {
+    status.textContent = error.message || 'Não foi possível emitir a Chuva CTT.';
+    showToast(status.textContent, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 document.querySelector('#emit-global-production')?.addEventListener('click', async event => {
   const button = event.currentTarget;
   const status = document.querySelector('#production-emission-status');

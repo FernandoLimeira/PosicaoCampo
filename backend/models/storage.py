@@ -27,7 +27,7 @@ PRODUCTION_TABLES = (
     "production_fert_equipment", "production_fert_radius", "production_fert_plans", "production_fert_events",
     "production_fert_week", "production_fert_settings", "production_fert_cycle_operations", "production_fert_front_locks",
 )
-DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_statuses", "field_equipment_orders", "field_weighings", "field_sql_queries", "field_harvest_statuses") + PRODUCTION_TABLES
+DATA_TABLES = CORE_DATA_TABLES + ("return_analysis_soil_wet", "field_front_notes", "field_front_equipment", "field_equipment_statuses", "field_equipment_orders", "field_weighings", "field_sql_queries", "field_harvest_statuses", "field_rain_records") + PRODUCTION_TABLES
 USER_REFERENCES = (
     ("units", "updated_by"), ("unit_history", "user_id"),
     ("sector_base", "updated_by"), ("sacarose_positions", "updated_by"),
@@ -51,6 +51,7 @@ OPTIONAL_USER_REFERENCES = (
     ("production_fert_equipment", "status_changed_by"), ("production_fert_events", "created_by"),
     ("production_fert_equipment", "gas_updated_by"), ("production_fert_week", "updated_by"),
     ("production_fert_settings", "updated_by"), ("production_fert_cycle_operations", "created_by"),
+    ("field_rain_records", "updated_by"),
 )
 ALL_USER_REFERENCES = USER_REFERENCES + OPTIONAL_USER_REFERENCES
 _INIT_LOCK = threading.Lock()
@@ -797,6 +798,8 @@ def _upgrade_operational_schema(conn):
     from .front_equipment import initialize_front_equipment
     initialize_front_equipment(conn)
     conn.execute(FIELD_HARVEST_STATUSES_SQL)
+    # Chuva CTT (models/field_rain.py): tabela nova, criada também em bancos já existentes.
+    conn.execute(FIELD_RAIN_RECORDS_SQL)
     _create_return_soil_wet_table(conn)
     _create_field_weighing_table(conn)
     _reset_stale_fert_tables(conn)
@@ -999,6 +1002,21 @@ CREATE TABLE IF NOT EXISTS main.field_harvest_statuses (
     status_key TEXT PRIMARY KEY,
     label TEXT NOT NULL,
     status_group TEXT NOT NULL CHECK(status_group IN ('active','wet','stopped'))
+)"""
+
+# Chuva CTT: um registro por unidade, dia, turno e local de medição (Usina ou frente da
+# Posição de Campo). O setor é o do momento do lançamento: base do acumulado por local.
+FIELD_RAIN_RECORDS_SQL = """
+CREATE TABLE IF NOT EXISTS main.field_rain_records (
+    unit_code TEXT NOT NULL,
+    work_date TEXT NOT NULL,
+    shift TEXT NOT NULL CHECK(shift IN ('A', 'B', 'C')),
+    location_key TEXT NOT NULL,
+    sector TEXT NOT NULL DEFAULT '',
+    volume_mm REAL NOT NULL CHECK(volume_mm >= 0),
+    updated_by INTEGER,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (unit_code, work_date, shift, location_key)
 )"""
 
 SCHEMA_SQL = """
@@ -1459,4 +1477,4 @@ CREATE INDEX IF NOT EXISTS idx_production_daily_unit_date ON production_daily_en
 CREATE INDEX IF NOT EXISTS idx_production_daily_owner_date ON production_daily_entries(owner_user_id, work_date);
 CREATE INDEX IF NOT EXISTS idx_production_daily_item_date ON production_daily_entries(user_item_id, work_date, id);
 CREATE INDEX IF NOT EXISTS idx_production_daily_unit_item_date ON production_daily_entries(unit_code, user_item_id, work_date);
-""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n" + FIELD_HARVEST_STATUSES_SQL + ";\n" + _FERT_FRONT_LOCKS_SQL + ";\n"
+""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n" + FIELD_HARVEST_STATUSES_SQL + ";\n" + _FERT_FRONT_LOCKS_SQL + ";\n" + FIELD_RAIN_RECORDS_SQL + ";\n"

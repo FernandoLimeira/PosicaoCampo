@@ -37,6 +37,7 @@ storage / security / constants
 | `routes/production.py` | `/api/production/*` |
 | `routes/field.py` | `/api/front-notes*`, `/api/units*`, `/api/history`, pesagem (`/api/weighings/import`, `/api/weighings/summary`, `/api/weighings/report.xlsx`) e consultas SQL da entrega (`/api/delivery/queries*`) |
 | `routes/sacarose.py` | `/api/sacarose` |
+| `routes/field_rain.py` | `/api/field-rain*` (Chuva CTT: quadro, lançamento do turno e informativo) |
 | `routes/sectors.py` | `/api/sector-base*` |
 | `routes/returns.py` | `/api/return-analysis/*` (layouts, solo úmido, análise, PPTX) |
 | `routes/reports.py` | `/api/reports/excel/analyze` |
@@ -71,6 +72,7 @@ exatamente quais exceções trata, mantendo os códigos de status anteriores.
 | `sacarose.py` | posições da Sacarose |
 | `returns.py` | layouts de mudanças de área e apontamentos de solo úmido |
 | `front_notes.py` | acompanhamentos por frente |
+| `field_rain.py` | Chuva CTT: volume por turno e acumulado de 3 dias por local de medição (ver `docs/chuva-ctt.md`) |
 | `weighings.py` | pesagem da balança: importação (substitui a base inteira), resumo por unidade/hora e consultas SQL salvas |
 | `weighing_report.py` | relatório gerencial da balança em Excel (Resumo, Hora a hora, Turnos, Troca de cana, Frentes) |
 | `database.py` | fachada: `init_db()` e reexportação dos nomes acima |

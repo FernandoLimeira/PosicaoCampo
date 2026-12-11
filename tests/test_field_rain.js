@@ -1,0 +1,200 @@
+// Chuva CTT: formatação compartilhada, quadro da tela, popup de lançamento e imagem da emissão global.
+const assert = require('node:assert/strict');
+const { context } = require('./test_reports.js');
+const { EXPORT_SCRIPTS, loadScripts, pageScripts } = require('./page_scripts.js');
+
+const shift = (date, letter, reference = false) => ({ date, shift: letter, label: `${date.slice(8, 10)}/${date.slice(5, 7)} T${letter}`, is_reference: reference });
+const WINDOW = {
+  start: shift('2026-12-07', 'C'), end: shift('2026-12-10', 'B'),
+  shifts: [shift('2026-12-07', 'C'), shift('2026-12-08', 'A'), shift('2026-12-08', 'B'), shift('2026-12-08', 'C'),
+    shift('2026-12-09', 'A'), shift('2026-12-09', 'B'), shift('2026-12-09', 'C'), shift('2026-12-10', 'A'), shift('2026-12-10', 'B', true)],
+  columns: [shift('2026-12-10', 'A'), shift('2026-12-10', 'B', true)],
+  accumulation: { start: shift('2026-12-07', 'A'), end: shift('2026-12-09', 'C'), days: 3 }
+};
+const location = (label, sector, farm, values, accumulated, extra = {}) => ({
+  key: label, label, sector, farm, values: values.slice(-2), window_values: values, accumulated,
+  since: null, is_mill: false, in_position: true, moved: false, ...extra
+});
+const PPT = {
+  code: 'PPT', name: 'PARAGUAÇU PAULISTA', title: 'Paraguaçu Paulista', off_season: false,
+  locations: [
+    location('Usina', '704', 'Cocal Paraguaçu Paulista', [12, 10, 4, 0, 6, 0, 6, 15, 0], 63, { key: 'USINA', is_mill: true }),
+    location('Frente 04', '1535', 'Santa Rosa <script>', [20, 15, 10, 0, 8, 7, 9, 27, 0], 106),
+    location('Frente 05', '3', 'Izaura', [null, 18, 10, 0, 6, 8, 10, 20, 0], 82, { since: shift('2026-12-08', 'A'), moved: true }),
+    location('Frente 35', '812', 'Português', [10, 10, 10, 10, 10, 10, 7, 15, 0], 82, { in_position: false })
+  ],
+  launched: WINDOW.shifts,
+  last_update: { at: 1765380000, by: 'Analista CTT', ...shift('2026-12-10', 'B') }
+};
+const BOARD = { unit: PPT, reference: { ...shift('2026-12-10', 'B'), explicit: false }, current: shift('2026-12-10', 'B'), window: WINDOW };
+
+async function main() {
+  // Formatação e legendas do modelo (core/field-rain.js).
+  const { ctx, elements } = context('?unit=PPT', 'PPT', 'PPT', '/ctt/chuva');
+  loadScripts(ctx, pageScripts('/ctt/chuva'), source => source.replace(/initializeRainPage\(\);\s*$/, ''));
+  assert.equal(ctx.formatRainVolume(null), '–');
+  assert.equal(ctx.formatRainVolume(0), '0');
+  assert.equal(ctx.formatRainVolume(6.5), '6,5');
+  assert.equal(ctx.formatRainVolume(12), '12');
+  // Acumulado = 3 dias completos anteriores; o dia de referência (10/12) não entra.
+  assert.equal(ctx.rainWindowCaption(WINDOW), 'Acumulado 07/12 a 09/12');
+  assert.equal(ctx.rainColumnsCaption(WINDOW),
+    'Volume dos turnos 10/12 TA, 10/12 TB e acumulado de 07/12 a 09/12 (últimos 3 dias).');
+  assert.equal(ctx.rainReferenceColumn(WINDOW), 1);
+
+  // Quadro: 9 turnos agrupados por dia, turno de referência destacado e acumulado por local.
+  ctx.renderRainPage(BOARD);
+  const board = elements.get('#rain-board').innerHTML;
+  assert.equal((board.match(/class="rain-day[" ]/g) || []).length, 4);
+  assert.equal((board.match(/<tr class="rain-row/g) || []).length, 4);
+  assert.match(board, /rain-row rain-row-mill/);
+  assert.match(board, /desde 08\/12 TA/);
+  assert.match(board, /Santa Rosa &lt;script&gt;/);
+  assert.doesNotMatch(board, /<script>/);
+  assert.match(board, /rain-value has-rain rain-col-reference|rain-value rain-col-reference/);
+  assert.match(board, /Fora da Posição de Campo/);
+  // Dias anteriores: só o total do dia (07/12 TC = 12; 08/12 = 10 + 4 + 0); o dia de referência abre os turnos.
+  assert.equal((board.match(/rain-day-collapsed/g) || []).length, 3);
+  assert.equal((board.match(/<th scope="col"[^>]*>T[ABC]<\/th>/g) || []).length, 2);  // turno B: 10/12 TA e TB, sem o TC
+  assert.match(board, /rain-day-total has-rain"><span class="rain-pill rain-heat-2">12</);
+  assert.match(board, /rain-day-total has-rain"><span class="rain-pill rain-heat-2">14</);
+  // Intensidade (cor da pílula), situação da frente e turno sem lançamento.
+  assert.equal(ctx.rainHeatLevel(null), 0);
+  assert.equal(ctx.rainHeatLevel(0), 0);
+  assert.equal(ctx.rainHeatLevel(4), 1);
+  assert.equal(ctx.rainHeatLevel(27), 3);
+  assert.equal(ctx.rainHeatLevel(60), 5);
+  assert.equal(ctx.rainHeatLevel(106, 'accumulated'), 4);
+  assert.match(board, /rain-pill rain-heat-4 rain-pill-acc">106</);
+  assert.match(board, /rain-status is-mill/);
+  assert.match(ctx.rainStatusDot({ status: { label: 'SOLO ÚMIDO', group: 'wet' } }), /is-wet" title="SOLO ÚMIDO"/);
+  assert.doesNotMatch(board, /não lançado/);
+  ctx.renderRainBoard({ ...BOARD, unit: { ...PPT, launched: WINDOW.shifts.slice(0, -1) } });
+  assert.match(elements.get('#rain-board').innerHTML, /class="rain-col-reference is-missing" title="Turno ainda não lançado">TB<small class="rain-missing">não lançado/);
+  ctx.renderRainBoard(BOARD);
+  ctx.toggleRainDay('2026-12-08');
+  const opened = elements.get('#rain-board').innerHTML;
+  assert.equal((opened.match(/rain-day-collapsed/g) || []).length, 2);
+  assert.equal((opened.match(/<th scope="col"[^>]*>T[ABC]<\/th>/g) || []).length, 5);
+  ctx.toggleRainDay('2026-12-08');
+  assert.equal((elements.get('#rain-board').innerHTML.match(/rain-day-collapsed/g) || []).length, 3);
+  assert.equal(elements.get('#rain-context').textContent, 'Paraguaçu Paulista · referência 10/12 TB · Acumulado 07/12 a 09/12');
+  const summary = elements.get('#rain-summary').innerHTML;
+  assert.match(summary, /10\/12\/2026 · Turno B/);
+  assert.match(summary, /106 mm/);
+  assert.match(summary, /Frente 04 · Santa Rosa &lt;script&gt;/);
+  assert.match(summary, /0 de 4 locais/);
+  assert.equal(elements.get('#rain-reference-date').value, '2026-12-10');
+  assert.equal(elements.get('#rain-reference-shift').value, 'B');
+  assert.equal(elements.get('#rain-reference-latest').disabled, true);
+
+  // Setor sem fazenda na Base de Setores: aviso com o setor e as frentes; a Usina não conta.
+  assert.equal(elements.get('#rain-sector-alert').hidden, true);
+  const noFarm = { ...PPT, locations: [...PPT.locations, location('Frente 08', '3803', '', [1], 1), location('Frente 09', '3803', '', [1], 1)] };
+  ctx.renderRainPage({ ...BOARD, unit: noFarm });
+  const alert = elements.get('#rain-sector-alert');
+  assert.equal(alert.hidden, false);
+  assert.match(alert.innerHTML, /Setor sem cadastro na Base de Setores: <strong>3803<\/strong> \(Frente 08, Frente 09\)/);
+  assert.match(elements.get('#rain-board').innerHTML, /Sem cadastro na Base de Setores/);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.rainMissingSectors([{ is_mill: true, sector: '704', farm: '' }]))), []);
+  ctx.renderRainPage(BOARD);
+  assert.equal(elements.get('#rain-sector-alert').hidden, true);
+
+  ctx.renderRainPage({ ...BOARD, unit: { ...PPT, code: 'RBR', title: 'Rio Brilhante', off_season: true, locations: [] } });
+  assert.match(elements.get('#rain-board').innerHTML, /Entressafra/);
+  assert.match(elements.get('#rain-context').textContent, /Rio Brilhante · referência 10\/12 TB · Entressafra/);
+
+  // Respostas atrasadas (troca rápida de unidade ou de referência) não substituem a atual.
+  const pending = [];
+  ctx.apiRequest = url => new Promise(resolve => pending.push({ url, resolve }));
+  const old = ctx.loadRainBoard();
+  const recent = ctx.loadRainBoard();
+  assert.equal(pending[0].url, '/api/field-rain?unit=PPT');
+  pending[1].resolve(BOARD);
+  await recent;
+  pending[0].resolve({ ...BOARD, unit: { ...PPT, title: 'Resposta antiga' } });
+  await old;
+  assert.match(elements.get('#rain-context').textContent, /^Paraguaçu Paulista/);
+  elements.get('#rain-reference-date').value = '2026-11-21';
+  elements.get('#rain-reference-shift').value = 'A';
+  ctx.onRainReferenceChange();
+  assert.equal(pending.at(-1).url, '/api/field-rain?unit=PPT&date=2026-11-21&shift=A');
+
+  // Popup: só o volume é enviado; em branco = 0; vírgula decimal; limites conferidos antes do servidor.
+  const inputs = [['USINA', '6,5'], ['4', ''], ['5', '12']].map(([key, value]) => ({
+    value, dataset: { rainVolume: key, rainLabel: `Local ${key}` }, focus() {}
+  }));
+  const querySelectorAll = ctx.document.querySelectorAll;
+  ctx.document.querySelectorAll = selector => selector === '[data-rain-volume]' ? inputs : querySelectorAll(selector);
+  assert.deepEqual({ ...ctx.collectRainLaunchVolumes() }, { USINA: 6.5, 4: 0, 5: 12 });
+  inputs[1].value = '-1';
+  assert.throws(() => ctx.collectRainLaunchVolumes(), /Volume inválido em Local 4/);
+  inputs[1].value = '600';
+  assert.throws(() => ctx.collectRainLaunchVolumes(), /acima de 500 mm/);
+  inputs[1].value = 'abc';
+  assert.throws(() => ctx.collectRainLaunchVolumes(), /Volume inválido/);
+  // Enter passa para o próximo campo; no último, vai para o botão Salvar (sem salvar).
+  const focused = [];
+  const fields = inputs.map(input => Object.assign(input, { closest: () => input, focus: () => focused.push(input.dataset.rainVolume), select() {} }));
+  ctx.document.querySelectorAll = selector => selector.includes('[data-rain-volume]') ? fields : querySelectorAll(selector);
+  ctx.document.querySelector('#rain-launch-save').focus = () => focused.push('salvar');
+  let prevented = 0;
+  const enter = target => ctx.onRainLaunchKeydown({ key: 'Enter', target, preventDefault: () => { prevented += 1; } });
+  enter(fields[0]);
+  enter(fields[1]);
+  enter(fields[2]);
+  assert.deepEqual(focused, ['4', '5', 'salvar']);
+  assert.equal(prevented, 3);
+  ctx.onRainLaunchKeydown({ key: 'Tab', target: fields[0], preventDefault: () => { prevented += 1; } });
+  assert.equal(prevented, 3);
+  ctx.document.querySelectorAll = querySelectorAll;
+  const row = ctx.rainLaunchRowHtml({ key: 'USINA', label: 'Usina', sector: '704', farm: 'Cocal', volume: 2.5, is_mill: true, in_position: true });
+  assert.match(row, /data-rain-mill-sector/);
+  assert.match(row, /value="2,5"/);
+  assert.match(ctx.rainLaunchRowHtml({ key: '8', label: 'Frente 08', sector: '3803', farm: '', volume: null, is_mill: false, in_position: true }), /Sem cadastro/);
+  assert.doesNotMatch(ctx.rainLaunchRowHtml({ key: '4', label: 'Frente 04', sector: '1535', farm: '', volume: null, is_mill: false, in_position: true }), /data-rain-mill-sector/);
+
+  // Imagem da emissão global: grade 2 × 2 do modelo, sem depender da tela da Chuva CTT.
+  const standalone = context('?unit=PPT', 'PPT', 'PPT', '/emitir-posicao-global').ctx;
+  const texts = [];
+  const fakeCtx = new Proxy({
+    measureText: text => ({ width: String(text).length * 4 }),
+    fillText: text => texts.push(String(text))
+  }, { get: (target, key) => key in target ? target[key] : () => {} });
+  standalone.document.createElement = () => ({
+    width: 0, height: 0, getContext: () => fakeCtx, toBlob(callback) { callback({ width: this.width, height: this.height }); }
+  });
+  loadScripts(standalone, [...EXPORT_SCRIPTS, 'core/field-rain.js', 'reports-export/rain-export.js']);
+  const off = code => ({ code, name: code, title: code, off_season: true, locations: [], launched: [], last_update: null });
+  const report = {
+    reference: BOARD.reference, window: WINDOW, generated_at: 1765380000,
+    units: [PPT, { ...PPT, code: 'NRD', name: 'NARANDIBA' }, { ...off('RBR'), name: 'RIO BRILHANTE' }, { ...PPT, code: 'PST', name: 'PASSA TEMPO' }]
+  };
+  const image = await standalone.generateRainReportImageBlob(report);
+  assert.equal(image.width, 563 * 3);
+  assert(image.height >= 796 * 3);
+  for (const expected of ['COA / CTT – COLHEITA', 'INFORMATIVO DE CHUVA', '10/12/2026 · turno B', 'PARAGUAÇU PAULISTA',
+    'RIO BRILHANTE', 'ENTRESSAFRA', 'Safra encerrada', 'Acumulado 07/12 a 09/12', 'desde', '08/12 TA',
+    'FRENTE / LOCAL', 'ACUM.', '3 DIAS', 'TA', 'TB', '106', 'Frente 35', rainCaption(standalone)]) {
+    assert(texts.includes(expected), `texto ausente na imagem: ${expected}`);
+  }
+  assert(!texts.includes('TC'), 'referência no turno B: a coluna TC não aparece');
+  // Mais frentes que o A4 comporta: a página cresce em vez de cortar linhas.
+  const many = { ...PPT, locations: Array.from({ length: 16 }, (_, index) => location(`Frente ${index}`, '1', 'Fazenda', [1, 1, 1, 1, 1, 1, 1, 1, 1], 9)) };
+  const tall = await standalone.generateRainReportImageBlob({ ...report, units: [many, ...report.units.slice(1)] });
+  assert(tall.height > image.height);
+  // Emissão da unidade (tela Chuva CTT): uma ficha só, sem a altura mínima do A4.
+  texts.length = 0;
+  const unitImage = await standalone.generateRainReportImageBlob({ ...report, units: [PPT] });
+  assert.equal(unitImage.width, 563 * 3);
+  assert(unitImage.height < image.height);
+  assert(texts.includes('PARAGUAÇU PAULISTA') && !texts.includes('NARANDIBA') && !texts.includes('ENTRESSAFRA'));
+  await assert.rejects(standalone.generateRainReportImageBlob({ ...report, units: [PPT, PPT] }), /incompleto/);
+  console.log('OK: chuva CTT — volumes, legendas do modelo, quadro de 3 dias, lançamento só do volume e imagem da emissão global.');
+}
+
+function rainCaption(standalone) {
+  return standalone.rainColumnsCaption(WINDOW);
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

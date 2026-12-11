@@ -13,6 +13,7 @@ PAGE_ROUTES = {
     "/": ("index.html", "dashboard"),
     "/ctt/equipamentos": ("equipamentos.html", "equipment"),
     "/sacarose": ("sacarose.html", "sacarose"),
+    "/ctt/chuva": ("chuva.html", "field_rain"),
     "/entrega-ctt/consultas": ("entrega.html", "delivery_queries"),
     "/producao": ("producao.html", "production"),
     "/producao/ordens-servico": ("producao.html", "service_orders"),

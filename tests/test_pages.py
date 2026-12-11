@@ -573,8 +573,8 @@ class PageTests(unittest.TestCase):
                                  "producao/production-fert-week.js", "producao/production-fert-plan.js",
                                  "producao/production-fert-fleet.js", "producao/production-fert-allocation.js"],
             "/emitir-posicao-global": core + [
-                "core/field-fronts.js", "core/field-indicators.js", "reports-export/shared-drawing.js", "reports-export/field-report-data.js",
-                "reports-export/global-report.js", "reports-export/sacarose-export.js",
+                "core/field-fronts.js", "core/field-indicators.js", "core/field-rain.js", "reports-export/shared-drawing.js", "reports-export/field-report-data.js",
+                "reports-export/global-report.js", "reports-export/sacarose-export.js", "reports-export/rain-export.js",
                 "producao/production-status-groups.js", "producao/production-consolidation.js",
                 "producao/production-export.js", "emissao/emissao.js"],
             "/setores": core + ["core/sector-base.js", "setores/setores.js"],
@@ -583,6 +583,7 @@ class PageTests(unittest.TestCase):
             "/historico": core + ["historico/historico.js"],
             "/usuarios": core + ["usuarios/usuarios.js"],
             "/entrega-ctt/consultas": core + ["entrega/entrega.js"],
+            "/ctt/chuva": core + ["core/field-rain.js", "reports-export/shared-drawing.js", "reports-export/rain-export.js", "chuva/chuva.js"],
         }
         for path, scripts in expected.items():
             with self.subTest(path=path):

@@ -1,0 +1,346 @@
+/* Chuva CTT: quadro dos últimos 3 dias por local de medição e popup de lançamento do turno. */
+.rain-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.rain-header-actions {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rain-reference {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.rain-reference .field + .field { margin-top: 0; }
+.rain-reference input { width: 150px; }
+.rain-reference select { width: 70px; }
+
+/* Resumo */
+.rain-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.rain-tile {
+  min-width: 0;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--data-border);
+  border-radius: var(--data-radius);
+  background: var(--data-surface);
+  box-shadow: var(--data-shadow);
+}
+
+.rain-tile span {
+  color: #697479;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .55px;
+  text-transform: uppercase;
+}
+
+.rain-tile strong { color: #1f3035; font-size: 20px; letter-spacing: -.3px; }
+.rain-tile small { color: #707b80; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+
+/* Quadro */
+.rain-board-card { overflow: hidden; }
+.rain-board { overflow-x: auto; }
+
+.rain-table {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: collapse;
+  background: #fff;
+}
+
+.rain-table thead th {
+  padding: 7px 8px;
+  border-bottom: 1px solid #e4e9eb;
+  background: #f4f7f8;
+  color: #55656b;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .4px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.rain-table thead .rain-day { border-left: 1px solid #e4e9eb; color: #22474e; }
+.rain-table thead .rain-col-location { text-align: left; }
+.rain-table thead .rain-col-acc { border-left: 1px solid #d3e4cc; background: #e8f3e2; color: #2f5d24; }
+.rain-table thead .rain-col-reference { background: #e8f3e2; color: #2f5d24; }
+
+.rain-table tbody th,
+.rain-table tbody td {
+  padding: 9px 8px;
+  border-bottom: 1px solid #edf1f2;
+  vertical-align: middle;
+}
+
+.rain-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+
+.rain-location { min-width: 170px; text-align: left; }
+.rain-location strong { display: block; color: #1f3035; font-size: 12px; }
+.rain-location small { display: block; margin-top: 2px; color: #7a868b; font-size: 9.5px; font-weight: 600; }
+
+.rain-sector { color: #3f5258; font-size: 11px; font-weight: 700; text-align: center; }
+
+.rain-value { color: #8a969b; font-size: 12px; font-weight: 700; text-align: center; }
+.rain-value.has-rain { color: #2463b8; }
+.rain-value.rain-col-reference { background: #f2f8ef; color: #1f3035; font-weight: 850; }
+.rain-value.rain-col-reference.has-rain { color: #1c4f96; }
+
+.rain-acc { min-width: 86px; border-left: 1px solid #d3e4cc; background: #f2f8ef; text-align: center; }
+.rain-acc strong { display: block; color: #1f3035; font-size: 15px; }
+.rain-since { display: block; margin-top: 2px; color: #6b7a80; font-size: 9px; font-weight: 700; }
+
+.rain-row-mill :is(th, td) { background: #f3f9f0; }
+.rain-row-mill .rain-acc { background: #e8f3e2; }
+.rain-row-removed .rain-location strong { color: #6b7a80; }
+
+.rain-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #fff6df;
+  color: #7f5f12;
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.rain-empty {
+  padding: 22px 16px;
+  color: #707b80;
+  font-size: 11px;
+  text-align: center;
+}
+
+.rain-off-season {
+  margin: 16px;
+  padding: 44px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border: 1px dashed #c9d2d6;
+  border-radius: var(--data-radius);
+  background: #f6f8f9;
+  color: #6b777c;
+  font-size: 11px;
+  text-align: center;
+}
+
+.rain-off-season strong {
+  color: #5b6168;
+  font-size: 22px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+
+/* Popup de lançamento */
+.rain-launch-modal { width: min(820px, 100%); }
+.rain-launch-form .modal-footer { justify-content: flex-end; }
+
+.rain-launch-form {
+  min-height: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.rain-launch-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rain-launch-period {
+  display: grid;
+  grid-template-columns: 170px 90px minmax(0, 1fr);
+  align-items: end;
+  gap: 10px;
+}
+
+.rain-launch-period .field + .field { margin-top: 0; }
+
+.rain-launch-state {
+  margin: 0;
+  padding-bottom: 10px;
+  color: #5d6d73;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.rain-launch-state.is-error { color: #9f2f39; font-weight: 750; }
+
+.rain-launch-table-wrap {
+  border: 1px solid var(--data-border);
+  border-radius: var(--data-radius);
+  overflow: hidden;
+}
+
+.rain-launch-table { width: 100%; border-collapse: collapse; background: #fff; }
+
+.rain-launch-table thead th {
+  padding: 8px 10px;
+  background: #f4f7f8;
+  color: #55656b;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .4px;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.rain-launch-table :is(tbody th, tbody td) {
+  padding: 7px 10px;
+  border-top: 1px solid #edf1f2;
+  color: #3f5258;
+  font-size: 11px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.rain-launch-table tbody th strong { display: block; color: #1f3035; font-size: 12px; }
+.rain-launch-table .rain-row-mill :is(th, td) { background: #f3f9f0; }
+.rain-launch-table td:last-child { width: 120px; }
+
+.rain-volume-input { width: 100px; height: 34px; font-weight: 800; text-align: right; }
+.rain-sector-input { width: 110px; height: 32px; }
+
+@media (max-width: 1100px) {
+  .rain-header-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 760px) {
+  .rain-summary { grid-template-columns: 1fr; }
+  .rain-reference { flex-wrap: wrap; }
+  .rain-reference input { width: 140px; }
+  .rain-header-actions .modal-button { min-height: 38px; }
+  .rain-launch-body { padding: 14px; }
+  .rain-launch-period { grid-template-columns: 1fr 90px; }
+  .rain-launch-state { grid-column: 1 / -1; padding-bottom: 0; }
+  .rain-launch-table thead th:nth-child(3),
+  .rain-launch-table td:nth-child(3) { display: none; }
+}
+
+/* Dias anteriores recolhidos (total do dia); clicar no dia mostra os turnos. */
+.rain-day-toggle {
+  min-height: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  gap: 4px;
+}
+
+.rain-day-toggle:hover { background: #e2eaed; }
+.rain-day-toggle span { font-size: 8px; }
+.rain-table thead .rain-day-collapsed small { display: block; color: #8a969b; font-size: 8px; font-weight: 750; }
+.rain-value.rain-day-total { background: #f7f9fa; color: #55656b; }
+.rain-value.rain-day-total.has-rain { color: #2463b8; }
+
+/* Visual da tabela: pílulas por intensidade, linhas limpas, primeira coluna fixa ao rolar. */
+.rain-table { border-collapse: separate; border-spacing: 0; }
+.rain-table thead th { background: #f6f8f9; border-bottom: 1px solid #e6ebed; }
+.rain-table thead .rain-day,
+.rain-table thead .rain-col-acc,
+.rain-acc { border-left: 0; }
+.rain-table tbody th,
+.rain-table tbody td { padding: 10px 8px; border-bottom: 1px solid #f0f3f4; background: #fff; transition: background-color .15s ease; }
+.rain-table tbody tr:hover :is(th, td) { background: #f5f8fa; }
+.rain-table .rain-row-mill :is(th, td) { background: #f4faf1; }
+.rain-table .rain-col-location,
+.rain-table tbody .rain-location { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 #edf1f2; }
+.rain-table thead .rain-col-location { z-index: 2; }
+.rain-table tbody .rain-value.rain-col-reference { background: #f3f9ef; }
+.rain-table tbody .rain-acc { background: #f3f9ef; }
+
+.rain-location-name { display: flex; align-items: center; gap: 7px; }
+.rain-location small { padding-left: 15px; }
+.rain-location .rain-tag { margin-left: 15px; }
+
+.rain-status { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #c1c7cc; }
+.rain-status.is-active { background: #2e8b6e; }
+.rain-status.is-wet { background: #c99a2e; }
+.rain-status.is-stopped { background: #c4454f; }
+.rain-status.is-mill { border-radius: 2px; background: #22474e; }
+
+.rain-pill {
+  min-width: 34px;
+  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #9aa5aa;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rain-pill.rain-heat-1 { background: #eaf3fd; color: #2463b8; }
+.rain-pill.rain-heat-2 { background: #d3e6fb; color: #1d59a8; }
+.rain-pill.rain-heat-3 { background: #acd0f7; color: #174a8f; }
+.rain-pill.rain-heat-4 { background: #5f9ee8; color: #ffffff; }
+.rain-pill.rain-heat-5 { background: #2f6fd6; color: #ffffff; }
+.rain-pill.rain-heat-0 { color: #8a969b; }
+.rain-pill-acc { min-width: 50px; padding: 5px 10px; font-size: 15px; }
+.rain-pill-acc.rain-heat-0 { color: #3f5258; }
+
+.rain-table thead th.is-missing { background: #fff6df; color: #7f5f12; }
+.rain-missing { display: block; margin-top: 2px; font-size: 7.5px; font-weight: 800; letter-spacing: 0; text-transform: none; }
+
+/* Aviso: setor da Posição de Campo sem fazenda na Base de Setores. */
+.rain-alert {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #f0d58c;
+  border-radius: var(--data-radius);
+  background: #fff8e6;
+  color: #6d5410;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.rain-alert[hidden] { display: none; }
+.rain-alert p { flex: 1 1 auto; margin: 0; }
+.rain-alert .modal-button { flex: 0 0 auto; }
+.rain-alert-icon {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #e0a92b;
+  color: #ffffff;
+  font-weight: 900;
+}
+
+.rain-no-farm { color: #9a6b00; font-weight: 750; }
+.rain-location small.rain-no-farm { color: #9a6b00; }

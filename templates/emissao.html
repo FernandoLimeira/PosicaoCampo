@@ -37,6 +37,17 @@
       </div>
     </article>
 
+    <article class="emission-card">
+      <div class="emission-card-copy">
+        <span class="emission-card-kicker">Chuva CTT</span>
+        <h2>Informativo de chuva</h2>
+      </div>
+      <div class="emission-card-actions">
+        <button id="emit-global-rain" class="modal-button save" type="button">Emitir Chuva CTT</button>
+        <p id="rain-emission-status" class="emission-status" role="status" aria-live="polite"></p>
+      </div>
+    </article>
+
     {% if 'production_fronts' in production_areas %}
     <article class="emission-card">
       <div class="emission-card-copy">
@@ -55,10 +66,12 @@
 {% block scripts %}
   <script src="/js/core/field-fronts.js?v={{ asset_version }}"></script>
   <script src="/js/core/field-indicators.js?v={{ asset_version }}"></script>
+  <script src="/js/core/field-rain.js?v={{ asset_version }}"></script>
   <script src="/js/reports-export/shared-drawing.js?v={{ asset_version }}"></script>
   <script src="/js/reports-export/field-report-data.js?v={{ asset_version }}"></script>
   <script src="/js/reports-export/global-report.js?v={{ asset_version }}"></script>
   <script src="/js/reports-export/sacarose-export.js?v={{ asset_version }}"></script>
+  <script src="/js/reports-export/rain-export.js?v={{ asset_version }}"></script>
   {% if user.role == 'admin' or (user.production_access is defined and user.production_access.enabled) %}
   <script src="/js/producao/production-status-groups.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-consolidation.js?v={{ asset_version }}-section-v2"></script>

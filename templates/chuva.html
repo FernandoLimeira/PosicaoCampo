@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Chuva CTT · CTT · Posição de Campo{% endblock %}
+{% block styles %}
+  <link rel="stylesheet" href="/css/pages/chuva.css?v={{ asset_version }}" />
+  <link rel="stylesheet" href="/css/pages/chuva.dark.css?v={{ asset_version }}" media="(prefers-color-scheme: dark)" />
+{% endblock %}
+{% block content %}
+<section id="rain-page" class="module-standard-page rain-page" aria-labelledby="rain-title">
+  <header class="module-standard-header rain-header">
+    <div>
+      <span class="modal-kicker">CTT</span>
+      <h1 id="rain-title">Chuva CTT</h1>
+      <p id="rain-context">Volume de chuva por turno e acumulado dos últimos 3 dias por local de medição.</p>
+    </div>
+    <div class="rain-header-actions">
+      <form id="rain-reference-form" class="rain-reference" aria-label="Turno de referência">
+        <label class="field"><span>Referência</span><input id="rain-reference-date" type="date" required /></label>
+        <label class="field"><span>Turno</span>
+          <select id="rain-reference-shift">
+            <option value="A">A</option>
+            <option value="B">B</option>
+            <option value="C">C</option>
+          </select>
+        </label>
+        <button id="rain-reference-latest" class="modal-button secondary" type="button">Último lançado</button>
+      </form>
+      <button id="rain-export-unit" class="modal-button secondary" type="button" title="Informativo só desta unidade, no turno de referência escolhido">Emitir imagem da unidade</button>
+      {% if user.module_access.field_rain.edit %}
+      <button id="rain-launch-open" class="modal-button save" type="button">Lançar chuva</button>
+      {% endif %}
+    </div>
+  </header>
+
+  <div id="rain-sector-alert" class="rain-alert" role="status" hidden></div>
+
+  <div id="rain-summary" class="rain-summary" aria-live="polite"></div>
+
+  <div class="module-standard-card rain-board-card">
+    <div id="rain-board" class="rain-board" aria-live="polite"></div>
+  </div>
+</section>
+{% endblock %}
+{% block modals %}
+{% if user.module_access.field_rain.edit %}
+<div id="rain-launch-modal" class="modal-backdrop" hidden>
+  <section class="editor-modal rain-launch-modal" role="dialog" aria-modal="true" aria-labelledby="rain-launch-title">
+    <header class="modal-header">
+      <div>
+        <span id="rain-launch-unit" class="modal-kicker">Chuva CTT</span>
+        <h2 id="rain-launch-title">Lançar chuva</h2>
+      </div>
+      <button type="button" class="modal-close" data-close-modal="rain-launch-modal" aria-label="Fechar lançamento">×</button>
+    </header>
+    <form id="rain-launch-form" class="rain-launch-form" autocomplete="off" novalidate>
+      <div class="rain-launch-body">
+        <div class="rain-launch-period">
+          <label class="field"><span>Data</span><input id="rain-launch-date" type="date" required /></label>
+          <label class="field"><span>Turno</span>
+            <select id="rain-launch-shift">
+              <option value="A">A</option>
+              <option value="B">B</option>
+              <option value="C">C</option>
+            </select>
+          </label>
+          <p id="rain-launch-state" class="rain-launch-state" role="status" aria-live="polite"></p>
+        </div>
+        <div id="rain-launch-sector-alert" class="rain-alert" role="status" hidden></div>
+        <div class="rain-launch-table-wrap">
+          <table class="rain-launch-table">
+            <thead>
+              <tr><th scope="col">Frente / local</th><th scope="col">Setor</th><th scope="col">Fazenda</th><th scope="col">Chuva (mm)</th></tr>
+            </thead>
+            <tbody id="rain-launch-rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <footer class="modal-footer">
+        <div class="modal-footer-actions">
+          <button type="button" class="modal-button secondary" data-close-modal="rain-launch-modal">Cancelar</button>
+          <button id="rain-launch-save" type="submit" class="modal-button save">Salvar lançamento</button>
+        </div>
+      </footer>
+    </form>
+  </section>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+  <script src="/js/core/field-rain.js?v={{ asset_version }}"></script>
+  <script src="/js/reports-export/shared-drawing.js?v={{ asset_version }}"></script>
+  <script src="/js/reports-export/rain-export.js?v={{ asset_version }}"></script>
+  <script src="/js/chuva/chuva.js?v={{ asset_version }}"></script>
+{% endblock %}
