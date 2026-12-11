@@ -5,6 +5,7 @@
 const productionSectorOptions = new WeakMap();
 let productionSectorSequence = 0;
 let productionOriginalSectorRow = null;
+let productionEntryRevisions = {};
 const productionRemovedSectorIds = new Set();
 
 function renderEntryOperations(row, operations = ['']) {
@@ -415,6 +416,7 @@ function setProductionEntryEditMode(isEditing) {
 }
 
 function clearEntryForm(defaultUnit = selectedNavbarProductionUnit()) {
+  productionEntryRevisions = productionItemRevisions(productionItems);
   const rows = productionSectorRows();
   productionOriginalSectorRow ||= rows[0];
   const first = productionOriginalSectorRow;
@@ -529,7 +531,8 @@ async function submitProductionEntry(event) {
   const payload = {
     unit_code: unit,
     service_front_id: frontId,
-    work_date: saoPauloIsoDate()
+    work_date: saoPauloIsoDate(),
+    expected_revisions: productionEntryRevisions
   };
   let sectors;
   if (submit) submit.disabled = true;
@@ -549,8 +552,7 @@ async function submitProductionEntry(event) {
       body: JSON.stringify(payload)
     });
   } catch (error) {
-    console.error(error);
-    showToast(error.message || 'Não foi possível salvar a frente.', true);
+    await showProductionWriteError(error, 'Não foi possível salvar a frente.', unit);
     if (submit) submit.disabled = false;
     return;
   }
@@ -622,7 +624,7 @@ async function removeProductionFront() {
       confirmLabel: 'Remover frente inteira'
     })) return;
     await apiRequest(`/api/production/my-items/${itemId}?scope=front`, {
-      method: 'DELETE', body: JSON.stringify({ item_ids: [...itemIds] })
+      method: 'DELETE', body: JSON.stringify({ item_ids: [...itemIds], expected_revisions: productionEntryRevisions })
     });
     closeModal('production-entry-modal');
     showToast('Frente removida da unidade.');
@@ -633,8 +635,7 @@ async function removeProductionFront() {
       showToast(PRODUCTION_REFRESH_WARNING, true);
     }
   } catch (error) {
-    console.error(error);
-    showToast(error.message || 'Não foi possível remover a frente.', true);
+    await showProductionWriteError(error, 'Não foi possível remover a frente.', unit);
   } finally {
     submit.disabled = false;
     button.disabled = false;

@@ -782,6 +782,37 @@ class ProductionTests(unittest.TestCase):
         with storage.connection() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_daily_entries").fetchone()[0], 3)
 
+    def test_stale_operational_edits_preserve_the_other_analysts_changes(self):
+        front = self._front()
+        base = {"unit_code": "NRD", "service_front_id": front["id"], "work_date": "2026-10-18"}
+        row = {"sector": "3392", "status": "EM ATIVIDADE", "observation": "Observação antiga"}
+        original = production.save_my_item(self.admin["id"], {**base, **row})
+        other = production.save_my_item(self.admin["id"], {**base, **row, "sector": "3400"})
+        revisions = {str(item["id"]): item["revision"] for item in (original, other)}
+        self.assertTrue(production.save_my_item_note(self.user["id"], original["id"], {
+            **base, "field": "observation", "expected": row["observation"], "value": "Observação do outro analista",
+        }))
+        update = {**row, "id": original["id"], "service_front_id": front["id"], "status": "PARADO / CRÍTICO"}
+
+        with self.assertRaisesRegex(ValueError, "Outro analista alterou"):
+            production.save_items_sheet(self.admin["id"], {
+                **base, "rows": [update], "removed": [other["id"]], "expected_revisions": revisions,
+            })
+        with self.assertRaisesRegex(ValueError, "Outro analista alterou"):
+            production.save_my_items(self.admin["id"], {
+                **base, "sectors": [update], "removed_sector_ids": [], "expected_revisions": revisions,
+            }, item_id=original["id"])
+
+        items = {item["id"]: item for item in production.list_my_items(self.admin["id"], "NRD", base["work_date"], scope="all")["items"]}
+        self.assertEqual(set(items), {original["id"], other["id"]})
+        current = items[original["id"]]
+        self.assertEqual(current["entry"]["observation"], "Observação do outro analista")
+        self.assertEqual(current["entry"]["status"], row["status"])
+        revisions[str(original["id"])] = current["revision"]
+        update["observation"] = current["entry"]["observation"]
+        saved = production.save_items_sheet(self.admin["id"], {**base, "rows": [update], "expected_revisions": revisions})
+        self.assertNotEqual(saved["revisions"][str(original["id"])], current["revision"])
+
     def test_remove_other_analysts_item_requires_fill_access_to_its_unit(self):
         front = self._front(units=["NRD", "RBR"])
         base = {"service_front_id": front["id"], "work_date": "2026-10-19", "sector": "3392", "status": "EM ATIVIDADE"}

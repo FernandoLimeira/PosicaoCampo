@@ -56,6 +56,37 @@ class ProductionRainDatabase(unittest.TestCase):
 
 
 class ProductionRainModelTests(ProductionRainDatabase):
+    def test_correction_replaces_only_the_measurements_in_the_selected_unit_and_shift(self):
+        previous, today = "2026-12-09", "2026-12-10"
+        front = "901@3002"
+        self.entry("NRD", previous, 901, "3002")
+        self.entry("NRD", today, 901, "3002")
+        self.entry("PPT", today, 901, "3002")
+        save_rain_point({"unit": "NRD", "name": "Base 01"}, self.admin["id"])
+        point = f"point:{list_rain_points('NRD', self.admin['id'])[0]['id']}"
+        self.launch("NRD", previous, "A", {front: 4})
+        self.launch("NRD", today, "A", {front: 10, point: 8})
+        self.launch("NRD", today, "B", {front: 5, point: 7})
+        self.launch("PPT", today, "A", {front: 16})
+
+        def measurements():
+            with storage.connection() as conn:
+                return {tuple(row[0:4]): tuple(row[4:]) for row in conn.execute(
+                    "SELECT unit_code, work_date, shift, location_key, rowid, volume_mm FROM production_rain_records"
+                )}
+
+        before = measurements()
+        form = rain.production_rain_shift_form("NRD", today, "A", now=NOW)
+        correction = {"unit": "NRD", "date": today, "shift": "A", "volumes": {front: 3, point: 0}, "revision": form["revision"]}
+        rain.save_production_rain_shift(correction, self.admin["id"], now=NOW)
+        for key, volume in correction["volumes"].items():
+            slot = ("NRD", today, "A", key)
+            before[slot] = (before[slot][0], volume)
+        self.assertEqual(measurements(), before)
+        with self.assertRaisesRegex(ValueError, "lançamentos ou setores deste turno mudaram"):
+            rain.save_production_rain_shift({**correction, "volumes": {front: 10, point: 8}}, self.admin["id"], now=NOW)
+        self.assertEqual(measurements(), before)
+
     def test_fixed_point_uses_own_measurements_and_keeps_history_after_deactivation(self):
         self.entry("NRD", "2026-12-10", 901, "3002")
         self.entry("NRD", "2026-12-09", 901, "3002")

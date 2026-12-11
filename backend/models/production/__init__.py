@@ -64,6 +64,7 @@ from .responsibilities import (  # noqa: F401
 )
 from .entries import (  # noqa: F401
     PRESERVED_ENTRY_FIELDS,
+    ProductionItemConflict,
     _active_front_entries,
     _deactivate_items,
     _entry_payload,

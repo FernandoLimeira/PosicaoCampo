@@ -494,9 +494,21 @@ function findProductionItem(itemId) {
   return productionItems.find(item => Number(item.id) === Number(itemId));
 }
 
+function productionItemRevisions(items) {
+  return Object.fromEntries(items.filter(item => item.revision).map(item => [item.id, item.revision]));
+}
+
+async function showProductionWriteError(error, message, unit) {
+  console.error(error);
+  showToast(error.message || message, true);
+  if (error.status === 409 && unit === currentProductionUnit()) await loadProductionItems(unit).catch(console.error);
+}
+
 async function removeProductionItem(itemId) {
   const item = findProductionItem(itemId);
   if (!item || !canFillProduction()) return;
+  const unit = currentProductionUnit();
+  const expectedRevisions = productionItemRevisions(productionItems);
   const confirmed = await askConfirmation({
     kicker: 'Produção Agrícola',
     title: 'Remover lançamento?',
@@ -505,10 +517,11 @@ async function removeProductionItem(itemId) {
   });
   if (!confirmed) return;
   try {
-    await apiRequest(`/api/production/my-items/${itemId}`, { method: 'DELETE' });
+    await apiRequest(`/api/production/my-items/${itemId}`, {
+      method: 'DELETE', body: JSON.stringify({ expected_revisions: expectedRevisions })
+    });
   } catch (error) {
-    console.error(error);
-    showToast(error.message || 'Não foi possível remover a frente.', true);
+    await showProductionWriteError(error, 'Não foi possível remover a frente.', unit);
     return;
   }
   showToast('Lançamento removido da unidade.');

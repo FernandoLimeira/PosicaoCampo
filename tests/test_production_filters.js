@@ -684,6 +684,7 @@ function sectorRow(sector, operation = '') {
     return new Promise(resolve => { finishSheetSave = resolve; });
   };
   const previousModalEvents = modalEvents.length;
+  targetRow.revision = 'revisao-ao-abrir';
   const sheetSave = clickRowUpdate();
   const sheetRequest = requests.at(-1);
   assert.equal(sheetRequest.url, '/api/production/my-items/sheet');
@@ -692,15 +693,17 @@ function sectorRow(sector, operation = '') {
   assert.deepEqual(sheetPayload.removed, []);
   assert.deepEqual(sheetPayload.rows.map(row => [row.id, row.sector]), [[targetRow.id, '44']]);
   assert.equal(sheetPayload.rows[0].section, '20');
+  assert.equal(sheetPayload.expected_revisions[targetRow.id], 'revisao-ao-abrir');
   assert.equal(element('#production-sheet-save').disabled, true);
   await clickRowUpdate();
   assert.equal(requests.at(-1), sheetRequest);
-  finishSheetSave({ saved: 1, removed: 0, item_ids: [targetRow.id] });
+  finishSheetSave({ saved: 1, removed: 0, item_ids: [targetRow.id], revisions: { [targetRow.id]: 'revisao-nova' } });
   await sheetSave;
   assert.equal(element('#production-sheet-save').disabled, false);
   assert.deepEqual(sheetRefreshes, ['NRD']);
   assert.equal(modalEvents.length, previousModalEvents);
   assert.equal(context.sheetRowChanged(targetRow), false);
+  assert.equal(targetRow.revision, 'revisao-nova');
   assert.equal(context.sheetRowChanged(draftRow), true);
   assert.equal(removedRow.removed, true);
   assert.equal(element('#production-sheet-status').textContent, '2 alterações para salvar.');

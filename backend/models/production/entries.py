@@ -1,10 +1,12 @@
 """Produção Agrícola: lançamentos diários das frentes, chuva e resumo do dia da unidade."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 import uuid
 from decimal import Decimal, InvalidOperation
+from hashlib import sha256
 from typing import Any
 
 from ...services.operational_shifts import MS_UNIT_CODES
@@ -22,6 +24,10 @@ from .catalog import _catalog_front_for_unit, _sector_options_by_code, _validate
 from .responsibilities import _scheduled_responsibles
 
 
+class ProductionItemConflict(ValueError):
+    """O lançamento mudou desde que foi exibido ao usuário."""
+
+
 def _entry_payload(row: sqlite3.Row | None) -> dict[str, Any] | None:
     if row is None:
         return None
@@ -33,6 +39,39 @@ def _entry_payload(row: sqlite3.Row | None) -> dict[str, Any] | None:
         "updated_at": int(row["updated_at"] or 0),
         "updated_by": row["updated_by"], "updated_by_name": row["updated_by_name"] or "Usuário removido",
     }
+
+
+def _item_revision(front_id: int, sector_group_id: str | None, entry: sqlite3.Row | None) -> str:
+    fields = ("id", "work_date", "sector", "section", "farm", "status", "observation", "changes", "operation")
+    snapshot = [front_id, sector_group_id, [entry[field] for field in fields] if entry is not None else None]
+    return sha256(json.dumps(snapshot).encode()).hexdigest()
+
+
+def _current_item_revision(conn: sqlite3.Connection, unit: str, item_id: int, work_date: str | None) -> str | None:
+    row = conn.execute(
+        """SELECT ui.service_front_id AS current_front_id, ui.sector_group_id, e.*
+           FROM production_user_items ui
+           LEFT JOIN production_daily_entries e ON e.id=(
+               SELECT latest.id FROM production_daily_entries latest
+               WHERE latest.user_item_id=ui.id AND latest.unit_code=ui.unit_code
+                     AND (? IS NULL OR latest.work_date<=?)
+               ORDER BY latest.work_date DESC,latest.id DESC LIMIT 1
+           ) WHERE ui.id=? AND ui.unit_code=? AND ui.is_active=1""",
+        (work_date, work_date, item_id, unit),
+    ).fetchone()
+    if row is None:
+        return None
+    return _item_revision(row["current_front_id"], row["sector_group_id"], row if row["id"] is not None else None)
+
+
+def _check_item_revision(conn: sqlite3.Connection, unit: str, item_id: int, work_date: str | None, expected: Any) -> None:
+    if expected is None:
+        return  # Mantém compatibilidade com clientes que ainda não enviam revisões.
+    if not isinstance(expected, dict):
+        raise ValueError("Revisões dos lançamentos inválidas.")
+    current = _current_item_revision(conn, unit, item_id, work_date)
+    if not current or expected.get(str(item_id)) != current:
+        raise ProductionItemConflict("Outro analista alterou este lançamento. Reabra a edição para conferir os dados atuais.")
 
 
 def list_my_items(user_id: int, unit_code: Any, work_date: Any, *, scope: str = "mine", with_orders: bool = True) -> dict[str, Any]:
@@ -93,6 +132,7 @@ def list_my_items(user_id: int, unit_code: Any, work_date: Any, *, scope: str = 
                 "owner_name": row["owner_name"], "is_own": owner_user_id == int(user_id),
                 "service_front_id": int(row["service_front_id"]),
                 "sector_group_id": row["sector_group_id"],
+                "revision": _item_revision(row["service_front_id"], row["sector_group_id"], latest),
                 "responsibles": {shift: people[0]["name"] for shift, people in team.items() if people[0]["role_type"] == "lead"},
                 "responsibility_team": team,
                 "service_name": row["service_name"], "display_style": row["display_style"],
@@ -374,6 +414,8 @@ def _save_my_items(
             retained_ids = _sector_item_ids([source["id"] for source in sectors if "id" in source])
             if not edited or (retained_ids & removed_ids) or (retained_ids | removed_ids) != linked_ids:
                 raise ValueError("O vínculo dos setores mudou. Reabra a frente para editar.")
+            for removed_id in removed_ids:
+                _check_item_revision(conn, unit, removed_id, None, payload.get("expected_revisions"))
         existing_sectors = {}
         for row in existing:
             if row["id"] in removed_ids:
@@ -400,6 +442,8 @@ def _save_my_items(
             if target_id in item_ids:
                 raise ValueError("O mesmo lançamento foi informado mais de uma vez.")
             target_id = target_id if item_id is not None else next(iter(matching_ids), None)
+            if target_id is not None:
+                _check_item_revision(conn, unit, target_id, entry["work_date"], payload.get("expected_revisions"))
             _keep_previous_fields(conn, target_id, entry, source)
             if target_id is None and "operation" not in source and "default_operation" in source:
                 entry["operation"] = _normalize_operations(source["default_operation"])
@@ -518,6 +562,7 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
             ).fetchone()
             if not item or item["unit_code"] != unit:
                 raise ValueError("Lançamento removido não encontrado nesta unidade.")
+            _check_item_revision(conn, unit, item_id, None, payload.get("expected_revisions"))
             _deactivate_items(conn, [item_id], now)
         for index, front_id, item_id, entry, source in prepared:
             try:
@@ -532,6 +577,8 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
             if item_id is not None and matching_ids and item_id not in matching_ids:
                 raise ValueError(f"Linha {index}: o setor {entry['sector']} já está lançado nesta frente.")
             target_id = item_id if item_id is not None else next(iter(matching_ids), None)
+            if target_id is not None:
+                _check_item_revision(conn, unit, target_id, work_date, payload.get("expected_revisions"))
             _keep_previous_fields(conn, target_id, entry, source)
             if not entry["farm"]:
                 base = conn.execute(
@@ -545,7 +592,8 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
             from ..production_rain import record_entry_rain  # import tardio: evita ciclo entre os módulos
             for front_id, entry, source in rain_rows:
                 record_entry_rain(conn, unit, front_id, entry["sector"], entry["section"], source["rain"], user_id, now)
-    return {"saved": len(saved_ids), "removed": len(removed_ids), "item_ids": saved_ids}
+        revisions = {str(item_id): _current_item_revision(conn, unit, item_id, work_date) for item_id in saved_ids}
+    return {"saved": len(saved_ids), "removed": len(removed_ids), "item_ids": saved_ids, "revisions": revisions}
 
 
 def _save_my_item(
@@ -606,7 +654,8 @@ def _save_my_item(
     return item_id
 
 
-def remove_my_item(user_id: int, item_id: int, *, entire_front: bool = False, expected_ids: Any = None) -> None:
+def remove_my_item(user_id: int, item_id: int, *, entire_front: bool = False, expected_ids: Any = None,
+                   expected_revisions: Any = None) -> None:
     now = int(time.time())
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -624,11 +673,16 @@ def remove_my_item(user_id: int, item_id: int, *, entire_front: bool = False, ex
             linked_ids.add(item_id)
             if _sector_item_ids(expected_ids) != linked_ids:
                 raise ValueError("O vínculo dos setores mudou. Reabra a frente para removê-la.")
+            for linked_id in linked_ids:
+                _check_item_revision(conn, item["unit_code"], linked_id, None, expected_revisions)
             _deactivate_items(conn, list(linked_ids), now)
             return
         target = next((entry for entry in entries if entry["id"] == item_id), None)
         item_ids = [entry["id"] for entry in entries if target and entry["sector"].strip().upper() == target["sector"].strip().upper()]
-        _deactivate_items(conn, item_ids or [item_id], now)
+        item_ids = item_ids or [item_id]
+        for removed_id in item_ids:
+            _check_item_revision(conn, item["unit_code"], removed_id, None, expected_revisions)
+        _deactivate_items(conn, item_ids, now)
 
 
 def detach_user_data_before_delete(conn: sqlite3.Connection, user_id: int) -> None:

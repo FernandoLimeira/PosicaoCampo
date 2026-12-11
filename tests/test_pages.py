@@ -1429,6 +1429,15 @@ class PageTests(unittest.TestCase):
         self.assertEqual(other_unit["status"], 400, other_unit["body"])
         readonly = self.request(url, role="member", method="PATCH", body=data)
         self.assertEqual(readonly["status"], 403, readonly["body"])
+        revisions = {str(item_id): original["revision"]}
+        stale_sheet = self.request("/api/production/my-items/sheet", role="admin", method="POST", body={
+            "unit_code": "NRD", "work_date": "2026-11-22", "expected_revisions": revisions,
+            "rows": [{**original["entry"], "id": item_id, "service_front_id": front["id"],
+                      "status": "PARADO / CRÍTICO"}],
+        })
+        self.assertEqual(stale_sheet["status"], 409, stale_sheet["body"])
+        stale_remove = self.request(url, role="admin", method="DELETE", body={"expected_revisions": revisions})
+        self.assertEqual(stale_remove["status"], 409, stale_remove["body"])
 
         def entry(date):
             items = production.list_my_items(admin, "NRD", date, scope="all")["items"]

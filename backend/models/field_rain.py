@@ -814,14 +814,13 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
             )
             conn.execute(f"DELETE FROM {scope.table} WHERE unit_code = ? AND work_date = ? AND shift = ?",
                          (unit, day, letter))
-        else:
-            conn.executemany(
-                f"DELETE FROM {scope.table} WHERE unit_code = ? AND work_date = ? AND shift = ? AND location_key = ?",
-                [(unit, day, letter, key) for key in expected])
         conn.executemany(
             f"""INSERT INTO {scope.table}
                (unit_code, work_date, shift, location_key, sector, volume_mm, updated_by, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(unit_code, work_date, shift, location_key) DO UPDATE SET
+                   sector=excluded.sector, volume_mm=excluded.volume_mm,
+                   updated_by=excluded.updated_by, updated_at=excluded.updated_at""",
             list(rows.values()),
         )
     return {"ok": True, "saved": len(rows), "unit": unit, "warnings": [], **_shift_payload(index)}

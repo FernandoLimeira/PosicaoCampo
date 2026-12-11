@@ -102,7 +102,7 @@ function sheetFronts() {
 function sheetRowFromItem(item) {
   const entry = item.entry || {};
   const row = {
-    key: `row-${++productionSheetSequence}`, id: item.id, groupId: item.group_id,
+    key: `row-${++productionSheetSequence}`, id: item.id, revision: item.revision, groupId: item.group_id,
     frontId: String(item.service_front_id), frontName: item.service_name,
     section: entry.section || '', sector: entry.sector || '', status: entry.status || defaultStatusCode(),
     operations: sheetSplitOperations(entry.operation), observation: entry.observation || '', farm: entry.farm || '', rain: '', removed: false
@@ -334,11 +334,12 @@ function findSheetRow(element) {
   return productionSheetRows.find(row => row.key === key);
 }
 
-function markProductionSheetRowSaved(row, id) {
+function markProductionSheetRowSaved(row, id, revision) {
   const existing = productionSheetRows.find(item => item !== row && item.id === id);
   // Uma linha nova pode atualizar um lançamento que já está na planilha.
   const saved = existing && sheetRowChanged(existing) ? existing : row;
   saved.id = id;
+  saved.revision = revision;
   // Chuva já gravada: o campo volta a ficar em branco (não regrava na próxima atualização).
   row.rain = '';
   saved.rain = '';
@@ -391,6 +392,7 @@ async function saveProductionSheet(row = null) {
       method: 'POST',
       body: JSON.stringify({
         unit_code: unit, work_date: saoPauloIsoDate(), removed,
+        expected_revisions: productionItemRevisions(productionSheetRows),
         rows: pending.map(item => {
           const entry = original.get(item.id) || {};
           const sameLocation = item.id && entry.sector === item.sector.trim() && (entry.section || '') === item.section.trim();
@@ -406,7 +408,8 @@ async function saveProductionSheet(row = null) {
       })
     });
     if (row) {
-      markProductionSheetRowSaved(row, result.item_ids[0]);
+      const id = result.item_ids[0];
+      markProductionSheetRowSaved(row, id, result.revisions?.[id]);
       showToast('Lançamento atualizado.');
     } else {
       productionSheetRows = [];
@@ -429,8 +432,7 @@ async function saveProductionSheet(row = null) {
       showToast(PRODUCTION_REFRESH_WARNING, true);
     }
   } catch (error) {
-    console.error(error);
-    showToast(error.message || 'Não foi possível salvar a atualização.', true);
+    await showProductionWriteError(error, 'Não foi possível salvar a atualização.', unit);
   } finally {
     productionSheetSaving = '';
     const savedRow = row && document.querySelector(rowSelector);

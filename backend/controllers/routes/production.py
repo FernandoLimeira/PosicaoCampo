@@ -29,6 +29,7 @@ from ...models.production.fert import (
 )
 from ..http import _multipart_file
 from ...models.production import (
+    ProductionItemConflict,
     delete_group as delete_production_group,
     delete_responsibility_rule,
     delete_service_front as delete_production_service_front,
@@ -62,6 +63,16 @@ def _last_id(path):
     if not 0 < value < 2 ** 62:
         raise ValueError("Identificador inválido.")
     return value
+
+
+def _guard_item_write(req, action):
+    def write():
+        try:
+            return action()
+        except ProductionItemConflict as exc:
+            return req.error(HTTPStatus.CONFLICT, exc)
+
+    return req.guarded(write)
 
 
 def _can_view_area(user, area):
@@ -440,14 +451,14 @@ def handle(req):
     if path == "/api/production/my-items/sheet" and method == "POST":
         if not user:
             return req.unauthorized()
-        return req.guarded(lambda: req.json(HTTPStatus.OK, {
+        return _guard_item_write(req, lambda: req.json(HTTPStatus.OK, {
             "ok": True, **save_production_items_sheet(user["id"], req.body()),
         }))
 
     if path == "/api/production/my-items/batch" and method == "POST":
         if not user:
             return req.unauthorized()
-        return req.guarded(lambda: req.json(HTTPStatus.CREATED, {
+        return _guard_item_write(req, lambda: req.json(HTTPStatus.CREATED, {
             "ok": True, "items": save_production_my_items(user["id"], req.body()),
         }))
 
@@ -469,16 +480,13 @@ def handle(req):
                 item = save_production_my_item(user["id"], payload, item_id=item_id)
                 return req.json(HTTPStatus.OK, {"ok": True, "item": item})
             if method == "DELETE":
-                if req.param("scope", "") == "front":
-                    payload = req.body()
-                    remove_production_my_item(user["id"], item_id, entire_front=True,
-                                              expected_ids=payload.get("item_ids") if isinstance(payload, dict) else None)
-                else:
-                    remove_production_my_item(user["id"], item_id)
+                payload = req.body()
+                remove_production_my_item(user["id"], item_id, entire_front=req.param("scope", "") == "front",
+                                          expected_ids=payload.get("item_ids"), expected_revisions=payload.get("expected_revisions"))
                 return req.json(HTTPStatus.OK, {"ok": True})
             return None
 
-        response = req.guarded(my_item)
+        response = _guard_item_write(req, my_item)
         if response is not None:
             return response
 
