@@ -83,25 +83,20 @@ function rainReportTitleCase(text) {
   }).join('');
 }
 
-// Horário de fechamento de cada turno na legenda, por polo (Polo MS: uma hora a menos).
+// Horários de referência do modelo de emissão, por polo.
 const RAIN_REPORT_SHIFT_TIMES = Object.freeze({
   SP: { A: '06h00', B: '15h00', C: '23h00' },
   MS: { A: '05h00', B: '14h00', C: '22h00' }
 });
 const RAIN_REPORT_MS_UNITS = ['RBR', 'PST'];
 
-function rainReportShiftTime(unitCode, shift) {
-  return RAIN_REPORT_SHIFT_TIMES[RAIN_REPORT_MS_UNITS.includes(unitCode) ? 'MS' : 'SP'][shift] || '';
-}
-
-// "Acumulado 07/12 a 09/12 · Turnos de 10/12 até 15h00 (turno B)": data e turno de referência,
-// horário fixo do turno conforme o polo da unidade.
 function rainReportUnitCaption(unit, report) {
   const { date, shift } = report.reference;
-  return `${rainWindowCaption(report.window)}  ·  Turnos de ${rainDayMonth(date)} até ${rainReportShiftTime(unit.code, shift)} (turno ${shift})`;
+  const pole = RAIN_REPORT_MS_UNITS.includes(unit.code) ? 'MS' : 'SP';
+  const end = RAIN_REPORT_SHIFT_TIMES[pole][shift];
+  return `${rainWindowCaption(report.window)}  ·  Turnos de ${rainDayMonth(date)} até ${end} (turno ${shift})`;
 }
 
-// "Turnos A, B e C do dia 10/12/2026 · ACUM. 3 DIAS = 07/12 + 08/12 + 09/12 · ...".
 function rainReportFooter(report) {
   const days = [];
   const range = report.window?.accumulation;
@@ -110,7 +105,9 @@ function rainReportFooter(report) {
       days.push(rainDayMonth(date.toISOString().slice(0, 10)));
     }
   }
-  return `Turnos A, B e C do dia ${formatIsoDateBr(report.reference.date)}  ·  ACUM. 3 DIAS = ${days.join(' + ')}  ·  Os lançamentos do dia, entram no acumulado apenas do dia seguinte.`;
+  const shifts = report.window.columns.map(column => column.shift);
+  const turns = new Intl.ListFormat('pt-BR').format(shifts);
+  return `${shifts.length === 1 ? 'Turno' : 'Turnos'} ${turns} do dia ${formatIsoDateBr(report.reference.date)}  ·  ACUM. 3 DIAS = ${days.join(' + ')}  ·  Os lançamentos do dia entram no acumulado apenas do dia seguinte.`;
 }
 
 function rainReportColumnEdges(x, width) {
@@ -182,7 +179,7 @@ function rainReportDrawHeader(ctx, report, width, logo, kicker = 'GRUPO COCAL  �
   const right = width - 111;
   rainReportText(ctx, 'DATA DE REFERÊNCIA', right, 17, { font: rainReportFont(8.6, '700'), color: '#ffffff', align: 'right' });
   rainReportText(ctx, formatIsoDateBr(report.reference.date), right, 43, { font: rainReportFont(20, '800'), color: RAIN_REPORT_COLORS.yellow, align: 'right' });
-  rainReportText(ctx, `Lançado até o turno ${report.reference.shift}`, right, 69.5, { font: rainReportFont(10, '400'), color: '#ffffff', align: 'right', spacing: 0.4 });
+  rainReportText(ctx, `Referência até o turno ${report.reference.shift}`, right, 69.5, { font: rainReportFont(10, '400'), color: '#ffffff', align: 'right', spacing: 0.4 });
   rainReportDrawLogo(ctx, width - 79, 13.9, 49.6, logo);
 }
 

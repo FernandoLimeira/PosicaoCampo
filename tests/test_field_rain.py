@@ -79,6 +79,11 @@ class FieldRainModelTests(FieldRainDatabase):
             moment = int(datetime(2026, 12, 10, hour, minute, tzinfo=BRASILIA).timestamp())
             self.assertEqual(rain.shift_from_index(rain.current_shift_index(moment)), ("2026-12-10", shift))
         board = rain.field_rain_board("PPT", now=NOW)
+        midnight = int(datetime(2026, 12, 11, 0, 0, tzinfo=BRASILIA).timestamp())
+        self.assertEqual(rain.shift_from_index(rain.current_shift_index(midnight - 1)), ("2026-12-10", "C"))
+        self.assertEqual(rain.shift_from_index(rain.current_shift_index(midnight)), ("2026-12-11", "A"))
+        report = rain.field_rain_report("2026-12-10", "C", now=midnight)
+        self.assertEqual((report["reference"]["date"], report["reference"]["shift"]), ("2026-12-10", "C"))
         self.assertEqual((board["window"]["start"]["label"], board["window"]["end"]["label"]), ("07/12 TA", "10/12 TB"))
         accumulation = board["window"]["accumulation"]
         self.assertEqual((accumulation["start"]["label"], accumulation["end"]["label"], accumulation["days"]), ("07/12 TA", "09/12 TC", 3))
@@ -200,6 +205,13 @@ class FieldRainModelTests(FieldRainDatabase):
         self.assertEqual([(item["sector"], item["accumulated"]) for item in unit["locations"][1:]],
                          [("67742/10", 3), ("67742/1", 5)])
         self.assertEqual(unit["inconsistencies"], [])
+        self.set_position("PST", [["401", "67742", "green", "EM ATIVIDADE"],
+                                  ["404", "67742", "green", "EM ATIVIDADE"],
+                                  ["405", "67742", "green", "EM ATIVIDADE"]])
+        self.set_section("PST", "405", "10")
+        report = rain.field_rain_report("2026-12-10", "B", units=("PST",), now=NOW)
+        accumulated = {item["key"]: item["accumulated"] for item in report["units"][0]["locations"]}
+        self.assertEqual((accumulated["401"], accumulated["405"]), (3, 0))
 
     def test_mill_keeps_its_rain_whatever_sector_was_saved(self):
         # Lançamentos antigos da Usina com setores diferentes (ou vazio) continuam somando.
@@ -257,9 +269,32 @@ class FieldRainModelTests(FieldRainDatabase):
         with storage.connection() as conn:
             rows = conn.execute("SELECT sector, volume_mm FROM field_rain_records WHERE unit_code='PPT' AND work_date='2026-12-10' AND shift='A' AND location_key='4'").fetchall()
         self.assertEqual([tuple(row) for row in rows], [("9999", 6.2)])
+        self.set_position("PPT", [["04", "9999", "green", "EM ATIVIDADE", ""], ["05", "1535", "green", "EM ATIVIDADE", ""]])
+        report = rain.field_rain_report("2026-12-10", "A", now=NOW)
+        recovered = next(item for item in report["units"][0]["locations"] if item["key"] == "5")
+        self.assertEqual(recovered["values"], [4])
+        self.set_position("PPT", [["04", "9999", "green", "EM ATIVIDADE", ""], ["05", "197", "green", "EM ATIVIDADE", ""],
+                                  ["35", "812", "green", "EM ATIVIDADE", ""]])
         self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 3, "05": 0, "35": 0})
         front = rain.field_rain_board("PPT", now=NOW)["unit"]["locations"][1]
         self.assertEqual((front["sector"], front["values"], front["accumulated"]), ("9999", [6.2, 3], None))
+
+    def test_stale_popup_cannot_replace_newer_rain_or_use_old_sector(self):
+        work_date, shift = "2026-12-10", "A"
+        form = rain.field_rain_shift_form("PPT", work_date, shift, now=NOW)
+        volumes = {"USINA": 4, "04": 2, "05": 0, "35": 0}
+        self.launch("PPT", work_date, shift, volumes)
+        payload = {"unit": "PPT", "date": work_date, "shift": shift,
+                   "revision": form["revision"], "volumes": {**volumes, "USINA": 0}}
+        with self.assertRaisesRegex(ValueError, "mudaram"):
+            rain.save_field_rain_shift(payload, self.admin["id"], now=NOW)
+        latest = rain.field_rain_shift_form("PPT", work_date, shift, now=NOW)
+        self.assertEqual(latest["locations"][0]["volume"], 4)
+        self.set_position("PPT", [["04", "9999", "green", "EM ATIVIDADE", ""],
+                                  ["05", "197", "green", "EM ATIVIDADE", ""],
+                                  ["35", "812", "green", "EM ATIVIDADE", ""]])
+        with self.assertRaisesRegex(ValueError, "mudaram"):
+            rain.save_field_rain_shift({**payload, "revision": latest["revision"]}, self.admin["id"], now=NOW)
 
     def test_rain_belongs_to_the_sector_and_a_sector_change_resets_the_accumulated(self):
         for work_date, shift, volumes in (("2026-12-08", "A", {"USINA": 1, "04": 10, "05": 7, "35": 2}),

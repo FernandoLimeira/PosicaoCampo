@@ -16,15 +16,19 @@ na Emissão Global ("Emitir Chuva CTT").
   permissão de edição de Cadastro de Setores; sem ela, o botão leva à página de setores). Polo SP:
   setor pronto, seção opcional e fazenda; Polo MS: seção e setor prontos e fazenda. Ao salvar, a tela
   e o popup de lançamento são atualizados sem perder os volumes digitados.
-- Em branco = 0 mm. Relançar o mesmo turno substitui o lançamento anterior.
+- Em branco = 0 mm. Relançar o mesmo turno atualiza a medição do setor. Ao mudar de setor, a
+  medição do setor anterior fica no histórico. Se os volumes ou setores mudarem após abrir o
+  popup, o salvamento pede para reabrir o lançamento.
 - Não é possível lançar turno que ainda não começou. Limite de 500 mm por local e turno.
 
 ## Regras do informativo
 
 - Turno de referência: o último turno lançado nos últimos 3 dias; sem lançamento, o turno atual.
-- Colunas: os turnos do dia de referência até ele (A: só TA; B: TA e TB; C: TA, TB e TC). O
-  turno de referência fica destacado; turno seguinte nunca aparece.
+- Colunas: mostram valores do dia até o turno de referência (A: TA; B: TA e TB; C: TA, TB e TC).
+  A tela exibe as colunas até a referência. Na imagem, as células dos turnos seguintes ficam vazias.
 - Emissão da unidade: botão "Emitir imagem da unidade" na tela, no dia e turno do filtro.
+- A legenda da imagem usa os horários de referência do modelo por polo (A/B/C). No SP,
+  06h00/15h00/23h00. No MS, 05h00/14h00/22h00.
 - Acumulado: os **3 dias completos anteriores** ao dia de referência (turnos A, B e C). O dia
   atual não entra: com referência em 10/12 TB, soma 07/12, 08/12 e 09/12; o dia 10 entra no
   dia seguinte.

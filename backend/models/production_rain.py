@@ -75,6 +75,7 @@ class ProductionRainScope(RainScope):
             WHERE e.unit_code = ? AND e.work_date BETWEEN ? AND ? AND f.is_active = 1
               -- Frente removida de Frentes e serviços (item desativado) sai da chuva.
               AND (e.user_item_id IS NULL OR ui.is_active = 1)
+            ORDER BY e.work_date DESC, e.updated_at DESC, e.id DESC
             """,
             (unit, start, reference_date),
         ).fetchall()

@@ -213,13 +213,20 @@ async function saveRainSectors(event) {
 
 // Atualiza a tela e, se o lançamento estiver aberto, as fazendas do popup sem perder os volumes digitados.
 async function refreshRainAfterSectors() {
-  const launchOpen = document.querySelector('#rain-launch-modal')?.hidden === false;
-  const typed = launchOpen
+  const modal = document.querySelector('#rain-launch-modal');
+  const launch = modal?.hidden === false ? rainLaunchData : null;
+  const typed = launch
     ? [...document.querySelectorAll('[data-rain-volume]')].map(input => [input.dataset.rainVolume, input.value])
     : [];
   await loadRainBoard({ quiet: true });
-  if (!launchOpen) return;
+  if (!launch || modal.hidden || rainLaunchData !== launch) return;
+  const expectedRequest = rainLaunchRequest + 1;
   await loadRainLaunchForm();
+  if (modal.hidden || rainLaunchRequest !== expectedRequest || !rainLaunchData) return;
+  if (rainLaunchData.revision !== launch.revision) {
+    setRainLaunchState('O lançamento mudou durante o cadastro. Confira os volumes atualizados antes de salvar.', true);
+    return;
+  }
   typed.forEach(([key, value]) => {
     const input = [...document.querySelectorAll('[data-rain-volume]')].find(item => item.dataset.rainVolume === key);
     if (input) input.value = value;
@@ -518,18 +525,14 @@ function setRainLaunchState(message, error = false) {
 }
 
 async function openRainLaunch() {
-  const current = rainBoardData?.current || { date: saoPauloIsoDate(), shift: 'A' };
   const dateInput = document.querySelector('#rain-launch-date');
   const shiftSelect = document.querySelector('#rain-launch-shift');
   if (!dateInput || !shiftSelect) return;
-  dateInput.value = current.date;
-  dateInput.max = current.date;
-  shiftSelect.value = current.shift;
   openModal('rain-launch-modal');
-  await loadRainLaunchForm();
+  await loadRainLaunchForm({ current: true });
 }
 
-async function loadRainLaunchForm() {
+async function loadRainLaunchForm({ current = false } = {}) {
   const rows = document.querySelector('#rain-launch-rows');
   const save = document.querySelector('#rain-launch-save');
   const date = document.querySelector('#rain-launch-date')?.value;
@@ -540,14 +543,21 @@ async function loadRainLaunchForm() {
   rainLaunchData = null;
   save.disabled = true;
   setRainLaunchState('');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) {
+  if (!current && !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) {
     rows.innerHTML = '<tr><td colspan="4" class="rain-empty">Informe a data do turno.</td></tr>';
     return;
   }
   rows.innerHTML = '<tr><td colspan="4" class="rain-empty">Carregando os locais de medição…</td></tr>';
   try {
-    const data = await apiRequest(`${RAIN_API}/shift?${new URLSearchParams({ unit, date, shift }).toString()}`);
+    const query = new URLSearchParams(current ? { unit } : { unit, date, shift });
+    const data = await apiRequest(`${RAIN_API}/shift?${query}`);
     if (request !== rainLaunchRequest) return;
+    if (current) {
+      const dateInput = document.querySelector('#rain-launch-date');
+      dateInput.value = data.date;
+      dateInput.max = data.date;
+      document.querySelector('#rain-launch-shift').value = data.shift;
+    }
     rainLaunchData = data;
     renderRainLaunchForm(data);
   } catch (error) {
@@ -639,14 +649,15 @@ async function showSavedRainShift(saved) {
   await loadRainBoard();
   if (rainBoardData && rainBoardData.window?.shifts?.some(item => item.date === saved.date)) {
     rainExpandedDays.add(saved.date);
-    renderRainBoard(rainBoardData);
+    renderRainBoard(rainBoardForGroup(rainBoardData));
   }
 }
 
 async function saveRainLaunch(event) {
   event.preventDefault();
   const save = document.querySelector('#rain-launch-save');
-  if (!rainLaunchData || rainLaunchData.off_season || !save) return;
+  if (!rainLaunchData || rainLaunchData.unit !== getReportUnit() || rainLaunchData.off_season || !save || save.disabled) return;
+  const launch = rainLaunchData;
   let volumes;
   try {
     volumes = collectRainLaunchVolumes();
@@ -666,20 +677,21 @@ async function saveRainLaunch(event) {
     const result = await apiRequest(`${RAIN_API}/shift`, {
       method: 'PUT',
       body: JSON.stringify({
-        unit: rainLaunchData.unit,
-        date: rainLaunchData.date,
-        shift: rainLaunchData.shift,
+        unit: launch.unit,
+        date: launch.date,
+        shift: launch.shift,
+        revision: launch.revision,
         ...(rainSelectedGroup ? { group: rainSelectedGroup } : {}),
         volumes
       })
     });
-    closeModal('rain-launch-modal');
+    if (rainLaunchData === launch) closeModal('rain-launch-modal');
     showToast(`Chuva de ${result.unit} · ${result.label} salva (${result.saved} ${result.saved === 1 ? "local" : "locais"}).`);
-    await showSavedRainShift(result);
+    if (getReportUnit() === launch.unit) await showSavedRainShift(result);
   } catch (error) {
-    setRainLaunchState(error.message || 'Não foi possível salvar a chuva.', true);
+    if (rainLaunchData === launch) setRainLaunchState(error.message || 'Não foi possível salvar a chuva.', true);
   } finally {
-    save.disabled = false;
+    if (rainLaunchData === launch) save.disabled = false;
   }
 }
 
@@ -692,6 +704,10 @@ async function exportRainUnitImage() {
   if (!button) return;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !shift) {
     showToast('Escolha o dia e o turno no filtro para emitir a imagem.', true);
+    return;
+  }
+  if (rainBoardData?.unit?.code !== unit || rainBoardData.reference.date !== date || rainBoardData.reference.shift !== shift) {
+    showToast('Aguarde a confirmação da data e do turno da unidade na tela.', true);
     return;
   }
   const reference = { date, shift, label: `${rainDayMonth(date)} T${shift}` };
@@ -748,6 +764,8 @@ function initializeRainPage() {
   document.addEventListener('click', onRainRegisterSectorsClick);
   document.querySelector('#rain-sector-form')?.addEventListener('submit', saveRainSectors);
   document.addEventListener('report-unit-change', () => {
+    rainLaunchRequest += 1;
+    rainLaunchData = null;
     closeModal('rain-sector-modal');
     closeModal('rain-launch-modal');
     loadRainBoard();

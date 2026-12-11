@@ -25,7 +25,6 @@ const PPT = {
   ],
   launched: WINDOW.shifts,
   last_update: { at: 1765380000, by: 'Analista CTT', ...shift('2026-12-10', 'B') },
-  // 10/12/2026 15:00 (Brasília): legenda "Turnos de 10/12 até 15h00 (turno B)".
   day_update: { at: 1765389600, by: 'Analista CTT', ...shift('2026-12-10', 'B') }
 };
 const BOARD = { unit: PPT, reference: { ...shift('2026-12-10', 'B'), explicit: false }, current: shift('2026-12-10', 'B'), window: WINDOW };
@@ -191,8 +190,9 @@ async function main() {
   });
   loadScripts(standalone, [...EXPORT_SCRIPTS, 'core/field-rain.js', 'reports-export/rain-export.js']);
   const off = code => ({ code, name: code, title: code, off_season: true, locations: [], launched: [], last_update: null });
+  const reportReference = letter => shift('2026-12-10', letter);
   const report = {
-    reference: BOARD.reference, window: WINDOW, generated_at: 1765380000,
+    reference: reportReference('B'), window: WINDOW, generated_at: 1765380000,
     units: [PPT, { ...PPT, code: 'NRD', name: 'NARANDIBA' }, { ...off('RBR'), name: 'RIO BRILHANTE' }, { ...PPT, code: 'PST', name: 'PASSA TEMPO' }]
   };
   const image = await standalone.generateRainReportImageBlob(report);
@@ -200,23 +200,24 @@ async function main() {
   assert.equal(image.width, 854 * 2);
   assert(image.height >= 1080 * 2);
   for (const expected of ['GRUPO COCAL  ·  COA / CTT – COLHEITA', 'Informativo de Chuva', 'DATA DE REFERÊNCIA', '10/12/2026',
-    'Lançado até o turno B', 'PARAGUAÇU PAULISTA', 'RIO BRILHANTE', 'ENTRESSAFRA', 'Safra encerrada',
+    'Referência até o turno B', 'PARAGUAÇU PAULISTA', 'RIO BRILHANTE', 'ENTRESSAFRA', 'Safra encerrada',
     'Acumulado 07/12 a 09/12  ·  Turnos de 10/12 até 15h00 (turno B)', 'desde 08/12 TA',
     'FRENTE / LOCAL', 'SETOR', 'TURNO A', 'TURNO B', 'TURNO C', 'ACUM. 3', 'DIAS', '106', 'Frente 35', 'Santa Rosa <script>',
-    'Turnos A, B e C do dia 10/12/2026  ·  ACUM. 3 DIAS = 07/12 + 08/12 + 09/12  ·  Os lançamentos do dia, entram no acumulado apenas do dia seguinte.']) {
+    'Turnos A e B do dia 10/12/2026  ·  ACUM. 3 DIAS = 07/12 + 08/12 + 09/12  ·  Os lançamentos do dia entram no acumulado apenas do dia seguinte.']) {
     assert(texts.includes(expected), `texto ausente na imagem: ${expected}`);
   }
   // Fazendas no formato do modelo e turno depois da referência em branco.
   assert.equal(standalone.rainReportTitleCase('FAZENDA LAGOA DOURADA II - DOIS CORAÇÕES'), 'Fazenda Lagoa Dourada II - Dois Corações');
   assert.equal(standalone.rainReportTitleCase('FAZENDA LOANDA E GUAROPE'), 'Fazenda Loanda e Guarope');
   assert.deepEqual(JSON.parse(JSON.stringify(standalone.rainReportShiftValues({ values: [4, 0] }, report))), [{ value: 4 }, { value: 0 }, { blank: true }]);
-  // Horário fixo por turno e polo: SP (PPT, NRD) 06h00/15h00/23h00; MS (RBR, PST) 05h00/14h00/22h00.
-  assert(texts.includes('Acumulado 07/12 a 09/12  ·  Turnos de 10/12 até 14h00 (turno B)'), 'PST no turno B: 14h00');
-  const caption = (code, letter) => standalone.rainReportUnitCaption({ code }, { ...report, reference: shift('2026-12-10', letter) });
-  assert.deepEqual(['A', 'B', 'C'].map(letter => caption('PPT', letter).match(/até (\S+)/)[1]), ['06h00', '15h00', '23h00']);
-  assert.deepEqual(['A', 'B', 'C'].map(letter => caption('NRD', letter).match(/até (\S+)/)[1]), ['06h00', '15h00', '23h00']);
-  assert.deepEqual(['A', 'B', 'C'].map(letter => caption('RBR', letter).match(/até (\S+)/)[1]), ['05h00', '14h00', '22h00']);
-  assert.deepEqual(['A', 'B', 'C'].map(letter => caption('PST', letter).match(/até (\S+)/)[1]), ['05h00', '14h00', '22h00']);
+  assert(texts.includes('Acumulado 07/12 a 09/12  ·  Turnos de 10/12 até 14h00 (turno B)'));
+  const caption = (code, letter) => standalone.rainReportUnitCaption({ code }, { ...report, reference: reportReference(letter) });
+  for (const code of ['PPT', 'NRD']) {
+    assert.deepEqual(['A', 'B', 'C'].map(letter => caption(code, letter).match(/até (\S+)/)[1]), ['06h00', '15h00', '23h00']);
+  }
+  for (const code of ['RBR', 'PST']) {
+    assert.deepEqual(['A', 'B', 'C'].map(letter => caption(code, letter).match(/até (\S+)/)[1]), ['05h00', '14h00', '22h00']);
+  }
   // Mais frentes que o A4 comporta: a página cresce em vez de cortar linhas.
   const many = { ...PPT, locations: Array.from({ length: 16 }, (_, index) => location(`Frente ${index}`, '1', 'Fazenda', [1, 1, 1, 1, 1, 1, 1, 1, 1], 9)) };
   const tall = await standalone.generateRainReportImageBlob({ ...report, units: [many, ...report.units.slice(1)] });
