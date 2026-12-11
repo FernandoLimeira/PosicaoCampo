@@ -22,20 +22,14 @@ function rainPointUnitButtons() {
 async function loadRainPointsTable() {
   if (rainPointsPanel?.hidden !== false) return;
   const request = ++rainPointsListRequest;
-  const unit = getReportUnit();
   listedRainPoints = [];
   rainPointsList.innerHTML = '';
   rainPointsTable.hidden = true;
   rainPointsTableStatus.hidden = false;
-  if (!rainPointUnitButtons().some(button => button.dataset.reportUnit === unit)) {
-    rainPointsTableStatus.textContent = 'Selecione uma unidade disponível.';
-    return;
-  }
-
   rainPointsTableStatus.textContent = 'Carregando pontos…';
   try {
-    const { points } = await apiRequest(`${rainPointsEndpoint}?${new URLSearchParams({ unit })}`);
-    if (request !== rainPointsListRequest || unit !== getReportUnit()) return;
+    const { points } = await apiRequest(`${rainPointsEndpoint}?scope=all`);
+    if (request !== rainPointsListRequest) return;
     listedRainPoints = points;
     rainPointsList.innerHTML = points.map(point => `
       <tr>
@@ -47,9 +41,9 @@ async function loadRainPointsTable() {
       </tr>`).join('');
     rainPointsTable.hidden = !points.length;
     rainPointsTableStatus.hidden = Boolean(points.length);
-    rainPointsTableStatus.textContent = points.length ? '' : 'Nenhum ponto fixo cadastrado nesta unidade.';
+    rainPointsTableStatus.textContent = points.length ? '' : 'Nenhum ponto fixo cadastrado.';
   } catch (error) {
-    if (request === rainPointsListRequest && unit === getReportUnit()) rainPointsTableStatus.textContent = error.message;
+    if (request === rainPointsListRequest) rainPointsTableStatus.textContent = error.message;
   }
 }
 
@@ -104,7 +98,7 @@ async function saveRainPoint(changes) {
   }
   if (session === rainPointsEditorSession && !rainPointsModal.hidden) closeModal('rain-points-modal');
   showToast(`Ponto de chuva de ${unit} salvo.`);
-  if (unit === getReportUnit()) await loadRainPointsTable();
+  await loadRainPointsTable();
 }
 
 document.querySelector('#rain-points-open')?.addEventListener('click', () => openRainPointEditor());
@@ -120,9 +114,3 @@ rainPointsForm?.addEventListener('submit', event => {
 rainPointsToggle?.addEventListener('click', () => {
   if (editedRainPoint) return saveRainPoint({ name: editedRainPoint.name, is_active: !editedRainPoint.is_active });
 });
-if (rainPointsPanel) {
-  document.addEventListener('report-unit-change', () => {
-    if (!rainPointsModal.hidden) closeModal('rain-points-modal');
-    return loadRainPointsTable();
-  });
-}

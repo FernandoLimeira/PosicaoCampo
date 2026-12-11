@@ -74,8 +74,8 @@ na Emissão Global ("Emitir Chuva CTT").
 Mesmo motor e mesmas regras da Chuva CTT (`RainScope` em `backend/models/field_rain.py`), com dados
 separados (`production_rain_records`) e sem Usina.
 - **Pontos fixos de chuva** são cadastrados nos Cadastros da Produção por quem tem
-  configuração global e permissão de editar a chuva. A aba **Pontos fixos de chuva** lista os pontos da
-  unidade selecionada. O cadastro pede nome e unidade. A ação **Editar** permite renomear, ativar
+  configuração global e permissão de editar a chuva. A aba **Pontos fixos de chuva** lista os pontos de
+  todas as unidades liberadas. O cadastro pede nome e unidade. A ação **Editar** permite renomear, ativar
   ou desativar um ponto. Os pontos ativos aparecem na tabela de Chuva e no lançamento da própria
   unidade, inclusive antes da primeira medição. O popup **Atualização de Status Operacional** exibe
   os pontos da unidade e a chuva registrada no turno atual para consulta.

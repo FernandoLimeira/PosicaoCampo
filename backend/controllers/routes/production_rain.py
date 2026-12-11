@@ -68,6 +68,11 @@ def handle(req):
 
     if path == "/api/production-rain/points" and method == "GET":
         def points():
+            if req.param("scope") == "all":
+                units = _allowed_units(user)
+                if not units:
+                    raise PermissionError("Nenhuma unidade liberada para a Chuva da Produção Agrícola.")
+                return req.json(HTTPStatus.OK, {"points": list_rain_points(units, user["id"])})
             unit = req.param("unit")
             _check_unit(user, unit)
             return req.json(HTTPStatus.OK, {"points": list_rain_points(unit, user["id"])})

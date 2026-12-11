@@ -8,13 +8,15 @@ from .storage import connection
 from ..services.front_identifiers import natural_key
 
 
-def list_rain_points(unit: str, user_id: int) -> list[dict]:
+def list_rain_points(unit: str | tuple[str, ...], user_id: int) -> list[dict]:
+    units = tuple(_unit(code) for code in (unit if isinstance(unit, tuple) else (unit,)))
+    placeholders = ",".join("?" for _ in units)
     with connection() as conn:
         _require_configure(conn, user_id)
         rows = conn.execute(
             "SELECT id, unit_code, name, kind, farm, is_active, version "
-            "FROM production_rain_points WHERE unit_code=? ORDER BY is_active DESC, name, id",
-            (_unit(unit),),
+            f"FROM production_rain_points WHERE unit_code IN ({placeholders}) ORDER BY unit_code, is_active DESC, name, id",
+            units,
         )
         return [{**dict(row), "is_active": bool(row["is_active"])} for row in rows]
 

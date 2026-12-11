@@ -455,6 +455,7 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         point = {"unit": "NRD", "name": "Base 01"}
         self.assertEqual(self.request(point_endpoint, user=editor, method="PUT", body=point)["status"], 403)
         self.assertEqual(self.request(point_endpoint, user=editor, query="unit=PPT")["status"], 403)
+        self.assertEqual(self.request(point_endpoint, user=editor, query="scope=all")["status"], 403)
         self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=point)["status"], 200)
         points = json.loads(self.request(point_endpoint, user=self.admin, query="unit=NRD")["body"])["points"]
         self.assertEqual([(item["unit_code"], item["name"]) for item in points], [("NRD", "Base 01")])
@@ -463,6 +464,10 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertEqual(json.loads(self.request(point_endpoint, user=self.admin, query="unit=PPT")["body"])["points"], [])
         ppt_point = {"unit": "PPT", "name": "Recalque PPT"}
         self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=ppt_point)["status"], 200)
+        all_points = self.request(point_endpoint, user=self.admin, query="scope=all")
+        self.assertEqual(all_points["status"], 200)
+        self.assertEqual([(item["unit_code"], item["name"]) for item in json.loads(all_points["body"])["points"]],
+                         [("NRD", "Base 01"), ("PPT", "Recalque PPT")])
         for unit, name in (("NRD", "Base 01"), ("PPT", "Recalque PPT")):
             board = self.request("/api/production-rain", user=self.admin, query=f"unit={unit}")
             self.assertEqual(board["status"], 200)
