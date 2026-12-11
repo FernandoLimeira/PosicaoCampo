@@ -311,9 +311,9 @@ def required_permission(path: str, method: str):
     if path == "/api/field-rain/shift" and method == "PUT":
         return (("field_rain",), "edit")
     # Chuva da Produção Agrícola: mesma estrutura; as unidades são conferidas no handler.
-    if path in {"/api/production-rain", "/api/production-rain/shift", "/api/production-rain/report"} and method == "GET":
+    if path in {"/api/production-rain", "/api/production-rain/shift", "/api/production-rain/report", "/api/production-rain/points"} and method == "GET":
         return (("production_rain",), "view")
-    if path == "/api/production-rain/shift" and method == "PUT":
+    if path in {"/api/production-rain/shift", "/api/production-rain/points"} and method == "PUT":
         return (("production_rain",), "edit")
     if path == "/api/sector-base" and method in {"GET", "POST"}:
         return (("sectors", "sacarose") if method == "GET" else ("sectors",), "edit" if method == "POST" else "view")

@@ -9,6 +9,7 @@ const JS_DIR = path.join(__dirname, '../static/js');
 
 // Carregados por templates/base.html em todas as páginas autenticadas.
 const BASE_SCRIPTS = ['core/format.js', 'core/api.js', 'core/common.js', 'core/dialog.js'];
+const RAIN_SCRIPTS = [...BASE_SCRIPTS, 'core/field-rain.js', 'reports-export/shared-drawing.js', 'reports-export/rain-export.js', 'chuva/chuva.js'];
 
 const PAGE_SCRIPTS = {
   '/': [...BASE_SCRIPTS, 'core/field-fronts.js', 'core/field-indicators.js', 'core/sector-base.js',
@@ -30,7 +31,8 @@ const PAGE_SCRIPTS = {
   '/historico': [...BASE_SCRIPTS, 'historico/historico.js'],
   '/entrega-ctt/consultas': [...BASE_SCRIPTS, 'entrega/entrega.js'],
   '/ctt/equipamentos': [...BASE_SCRIPTS, 'dashboard/front-equipment.js'],
-  '/ctt/chuva': [...BASE_SCRIPTS, 'core/field-rain.js', 'reports-export/shared-drawing.js', 'reports-export/rain-export.js', 'chuva/chuva.js'],
+  '/ctt/chuva': RAIN_SCRIPTS,
+  '/producao/chuva': [...RAIN_SCRIPTS, 'chuva/rain-points.js'],
   '/usuarios': [...BASE_SCRIPTS, 'usuarios/usuarios.js'],
 };
 
@@ -41,6 +43,7 @@ const PAGE_TEMPLATES = {
   '/entrega-ctt/consultas': 'entrega.html',
   '/ctt/equipamentos': 'equipamentos.html',
   '/ctt/chuva': 'chuva.html',
+  '/producao/chuva': 'chuva.html',
 };
 
 // Emissão individual: nenhuma página a carrega (somente os testes).

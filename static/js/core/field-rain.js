@@ -32,8 +32,8 @@ function productionRainEmissionReport(report) {
     const locations = unit.locations.filter(location => !omitted.has(location.key));
     if (locations.length) return { ...unit, locations };
     return {
-      ...unit, locations, off_season: true, empty_title: 'SEM FRENTES SELECIONADAS',
-      empty_caption: 'Seleção da emissão', empty_text: 'Todas as frentes desta unidade foram omitidas da imagem.'
+      ...unit, locations, off_season: true, empty_title: 'SEM LOCAIS SELECIONADOS',
+      empty_caption: 'Seleção da emissão', empty_text: 'Todos os locais desta unidade foram omitidos da imagem.'
     };
   });
   return { ...report, units };

@@ -53,7 +53,8 @@ function checkPage(page, names) {
 }
 
 for (const [page, template] of Object.entries(PAGE_TEMPLATES)) {
-  assert.deepEqual([...BASE_SCRIPTS, ...scriptSources(template)], PAGE_SCRIPTS[page],
+  const scripts = scriptSources(template).filter(script => page !== '/ctt/chuva' || script !== 'chuva/rain-points.js');
+  assert.deepEqual([...BASE_SCRIPTS, ...scripts], PAGE_SCRIPTS[page],
     `${template} deve carregar os scripts na ordem de tests/page_scripts.js`);
 }
 assert.deepEqual(scriptSources('base.html'), BASE_SCRIPTS);

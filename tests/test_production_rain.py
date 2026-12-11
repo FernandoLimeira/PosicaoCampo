@@ -11,6 +11,7 @@ from unittest.mock import patch
 from backend import config
 from backend.models import database as db, field_rain, production_rain as rain, storage
 from backend.models.module_access import MODULES
+from backend.models.production_rain_points import list_rain_points, save_rain_point
 
 BRASILIA = timezone(timedelta(hours=-3))
 NOW = int(datetime(2026, 12, 10, 12, 0, tzinfo=BRASILIA).timestamp())  # 10/12/2026, turno B
@@ -55,6 +56,44 @@ class ProductionRainDatabase(unittest.TestCase):
 
 
 class ProductionRainModelTests(ProductionRainDatabase):
+    def test_fixed_point_uses_own_measurements_and_keeps_history_after_deactivation(self):
+        self.entry("NRD", "2026-12-10", 901, "3002")
+        self.entry("NRD", "2026-12-09", 901, "3002")
+        point_data = {"unit": "NRD", "name": "Recalque 02", "kind": "Recalque",
+                      "farm": "Fazenda Mosquito"}
+        save_rain_point(point_data, self.admin["id"])
+        point = list_rain_points("NRD", self.admin["id"])[0]
+        self.assertNotIn("sector", point)
+        # Bases já criadas com o campo antigo continuam medindo pelo próprio ponto.
+        with storage.connection() as conn:
+            conn.execute("UPDATE production_rain_points SET sector='3002' WHERE id=?", (point["id"],))
+        key = f"point:{point['id']}"
+        self.launch("NRD", "2026-12-09", "A", {"901@3002": 5, key: 20})
+        payload = {"unit": "NRD", "date": "2026-12-10", "shift": "A", "group": "900",
+                   "volumes": {"901@3002": 3, key: 9}}
+        rain.save_production_rain_shift(payload, self.admin["id"], now=NOW)
+        rain.save_production_rain_shift({**payload, "volumes": {"901@3002": 4}}, self.admin["id"], now=NOW)
+        board = rain.production_rain_board("NRD", "2026-12-10", "A", now=NOW)["unit"]
+        front, fixed = board["locations"]
+        self.assertEqual((front["values"], front["accumulated"]), ([4], 5))
+        self.assertEqual((fixed["key"], fixed["point_type"], fixed["values"], fixed["accumulated"]),
+                         (key, "Recalque", [9], 20))
+        self.assertEqual(fixed["sector"], "")
+        self.assertFalse(board["inconsistencies"])
+        form = rain.production_rain_shift_form("NRD", "2026-12-10", "B", now=NOW)
+        self.assertIsNone(form["locations"][-1]["sector_volume"])
+        self.assertEqual(form["locations"][-1]["sector"], "")
+        self.assertTrue(rain.production_rain_shift_form("PPT", now=NOW)["off_season"])
+
+        save_rain_point({**point_data, "id": point["id"], "version": point["version"], "is_active": False},
+                        self.admin["id"])
+        with self.assertRaisesRegex(ValueError, "foi alterado"):
+            save_rain_point({**point_data, "id": point["id"], "version": point["version"]}, self.admin["id"])
+        form = rain.production_rain_shift_form("NRD", "2026-12-10", "A", now=NOW)
+        self.assertEqual([item["key"] for item in form["locations"]], ["901@3002"])
+        report = rain.production_rain_report("2026-12-09", "A", units=("NRD",), now=NOW)
+        self.assertEqual(report["units"][0]["locations"][-1]["values"], [20])
+
     def test_locations_come_from_the_day_entries_one_per_front_and_sector(self):
         self.entry("NRD", "2026-12-10", 902, "3002")
         self.entry("NRD", "2026-12-10", 902, "3001")
@@ -339,6 +378,9 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         html = page["body"]
         self.assertIn('data-rain-api="/api/production-rain"', html)
         self.assertIn('id="rain-launch-open"', html)
+        self.assertIn('id="rain-points-open"', html)
+        catalog = self.request("/producao/cadastros", user=self.admin)["body"]
+        self.assertIn('href="/producao/chuva?cadastro=pontos"', catalog)
         self.assertIn('id="rain-inconsistency-alert"', html)
         menu = html.split('id="production-flyout"', 1)[1].split("</nav>", 1)[0]
         self.assertLess(menu.index('href="/producao"'), menu.index('href="/producao/chuva"'))  # abaixo de Frentes e serviços
@@ -362,6 +404,16 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertEqual(self.request("/api/production-rain/shift", user=viewer, method="PUT", body={})["status"], 403)
 
         editor = self.production_user("Lança Chuva", {"view": True, "edit": True})
+        self.assertNotIn('id="rain-points-open"', self.request("/producao/chuva", user=editor)["body"])
+        point_endpoint = "/api/production-rain/points"
+        point = {"unit": "NRD", "name": "Base 01", "kind": "Base"}
+        self.assertEqual(self.request(point_endpoint, user=editor, method="PUT", body=point)["status"], 403)
+        self.assertEqual(self.request(point_endpoint, user=editor, query="unit=PPT")["status"], 403)
+        self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=point)["status"], 200)
+        points = json.loads(self.request(point_endpoint, user=self.admin, query="unit=NRD")["body"])["points"]
+        self.assertEqual([(item["unit_code"], item["name"]) for item in points], [("NRD", "Base 01")])
+        cross_unit = {**point, "unit": "PPT", "id": points[0]["id"], "version": points[0]["version"]}
+        self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=cross_unit)["status"], 400)
         current = field_rain.shift_from_index(field_rain.current_shift_index())
         self.entry("NRD", current[0], 902, "3002")
         saved = self.request("/api/production-rain/shift", user=editor, method="PUT",

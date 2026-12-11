@@ -73,6 +73,13 @@ na Emissão Global ("Emitir Chuva CTT").
 
 Mesmo motor e mesmas regras da Chuva CTT (`RainScope` em `backend/models/field_rain.py`), com dados
 separados (`production_rain_records`) e sem Usina.
+- **Pontos fixos de chuva** ficam nos Cadastros da Produção e na tela de Chuva para quem tem
+  configuração global e permissão de editar a chuva. Cada ponto pertence à unidade e tem nome,
+  tipo, fazenda opcional e situação ativo/inativo.
+- Na imagem, os pontos aparecem no topo da ficha de cada unidade. No lançamento ficam em um
+  bloco abaixo das frentes, inclusive ao filtrar por grupo. O volume é gravado pelo identificador do ponto.
+  Deixar o volume do ponto em branco preserva a medição existente. O ponto inativo fica disponível
+  para consulta de um turno anterior com medição e para reativação no cadastro.
 - Filtro **Grupo** (ao lado do Turno, só na Produção): Todos ou um grupo de produção. Com um grupo,
   a tela e o lançamento mostram só as frentes dele e o salvamento grava só elas (os outros grupos do
   turno continuam); cada analista lança o seu grupo. Setor com volume já lançado por outro grupo vem

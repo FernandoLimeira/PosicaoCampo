@@ -1,0 +1,72 @@
+"""Cadastro e locais de medição dos pontos fixos de chuva da Produção."""
+import sqlite3
+
+from .field_rain import _unit, shift_from_index
+from .production.access import _require_configure
+from .production.common import _clean_text
+from .storage import connection
+from ..services.front_identifiers import natural_key
+
+
+def list_rain_points(unit: str, user_id: int) -> list[dict]:
+    with connection() as conn:
+        _require_configure(conn, user_id)
+        rows = conn.execute(
+            "SELECT id, unit_code, name, kind, farm, is_active, version "
+            "FROM production_rain_points WHERE unit_code=? ORDER BY is_active DESC, name, id",
+            (_unit(unit),),
+        )
+        return [{**dict(row), "is_active": bool(row["is_active"])} for row in rows]
+
+
+def save_rain_point(payload: dict, user_id: int) -> dict:
+    unit = _unit(payload.get("unit"))
+    name = _clean_text(payload.get("name"), "o nome do ponto", 80, required=True)
+    kind = _clean_text(payload.get("kind"), "o tipo do ponto", 40, required=True)
+    farm = _clean_text(payload.get("farm"), "a fazenda", 160)
+    active = payload.get("is_active", True)
+    if type(active) is not bool:
+        raise ValueError("Situação do ponto inválida.")
+    point_id = payload.get("id")
+    version = payload.get("version")
+    if point_id is not None and (type(point_id) is not int or point_id < 1 or type(version) is not int or version < 1):
+        raise ValueError("Identificação do ponto inválida.")
+
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _require_configure(conn, user_id)
+        values = (name, kind, farm, active)
+        try:
+            if point_id is None:
+                conn.execute(
+                    "INSERT INTO production_rain_points (unit_code, name, kind, farm, is_active) VALUES (?, ?, ?, ?, ?)",
+                    (unit, *values),
+                )
+            else:
+                changed = conn.execute(
+                    """UPDATE production_rain_points
+                       SET name=?, kind=?, farm=?, is_active=?, version=version+1
+                       WHERE id=? AND unit_code=? AND version=?""",
+                    (*values, point_id, unit, version),
+                ).rowcount
+                if not changed:
+                    raise ValueError("O ponto não pertence a esta unidade ou foi alterado. Reabra o cadastro.")
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Já existe um ponto com esse nome nesta unidade.") from exc
+    return {"ok": True}
+
+
+def rain_point_locations(conn, unit: str, reference: int, *, historical: bool) -> list[dict]:
+    day, shift = shift_from_index(reference)
+    rows = conn.execute(
+        """SELECT p.id, p.name, p.kind, p.farm FROM production_rain_points p
+           WHERE p.unit_code=? AND (p.is_active=1 OR (? AND EXISTS (
+               SELECT 1 FROM production_rain_records r
+               WHERE r.unit_code=p.unit_code AND r.work_date=? AND r.shift<=?
+                 AND r.location_key='point:' || p.id
+           )))""",
+        (unit, historical, day, shift),
+    )
+    return [{"key": f"point:{row['id']}", "label": row["name"], "sector": "",
+             "farm": row["farm"], "point_type": row["kind"]}
+            for row in sorted(rows, key=lambda row: (natural_key(row["name"]), row["id"]))]

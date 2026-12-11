@@ -5,6 +5,7 @@
 {% set rain_title = 'Chuva' if production else 'Chuva CTT' %}
 {% set rain_group = 'Produção Agrícola' if production else 'CTT' %}
 {% set can_launch = user.module_access[rain_module].edit %}
+{% set can_configure_points = production and can_launch and (user.role == 'admin' or user.production_access.permissions.configure) %}
 {% block title %}{{ rain_title }} · {{ rain_group }} · Posição de Campo{% endblock %}
 {% block styles %}
   <link rel="stylesheet" href="/css/pages/chuva.css?v={{ asset_version }}" />
@@ -41,6 +42,9 @@
         <button id="rain-reference-latest" class="modal-button secondary" type="button">Último lançado</button>
       </form>
       <button id="rain-export-unit" class="modal-button secondary" type="button" title="Informativo só desta unidade, no turno de referência escolhido">Emitir imagem da unidade</button>
+      {% if can_configure_points %}
+      <button id="rain-points-open" class="modal-button secondary" type="button" aria-haspopup="dialog">Pontos fixos</button>
+      {% endif %}
       {% if can_launch %}
       <button id="rain-launch-open" class="modal-button save" type="button">Lançar chuva</button>
       {% endif %}
@@ -59,6 +63,7 @@
 </section>
 {% endblock %}
 {% block modals %}
+{% if can_configure_points %}{% include "partials/production_rain_points.html" %}{% endif %}
 {% if user.role == 'admin' or user.module_access.get('sectors', {}).get('edit') %}
 {# Cadastro rápido na Base de Setores dos setores sem fazenda (aberto pelo aviso da tela ou do popup).
    Fica antes do lançamento no DOM (Esc fecha este primeiro) e acima dele pelo z-index. #}
@@ -147,4 +152,5 @@
   <script src="/js/reports-export/shared-drawing.js?v={{ asset_version }}"></script>
   <script src="/js/reports-export/rain-export.js?v={{ asset_version }}"></script>
   <script src="/js/chuva/chuva.js?v={{ asset_version }}"></script>
+  {% if can_configure_points %}<script src="/js/chuva/rain-points.js?v={{ asset_version }}"></script>{% endif %}
 {% endblock %}

@@ -286,6 +286,22 @@ async function main() {
   assert.equal(productionRequests[0].path, '/api/production-rain/shift');
   assert.equal(productionRequests[0].body.excluded_locations, undefined);
   assert.deepEqual(productionRequests[0].body.volumes, { '1@12': 3, '1@14': 4, '2@13': 5 });
+  const fixedPoint = { key: 'point:1', label: 'Recalque 02', point_type: 'Recalque',
+    sector: 'Setor legado', farm: 'Fazenda A', in_position: true, volume: 7 };
+  assert.deepEqual(Array.from(launchUnit.ctx.rainGroupLocations([ctx.launchFixture.locations[0], fixedPoint], '2'),
+    item => item.key), ['point:1']);
+  const fixedRows = launchUnit.ctx.rainRowsWithPoints([ctx.launchFixture.locations[0], fixedPoint], 5,
+    location => launchUnit.ctx.rainLaunchRowHtml(location));
+  assert.match(fixedRows, /Preparo 01[\s\S]*Pontos fixos[\s\S]*Recalque 02/);
+  assert.match(fixedRows, /data-rain-volume="point:1"[^>]*data-rain-sector=""[\s\S]*data-rain-point-value="7"/);
+  assert.doesNotMatch(fixedRows, /Setor legado/);
+  const fixedInput = { dataset: { rainVolume: 'point:1', rainPointValue: '7' }, value: '' };
+  launchUnit.ctx.document.querySelectorAll = selector => selector === '[data-rain-volume]' ? [fixedInput] : [];
+  assert.deepEqual({ ...launchUnit.ctx.collectRainLaunchVolumes() }, {});
+  fixedInput.value = '7';
+  assert.deepEqual({ ...launchUnit.ctx.collectRainLaunchVolumes() }, {});
+  fixedInput.value = '0';
+  assert.deepEqual({ ...launchUnit.ctx.collectRainLaunchVolumes() }, { 'point:1': 0 });
   launchUnit.ctx.document.querySelectorAll = unitQuery;
 
   // Imagem da emissão global: grade 2 × 2 do modelo, sem depender da tela da Chuva CTT.
@@ -378,6 +394,17 @@ async function main() {
     assert(texts.includes(expected), `texto ausente na imagem da Produção: ${expected}`);
   }
   assert(!texts.includes('ENTRESSAFRA'));
+  texts.length = 0;
+  const pointImage = await standalone.generateRainReportImageBlob({ ...report, units: [{
+    ...PPT, locations: [...PPT.locations, { ...fixedPoint, values: [7, 0], accumulated: 15 }]
+  }] }, { compact: true });
+  assert.deepEqual(texts.filter(label => ['Pontos fixos', 'Recalque 02', 'Frente 04'].includes(label)),
+    ['Pontos fixos', 'Recalque 02', 'Frente 04']);
+  assert(!texts.includes('Setor legado'));
+  assert.equal(pointImage.height - compactUnit.height, (22 + 40) * 2);
+  standalone.setProductionRainLocationOmitted('PPT', 'point:1', true);
+  const pointReport = standalone.productionRainEmissionReport({ ...report, units: [{ ...PPT, locations: [...PPT.locations, fixedPoint] }] });
+  assert.equal(pointReport.units[0].locations.length, PPT.locations.length);
   console.log('OK: chuva CTT — volumes, legendas do modelo, quadro de 3 dias, lançamento só do volume e imagem da emissão global.');
 }
 

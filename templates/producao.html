@@ -123,6 +123,9 @@
         <span>Operações</span><b data-catalog-count="operations">0</b></button>
       <button class="catalog-tab" type="button" role="tab" aria-selected="false" data-catalog-tab="status">
         <span>Status</span><b data-catalog-count="status">0</b></button>
+      {% if 'production_rain' in production_areas and user.module_access.production_rain.edit and (user.role == 'admin' or user.production_access.permissions.configure) %}
+      <a class="catalog-tab" href="/producao/chuva?cadastro=pontos" data-unit-context>Pontos fixos de chuva</a>
+      {% endif %}
     </nav>
 
     <section id="production-config-pane" class="catalog-section" data-catalog-section="groups" role="tabpanel">

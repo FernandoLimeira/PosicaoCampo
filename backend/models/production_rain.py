@@ -41,6 +41,7 @@ from .field_rain import (
     shift_from_index,
 )
 from ..services.front_identifiers import natural_key
+from .production_rain_points import rain_point_locations
 
 
 def _key_parts(key: str) -> tuple[int | None, str]:
@@ -59,7 +60,7 @@ class ProductionRainScope(RainScope):
     empty_error: str = "não tem frentes lançadas em Frentes e serviços nos últimos 3 dias."
     show_removed: bool = False
 
-    def locations(self, conn, unit: str, reference: int) -> list[dict[str, Any]]:
+    def locations(self, conn, unit: str, reference: int, *, historical: bool = False) -> list[dict[str, Any]]:
         """Frentes ativas da unidade nos setores do lançamento do dia (ou o mais recente em 3 dias)."""
         reference_date, _ = shift_from_index(reference)
         start = (date.fromisoformat(reference_date) - timedelta(days=ACCUMULATION_DAYS)).isoformat()
@@ -105,7 +106,8 @@ class ProductionRainScope(RainScope):
             status = str(row["status_name"] or row["status"] or "").strip()
             locations.setdefault(key, {"key": key, "label": str(row["name"] or "").strip(), "sector": sector,
                                        "status": {"label": status, "group": row["style_key"] or "waiting"} if status else None})
-        return sorted(locations.values(), key=lambda item: self.sort_key(item["key"], item["label"]))
+        fronts = sorted(locations.values(), key=lambda item: self.sort_key(item["key"], item["label"]))
+        return fronts + rain_point_locations(conn, unit, reference, historical=historical)
 
     def labels(self, conn, unit: str, keys) -> dict[str, str]:
         ids = {front for front, _ in map(_key_parts, keys) if front is not None}

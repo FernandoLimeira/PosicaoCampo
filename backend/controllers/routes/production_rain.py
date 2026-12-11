@@ -13,6 +13,7 @@ from ...models.production_rain import (
     save_production_rain_shift,
 )
 from ...models.field_rain import REPORT_UNIT_ORDER
+from ...models.production_rain_points import list_rain_points, save_rain_point
 
 AREA = "production_rain"
 
@@ -64,5 +65,19 @@ def handle(req):
             _check_unit(user, payload.get("unit"))
             return req.json(HTTPStatus.OK, save_production_rain_shift(payload, user["id"]))
         return req.guarded(save, bad_request=ValueError)
+
+    if path == "/api/production-rain/points" and method == "GET":
+        def points():
+            unit = req.param("unit")
+            _check_unit(user, unit)
+            return req.json(HTTPStatus.OK, {"points": list_rain_points(unit, user["id"])})
+        return req.guarded(points, bad_request=ValueError)
+
+    if path == "/api/production-rain/points" and method == "PUT":
+        def save_point():
+            payload = req.body()
+            _check_unit(user, payload.get("unit"))
+            return req.json(HTTPStatus.OK, save_rain_point(payload, user["id"]))
+        return req.guarded(save_point, bad_request=ValueError)
 
     return None

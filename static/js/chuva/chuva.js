@@ -43,7 +43,7 @@ function rainGroupOptionsHtml(groups) {
 
 function rainGroupLocations(locations, selected = rainSelectedGroup) {
   if (!selected) return locations || [];
-  return (locations || []).filter(location => location.is_mill || String(location.group ?? '') === selected);
+  return (locations || []).filter(location => location.is_mill || location.point_type || String(location.group ?? '') === selected);
 }
 
 function rainBoardForGroup(data) {
@@ -103,7 +103,7 @@ async function loadRainBoard({ quiet = false } = {}) {
 function rainMissingSectors(locations) {
   const missing = new Map();
   (locations || []).forEach(location => {
-    if (location.is_mill || !location.sector || location.farm) return;
+    if (location.is_mill || location.point_type || !location.sector || location.farm) return;
     if (!missing.has(location.sector)) missing.set(location.sector, []);
     missing.get(location.sector).push(location.label);
   });
@@ -411,16 +411,17 @@ function rainLocationRowHtml(location, groups, referenceColumn) {
     .filter(Boolean).join(' ');
   const values = location.window_values || [];
   const shifts = rainRenderedBoard?.window?.shifts || [];
+  const sector = location.point_type ? '' : location.sector;
   const cells = groups.map(group => (rainExpandedDays.has(group.date)
     ? group.indexes.map(index => rainValueCell(values[index], index === referenceColumn, '', 'shift',
-      rainCellIssues(location.sector, [shifts[index]?.label]))).join('')
+      rainCellIssues(sector, [shifts[index]?.label]))).join('')
     : rainValueCell(rainDayTotal(values, group.indexes), group.indexes.includes(referenceColumn), 'rain-day-total', 'day',
-      rainCellIssues(location.sector, group.indexes.map(index => shifts[index]?.label))))).join('');
+      rainCellIssues(sector, group.indexes.map(index => shifts[index]?.label))))).join('');
   return `
     <tr class="${classes}">
       <th scope="row" class="rain-location">
         <div class="rain-location-name">${rainStatusDot(location)}<strong>${escapeHtml(location.label)}</strong></div>
-        ${location.farm || location.is_mill || !location.sector ? `<small>${escapeHtml(location.farm || '–')}</small>` : '<small class="rain-no-farm">Sem cadastro na Base de Setores</small>'}
+        ${location.farm || location.is_mill || location.point_type || !location.sector ? `<small>${escapeHtml([location.point_type, location.farm].filter(Boolean).join(' · ') || '–')}</small>` : '<small class="rain-no-farm">Sem cadastro na Base de Setores</small>'}
         ${location.in_position ? '' : `<em class="rain-tag">${escapeHtml(RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo')}</em>`}
       </th>
       <td class="rain-sector">${escapeHtml(rainAreaText(location.sector) || '–')}</td>
@@ -430,6 +431,13 @@ function rainLocationRowHtml(location, groups, referenceColumn) {
         ${location.since ? `<small class="rain-since">desde ${escapeHtml(location.since.label)}</small>` : ''}
       </td>
     </tr>`;
+}
+
+function rainRowsWithPoints(locations, columns, renderRow) {
+  const fronts = locations.filter(location => !location.point_type);
+  const points = locations.filter(location => location.point_type);
+  const divider = points.length ? `<tr class="rain-point-divider"><th colspan="${columns}">Pontos fixos</th></tr>` : '';
+  return fronts.map(renderRow).join('') + divider + points.map(renderRow).join('');
 }
 
 function rainDayHeaderHtml(group) {
@@ -476,6 +484,7 @@ function renderRainBoard(data) {
   const groups = rainDayGroups(shifts);
   const shiftHeaders = groups.filter(group => rainExpandedDays.has(group.date))
     .flatMap(group => group.indexes.map(index => rainShiftHeaderHtml(shifts[index], index === referenceColumn, launched.has(shifts[index].label))));
+  const columnCount = 3 + groups.reduce((total, group) => total + (rainExpandedDays.has(group.date) ? group.indexes.length : 1), 0);
   board.innerHTML = `
     <table class="rain-table">
       <thead>
@@ -488,7 +497,7 @@ function renderRainBoard(data) {
         <tr class="rain-shift-row">${shiftHeaders.join('')}</tr>
       </thead>
       <tbody>
-        ${(unit.locations || []).map(location => rainLocationRowHtml(location, groups, referenceColumn)).join('')}
+        ${rainRowsWithPoints(unit.locations || [], columnCount, location => rainLocationRowHtml(location, groups, referenceColumn))}
       </tbody>
     </table>`;
 }
@@ -583,18 +592,21 @@ function rainLaunchRowHtml(location, omitted = false) {
   const volume = rainLaunchDraft.get(location.key)
     ?? (own ? formatRainVolume(location.volume) : suggested ? formatRainVolume(location.sector_volume) : '');
   // Usina sem setor: ponto fixo da unidade.
-  const sector = location.is_mill ? '–' : escapeHtml(rainAreaText(location.sector) || '–');
+  const sector = location.is_mill || location.point_type ? '–' : escapeHtml(rainAreaText(location.sector) || '–');
+  const omitLabel = location.point_type ? escapeHtml(location.label) : `${escapeHtml(location.label)}, ${escapeHtml(rainAreaLabel())} ${sector},`;
   const omitCheckbox = IS_PRODUCTION_RAIN ? `<input type="checkbox" data-rain-omit-location="${escapeHtml(location.key)}"
-    aria-label="Omitir ${escapeHtml(location.label)}, ${escapeHtml(rainAreaLabel())} ${sector}, da emissão" ${omitted ? 'checked' : ''} />` : '';
+    aria-label="Omitir ${omitLabel} da emissão" ${omitted ? 'checked' : ''} />` : '';
   return `
     <tr class="${location.is_mill ? 'rain-row-mill' : ''}">
       <th scope="row">
         <strong>${escapeHtml(location.label)}</strong>
+        ${location.point_type ? `<small class="rain-tag">${escapeHtml(location.point_type)}</small>` : ''}
         ${location.in_position ? '' : `<em class="rain-tag">${escapeHtml(RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo')}</em>`}
       </th>
       <td>${sector}</td>
-      <td>${location.farm || location.is_mill || !location.sector ? escapeHtml(location.farm || '–') : '<span class="rain-no-farm">Sem cadastro</span>'}</td>
-      <td><input class="rain-volume-input" data-rain-volume="${escapeHtml(location.key)}" data-rain-label="${escapeHtml(location.label)}" data-rain-sector="${escapeHtml(location.is_mill ? '' : location.sector || '')}"
+      <td>${location.farm || location.is_mill || location.point_type || !location.sector ? escapeHtml(location.farm || '–') : '<span class="rain-no-farm">Sem cadastro</span>'}</td>
+      <td><input class="rain-volume-input" data-rain-volume="${escapeHtml(location.key)}" data-rain-label="${escapeHtml(location.label)}" data-rain-sector="${escapeHtml(location.is_mill || location.point_type ? '' : location.sector || '')}"
+        ${location.point_type ? `data-rain-point-value="${escapeHtml(location.volume ?? '')}"` : ''}
         inputmode="decimal" value="${escapeHtml(volume)}" placeholder="0" aria-label="Chuva em ${escapeHtml(location.label)} (mm)"${suggested ? ' title="Volume já lançado neste setor por outra frente"' : ''} /></td>
       ${IS_PRODUCTION_RAIN ? `<td class="rain-emission-column">${omitCheckbox}</td>` : ''}
     </tr>`;
@@ -651,9 +663,8 @@ function renderRainLaunchForm(fullData, { focus = true } = {}) {
     return;
   }
   const omitted = IS_PRODUCTION_RAIN ? productionRainOmittedLocations(data.unit) : null;
-  rows.innerHTML = locations
-    .map(location => rainLaunchRowHtml(location, omitted?.has(location.key)))
-    .join('');
+  rows.innerHTML = rainRowsWithPoints(locations, RAIN_LAUNCH_COLUMNS,
+    location => rainLaunchRowHtml(location, omitted?.has(location.key)));
   checkRainLaunchInconsistency();
   renderRainSectorAlert('#rain-launch-sector-alert', locations);
   const missingSections = data.missing_sections || [];
@@ -670,6 +681,8 @@ function collectRainLaunchVolumes() {
   const volumes = {};
   for (const input of document.querySelectorAll('[data-rain-volume]')) {
     const text = input.value.trim();
+    const pointValue = input.dataset.rainPointValue;
+    if (pointValue !== undefined && !text) continue;
     const value = text ? parseBrNumber(text) : 0;
     const label = input.dataset.rainLabel || 'local';
     if (!Number.isFinite(value) || value < 0) {
@@ -678,7 +691,9 @@ function collectRainLaunchVolumes() {
     if (value > RAIN_MAX_VOLUME) {
       throw Object.assign(new Error(`Volume de ${label} acima de ${RAIN_MAX_VOLUME} mm: confira o valor.`), { input });
     }
-    volumes[input.dataset.rainVolume] = Math.round(value * 10) / 10;
+    const volume = Math.round(value * 10) / 10;
+    if (pointValue !== undefined && pointValue !== '' && Number(pointValue) === volume) continue;
+    volumes[input.dataset.rainVolume] = volume;
   }
   return volumes;
 }
