@@ -304,6 +304,34 @@ async function main() {
   assert.deepEqual({ ...launchUnit.ctx.collectRainLaunchVolumes() }, { 'point:1': 0 });
   launchUnit.ctx.document.querySelectorAll = unitQuery;
 
+  const pointSetup = context('?unit=NRD', 'NRD', 'NRD', '/producao/chuva');
+  const allowedUnits = [
+    { dataset: { reportUnit: 'NRD' }, title: 'Narandiba' },
+    { dataset: { reportUnit: 'PPT' }, title: 'Paraguaçu Paulista' }
+  ];
+  pointSetup.ctx.document.querySelectorAll = selector => selector === '[data-report-unit]' ? allowedUnits : [];
+  pointSetup.ctx.openModal = id => { pointSetup.ctx.document.querySelector(`#${id}`).hidden = false; };
+  const pointRequests = [];
+  pointSetup.ctx.apiRequest = async (path, options) => {
+    pointRequests.push({ path, body: options?.body && JSON.parse(options.body) });
+    return { points: [] };
+  };
+  loadScripts(pointSetup.ctx, ['chuva/rain-points.js']);
+  await pointSetup.ctx.openRainPoints();
+  const pointUnit = pointSetup.elements.get('#rain-points-unit');
+  assert.equal(pointUnit.value, 'NRD');
+  assert.match(pointUnit.innerHTML, /NRD — Narandiba/);
+  assert.match(pointUnit.innerHTML, /PPT — Paraguaçu Paulista/);
+  assert.doesNotMatch(pointUnit.innerHTML, /RBR|PST/);
+  assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=NRD');
+  pointUnit.value = 'PPT';
+  await pointUnit.listeners.change();
+  assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=PPT');
+  pointSetup.elements.get('#rain-points-name').value = 'Base 01';
+  await pointSetup.elements.get('#rain-points-form').listeners.submit({ preventDefault() {} });
+  assert.deepEqual(pointRequests.find(request => request.body)?.body, { unit: 'PPT', name: 'Base 01' });
+  assert.equal(pointSetup.ctx.getReportUnit(), 'NRD');
+
   // Imagem da emissão global: grade 2 × 2 do modelo, sem depender da tela da Chuva CTT.
   const standalone = context('?unit=PPT', 'PPT', 'PPT', '/emitir-posicao-global').ctx;
   standalone.localStorage = emissionStorage;

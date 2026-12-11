@@ -406,7 +406,7 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         editor = self.production_user("Lança Chuva", {"view": True, "edit": True})
         self.assertNotIn('id="rain-points-open"', self.request("/producao/chuva", user=editor)["body"])
         point_endpoint = "/api/production-rain/points"
-        point = {"unit": "NRD", "name": "Base 01", "kind": "Base"}
+        point = {"unit": "NRD", "name": "Base 01"}
         self.assertEqual(self.request(point_endpoint, user=editor, method="PUT", body=point)["status"], 403)
         self.assertEqual(self.request(point_endpoint, user=editor, query="unit=PPT")["status"], 403)
         self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=point)["status"], 200)
@@ -414,6 +414,16 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertEqual([(item["unit_code"], item["name"]) for item in points], [("NRD", "Base 01")])
         cross_unit = {**point, "unit": "PPT", "id": points[0]["id"], "version": points[0]["version"]}
         self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=cross_unit)["status"], 400)
+        self.assertEqual(json.loads(self.request(point_endpoint, user=self.admin, query="unit=PPT")["body"])["points"], [])
+
+        updated = {**point, "id": points[0]["id"], "version": points[0]["version"], "name": "Base Central"}
+        with storage.connection() as conn:
+            conn.execute("UPDATE production_rain_points SET kind='Base', farm='Fazenda A', is_active=0 WHERE id=?",
+                         (points[0]["id"],))
+        self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=updated)["status"], 200)
+        edited = json.loads(self.request(point_endpoint, user=self.admin, query="unit=NRD")["body"])["points"][0]
+        self.assertEqual((edited["name"], edited["kind"], edited["farm"], edited["is_active"]),
+                         ("Base Central", "Base", "Fazenda A", False))
         current = field_rain.shift_from_index(field_rain.current_shift_index())
         self.entry("NRD", current[0], 902, "3002")
         saved = self.request("/api/production-rain/shift", user=editor, method="PUT",

@@ -22,10 +22,10 @@ def list_rain_points(unit: str, user_id: int) -> list[dict]:
 def save_rain_point(payload: dict, user_id: int) -> dict:
     unit = _unit(payload.get("unit"))
     name = _clean_text(payload.get("name"), "o nome do ponto", 80, required=True)
-    kind = _clean_text(payload.get("kind"), "o tipo do ponto", 40, required=True)
-    farm = _clean_text(payload.get("farm"), "a fazenda", 160)
-    active = payload.get("is_active", True)
-    if type(active) is not bool:
+    kind = _clean_text(payload["kind"], "o tipo do ponto", 40, required=True) if "kind" in payload else None
+    farm = _clean_text(payload["farm"], "a fazenda", 160) if "farm" in payload else None
+    active = payload.get("is_active")
+    if "is_active" in payload and type(active) is not bool:
         raise ValueError("Situação do ponto inválida.")
     point_id = payload.get("id")
     version = payload.get("version")
@@ -35,19 +35,19 @@ def save_rain_point(payload: dict, user_id: int) -> dict:
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         _require_configure(conn, user_id)
-        values = (name, kind, farm, active)
         try:
             if point_id is None:
                 conn.execute(
                     "INSERT INTO production_rain_points (unit_code, name, kind, farm, is_active) VALUES (?, ?, ?, ?, ?)",
-                    (unit, *values),
+                    (unit, name, kind or "Ponto fixo", farm or "", active if active is not None else True),
                 )
             else:
                 changed = conn.execute(
                     """UPDATE production_rain_points
-                       SET name=?, kind=?, farm=?, is_active=?, version=version+1
+                       SET name=?, kind=COALESCE(?,kind), farm=COALESCE(?,farm),
+                           is_active=COALESCE(?,is_active), version=version+1
                        WHERE id=? AND unit_code=? AND version=?""",
-                    (*values, point_id, unit, version),
+                    (name, kind, farm, active, point_id, unit, version),
                 ).rowcount
                 if not changed:
                     raise ValueError("O ponto não pertence a esta unidade ou foi alterado. Reabra o cadastro.")

@@ -164,8 +164,6 @@
   border: 0;
 }
 .rain-point-fields .field + .field { margin-top: 0; }
-.rain-point-active { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; }
-.rain-point-active input { width: 16px; height: 16px; margin: 0; }
 .rain-table .rain-point-divider th, .rain-launch-table .rain-point-divider th {
   padding: 8px 10px;
   background: var(--data-surface);
