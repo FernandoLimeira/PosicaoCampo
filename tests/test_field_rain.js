@@ -305,41 +305,80 @@ async function main() {
   launchUnit.ctx.document.querySelectorAll = unitQuery;
 
   const pointSetup = context('?unit=NRD', 'NRD', 'NRD', '/producao/cadastros');
-  const allowedUnits = [
-    { dataset: { reportUnit: 'NRD' }, title: 'Narandiba' },
-    { dataset: { reportUnit: 'PPT' }, title: 'Paraguaçu Paulista' }
-  ];
-  pointSetup.ctx.document.querySelectorAll = selector => selector === '[data-report-unit]' ? allowedUnits : [];
-  pointSetup.ctx.openModal = id => { pointSetup.ctx.document.querySelector(`#${id}`).hidden = false; };
-  pointSetup.ctx.showToast = () => {};
+  const pointsContext = pointSetup.ctx;
+  const pointElement = pointsContext.document.querySelector;
+  const pointTab = pointElement('#rain-points-tab');
+  const pointPanel = pointElement('#rain-points-panel');
+  pointTab.dataset.catalogTab = 'rain-points';
+  pointPanel.dataset.catalogSection = 'rain-points';
+  const unitNames = { NRD: 'Narandiba', PPT: 'Paraguaçu Paulista' };
+  const allowedUnits = pointsContext.document.querySelectorAll('[data-report-unit]')
+    .filter(button => Object.hasOwn(unitNames, button.dataset.reportUnit));
+  allowedUnits.forEach(button => { button.title = unitNames[button.dataset.reportUnit]; });
+  pointsContext.document.querySelectorAll = selector => ({
+    '[data-report-unit]': allowedUnits, '[data-catalog-tab]': [pointTab], '[data-catalog-section]': [pointPanel]
+  })[selector] || [];
+  pointsContext.location = new URL(pointsContext.window.location.href);
+  pointsContext.openModal = id => { pointElement(`#${id}`).hidden = false; };
+  pointsContext.closeModal = id => { pointElement(`#${id}`).hidden = true; };
+  pointsContext.showToast = () => {};
   const pointRequests = [];
-  pointSetup.ctx.apiRequest = async (path, options) => {
-    pointRequests.push({ path, body: options?.body && JSON.parse(options.body) });
-    return { points: [] };
+  const savedPoints = [{ id: 1, version: 1, unit_code: 'NRD', name: 'Base <NRD>', is_active: true }];
+  pointsContext.apiRequest = async (path, options) => {
+    const body = options?.body && JSON.parse(options.body);
+    pointRequests.push({ path, body });
+    if (body) {
+      const existing = savedPoints.find(point => point.id === body.id);
+      if (existing) Object.assign(existing, { name: body.name, is_active: body.is_active ?? existing.is_active, version: existing.version + 1 });
+      else savedPoints.push({ id: 2, version: 1, unit_code: body.unit, name: body.name, is_active: true });
+      return { ok: true };
+    }
+    const unit = new URL(path, 'http://localhost').searchParams.get('unit');
+    return { points: savedPoints.filter(point => point.unit_code === unit).map(point => ({ ...point })) };
   };
-  loadScripts(pointSetup.ctx, ['producao/production-rain-points.js']);
-  await pointSetup.elements.get('#rain-points-open').listeners.click();
-  assert.equal(pointSetup.elements.get('#rain-points-modal').hidden, false);
-  const pointUnit = pointSetup.elements.get('#rain-points-unit');
+  loadScripts(pointsContext, ['producao/production-rain-points.js', 'producao/production-catalog.js']);
+  pointTab.listeners.click();
+  await new Promise(setImmediate);
+  const pointList = pointElement('#rain-points-list');
+  assert.equal(pointTab.attributes['aria-selected'], 'true');
+  assert.match(pointList.innerHTML, /Base &lt;NRD&gt;/);
+  assert.match(pointList.innerHTML, /data-rain-point-edit="1"/);
+  assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=NRD');
+  const pointModal = pointElement('#rain-points-modal');
+  const pointUnit = pointElement('#rain-points-unit');
+  const pointName = pointElement('#rain-points-name');
+  const submitPoint = () => pointElement('#rain-points-form').listeners.submit({ preventDefault() {} });
+  pointElement('#rain-points-open').listeners.click();
+  assert.equal(pointModal.hidden, false);
   assert.equal(pointUnit.value, 'NRD');
   assert.match(pointUnit.innerHTML, /NRD — Narandiba/);
   assert.match(pointUnit.innerHTML, /PPT — Paraguaçu Paulista/);
   assert.doesNotMatch(pointUnit.innerHTML, /RBR|PST/);
-  assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=NRD');
   pointUnit.value = 'PPT';
-  await pointUnit.listeners.change();
+  pointName.value = 'Recalque PPT';
+  await submitPoint();
+  assert.deepEqual(pointRequests.at(-1).body, { unit: 'PPT', name: 'Recalque PPT' });
+  assert.equal(pointModal.hidden, true);
+  assert.equal(pointsContext.getReportUnit(), 'NRD');
+  assert.doesNotMatch(pointList.innerHTML, /Recalque PPT/);
+  pointsContext.setReportUnit('PPT');
+  await new Promise(setImmediate);
   assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=PPT');
-  pointSetup.elements.get('#rain-points-name').value = 'Base 01';
-  await pointSetup.elements.get('#rain-points-form').listeners.submit({ preventDefault() {} });
-  assert.deepEqual(pointRequests.find(request => request.body)?.body, { unit: 'PPT', name: 'Base 01' });
+  assert.match(pointList.innerHTML, /Recalque PPT/);
+  assert.doesNotMatch(pointList.innerHTML, /Base &lt;NRD&gt;/);
+  pointList.listeners.click({ target: { closest: () => ({ dataset: { rainPointEdit: '2' } }) } });
+  assert.equal(pointModal.hidden, false);
+  assert.equal(pointUnit.disabled, true);
+  assert.equal(pointName.value, 'Recalque PPT');
+  pointName.value = 'Base Central PPT';
+  await submitPoint();
+  assert.deepEqual(pointRequests.at(-2).body, { unit: 'PPT', id: 2, version: 1, name: 'Base Central PPT' });
   assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=PPT');
-  pointUnit.value = 'NRD';
-  await pointUnit.listeners.change();
-  pointSetup.elements.get('#rain-points-name').value = 'Recalque 02';
-  await pointSetup.elements.get('#rain-points-form').listeners.submit({ preventDefault() {} });
-  assert.deepEqual(pointRequests.filter(request => request.body).at(-1).body, { unit: 'NRD', name: 'Recalque 02' });
-  assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=NRD');
-  assert.equal(pointSetup.ctx.getReportUnit(), 'NRD');
+  assert.match(pointList.innerHTML, /Base Central PPT/);
+  pointList.listeners.click({ target: { closest: () => ({ dataset: { rainPointEdit: '2' } }) } });
+  await pointElement('#rain-points-toggle').listeners.click();
+  assert.deepEqual(pointRequests.at(-2).body, { unit: 'PPT', id: 2, version: 2, name: 'Base Central PPT', is_active: false });
+  assert.match(pointList.innerHTML, /Inativo/);
 
   // Imagem da emissão global: grade 2 × 2 do modelo, sem depender da tela da Chuva CTT.
   const standalone = context('?unit=PPT', 'PPT', 'PPT', '/emitir-posicao-global').ctx;

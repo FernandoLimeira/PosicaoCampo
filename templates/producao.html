@@ -14,9 +14,6 @@
       <h1 id="production-title">{% if page == 'production_fert' %}Fertirrigação{% elif page == 'service_orders' %}Ordem de serviço{% elif page == 'production_queries' %}Consultas SQL{% elif page == 'production_catalog' %}Cadastros{% else %}Produção Agrícola{% endif %}</h1>
     </div>
     <div class="production-page-actions">
-      {% if can_configure_points %}
-      <button id="rain-points-open" class="production-secondary-button" type="button" aria-haspopup="dialog">Pontos fixos de chuva</button>
-      {% endif %}
       <div class="production-current-context">
         <span>Unidade</span>
         <strong id="production-current-unit">-</strong>
@@ -127,6 +124,9 @@
         <span>Operações</span><b data-catalog-count="operations">0</b></button>
       <button class="catalog-tab" type="button" role="tab" aria-selected="false" data-catalog-tab="status">
         <span>Status</span><b data-catalog-count="status">0</b></button>
+      {% if can_configure_points %}
+      <button id="rain-points-tab" class="catalog-tab" type="button" role="tab" aria-selected="false" aria-controls="rain-points-panel" data-catalog-tab="rain-points">Pontos fixos de chuva</button>
+      {% endif %}
     </nav>
 
     <section id="production-config-pane" class="catalog-section" data-catalog-section="groups" role="tabpanel">
@@ -288,6 +288,19 @@
       <div class="catalog-toolbar"><input type="search" data-catalog-search="status" autocomplete="off" placeholder="Buscar status" aria-label="Buscar status" /></div>
       <div id="production-status-list" class="production-config-list catalog-list" data-catalog-list="status"></div>
     </section>
+    {% if can_configure_points %}
+    <section id="rain-points-panel" class="catalog-section" role="tabpanel" aria-labelledby="rain-points-tab" data-catalog-section="rain-points" hidden>
+      <header class="catalog-section-header">
+        <h2>Pontos fixos de chuva</h2>
+        <button id="rain-points-open" class="production-primary-button catalog-new" type="button" aria-haspopup="dialog">+ Novo ponto</button>
+      </header>
+      <p id="rain-points-table-state" class="production-empty" role="status" hidden></p>
+      <table id="rain-points-table" class="data-table production-rain-points-table" aria-label="Pontos fixos cadastrados" hidden>
+        <thead><tr><th scope="col">Nome</th><th scope="col">Unidade</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
+        <tbody id="rain-points-list"></tbody>
+      </table>
+    </section>
+    {% endif %}
   </div>
 {% endif %}
   {# Fertirrigação (Polo SP): dimensionamento de CVs por frente e frota. #}
@@ -559,6 +572,16 @@
           <p id="production-sheet-empty" class="production-empty" hidden>Nenhuma frente nesta unidade. Use “Adicionar frente”.</p>
         </div>
       </div>
+      {% if 'production_rain' in production_areas %}
+      <section id="production-sheet-rain-points" class="production-sheet-card" aria-labelledby="production-sheet-rain-title">
+        <header class="catalog-section-header"><h2 id="production-sheet-rain-title">Pontos fixos de chuva</h2></header>
+        <p id="production-sheet-rain-state" class="production-empty" role="status" hidden></p>
+        <table id="production-sheet-rain-table" class="data-table production-rain-points-table" aria-labelledby="production-sheet-rain-title" hidden>
+          <thead><tr><th scope="col">Ponto fixo</th><th scope="col">Chuva no turno atual (mm)</th></tr></thead>
+          <tbody id="production-sheet-rain-rows"></tbody>
+        </table>
+      </section>
+      {% endif %}
     </div>
     <footer class="modal-footer production-sheet-footer">
       {% if user.module_access.dashboard.view %}<a id="production-sheet-field-link" class="modal-button secondary" href="/">Posição de Campo</a>{% else %}<span></span>{% endif %}
@@ -721,8 +744,8 @@
   <script src="/js/producao/service-orders.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-sheet.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-dashboard.js?v={{ asset_version }}-compact-sectors"></script>
-  <script src="/js/producao/production-catalog.js?v={{ asset_version }}"></script>
   {% if can_configure_points %}<script src="/js/producao/production-rain-points.js?v={{ asset_version }}"></script>{% endif %}
+  <script src="/js/producao/production-catalog.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-queries.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-fert.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-fert-week.js?v={{ asset_version }}"></script>

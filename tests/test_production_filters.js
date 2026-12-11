@@ -725,7 +725,15 @@ function sectorRow(sector, operation = '') {
 
   // "Adicionar frente" abre no filtro do painel: grupo Plantio e frente Sulcação (sem
   // lançamento nela, a planilha já começa com uma linha nova da Sulcação).
-  context.apiRequest = async () => ({ items: [] });
+  context.apiRequest = async url => {
+    if (!url.startsWith('/api/production-rain/shift?')) return { items: [] };
+    assert.equal(url, '/api/production-rain/shift?unit=NRD');
+    return { unit: 'NRD', locations: [
+      { label: 'Sulcação', sector: '3002', volume: 4 },
+      { label: 'Base NRD', point_type: 'Ponto fixo', volume: 0 },
+      { label: 'Recalque NRD', point_type: 'Ponto fixo', volume: null }
+    ] };
+  };
   element('#production-sheet-rows').closest = () => null;
   vm.runInContext(`productionAccess.permissions.fill = true;
     Object.assign(dashboardPanelFilter, { group: '2', front: '8', flag: '' });`, context);
@@ -733,6 +741,10 @@ function sectorRow(sector, operation = '') {
   assert.equal(element('#production-sheet-group').value, '1');
   assert.equal(element('#production-sheet-front').value, '8');
   assert.equal(vm.runInContext('productionSheetRows[0].frontId', context), '8');
+  const fixedPointRows = element('#production-sheet-rain-rows').innerHTML;
+  assert.match(fixedPointRows, /Base NRD<\/td>\s*<td>0<\/td>/);
+  assert.match(fixedPointRows, /Recalque NRD<\/td>\s*<td>–<\/td>/);
+  assert.doesNotMatch(fixedPointRows, /Sulcação/);
   // Só o grupo filtrado no painel: abre nele, com todas as frentes do grupo.
   vm.runInContext("Object.assign(dashboardPanelFilter, { group: '2', front: '' })", context);
   await context.openProductionSheet();

@@ -524,6 +524,7 @@ function selectCatalogTab(tab) {
     button.setAttribute('aria-selected', String(active));
   });
   sections.forEach(section => { section.hidden = section.dataset.catalogSection !== tab; });
+  if (tab === 'rain-points') loadRainPointsTable();
   try { localStorage.setItem(CATALOG_TAB_KEY, tab); } catch (_) { /* preferência opcional */ }
 }
 

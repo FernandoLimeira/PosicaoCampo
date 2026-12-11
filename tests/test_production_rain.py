@@ -382,20 +382,27 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertIn('id="rain-export-unit"', html)
         catalog = self.request("/producao/cadastros", user=self.admin)
         self.assertEqual(catalog["status"], 200)
-        for asset in ('id="rain-points-open"', 'id="rain-points-modal"', '/js/producao/production-rain-points.js'):
+        for asset in ('id="rain-points-open"', 'id="rain-points-modal"', 'id="rain-points-table"',
+                      '/js/producao/production-rain-points.js'):
             self.assertNotIn(asset, html)
             self.assertIn(asset, catalog["body"])
+        catalog_header = catalog["body"].split('class="module-standard-header production-page-header"', 1)[1].split('</header>', 1)[0]
+        self.assertNotIn('id="rain-points-open"', catalog_header)
         self.assertIn('id="rain-inconsistency-alert"', html)
         menu = html.split('id="production-flyout"', 1)[1].split("</nav>", 1)[0]
         self.assertLess(menu.index('href="/producao"'), menu.index('href="/producao/chuva"'))  # abaixo de Frentes e serviços
         self.assertRegex(menu, r'href="/producao/chuva"[^>]*aria-current="page"')
         self.assertIn('id="emit-global-production-rain"', self.request("/emitir-posicao-global", user=self.admin)["body"])
+        production = self.request("/producao", user=self.admin)["body"]
+        self.assertIn('id="production-sheet-rain-points"', production)
+        self.assertNotIn('id="rain-points-table"', production)
 
         # Área nova começa negada, mesmo para quem já tem a Produção Agrícola.
         denied = self.production_user("Sem Chuva", {"view": False, "edit": False})
         self.assertEqual(self.request("/producao/chuva", user=denied)["status"], 403)
         self.assertEqual(self.request("/api/production-rain", user=denied, query="unit=NRD")["status"], 403)
         self.assertNotIn('id="emit-global-production-rain"', self.request("/emitir-posicao-global", user=denied)["body"])
+        self.assertNotIn('id="production-sheet-rain-points"', self.request("/producao", user=denied)["body"])
 
         viewer = self.production_user("Consulta Chuva", {"view": True, "edit": False})
         page = self.request("/producao/chuva", user=viewer)
@@ -412,6 +419,7 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertEqual(editor_catalog["status"], 200)
         self.assertNotIn('id="rain-points-open"', editor_catalog["body"])
         self.assertNotIn('id="rain-points-modal"', editor_catalog["body"])
+        self.assertNotIn('id="rain-points-table"', editor_catalog["body"])
         point_endpoint = "/api/production-rain/points"
         point = {"unit": "NRD", "name": "Base 01"}
         self.assertEqual(self.request(point_endpoint, user=editor, method="PUT", body=point)["status"], 403)
@@ -432,6 +440,12 @@ class ProductionRainHttpTests(ProductionRainDatabase):
             fixed = [item for item in unit_board["locations"] if item.get("point_type")]
             self.assertEqual([item["label"] for item in fixed], [name])
             self.assertTrue(all(value is None for value in fixed[0]["values"]))
+            launch = self.request("/api/production-rain/shift", user=self.admin, query=f"unit={unit}")
+            self.assertEqual(launch["status"], 200)
+            form = json.loads(launch["body"])
+            self.assertFalse(form["off_season"])
+            launch_points = [item for item in form["locations"] if item.get("point_type")]
+            self.assertEqual([(item["label"], item["sector"]) for item in launch_points], [(name, "")])
 
         updated = {**point, "id": points[0]["id"], "version": points[0]["version"], "name": "Base Central"}
         with storage.connection() as conn:

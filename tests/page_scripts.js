@@ -18,7 +18,7 @@ const PAGE_SCRIPTS = {
     'sacarose/sacarose.js'],
   '/producao': [...BASE_SCRIPTS, 'producao/production-status-groups.js', 'producao/production-consolidation.js', 'producao/production-config.js',
     'producao/production-entry.js', 'producao/producao.js', 'producao/service-orders.js', 'producao/production-sheet.js', 'producao/production-dashboard.js',
-    'producao/production-catalog.js', 'producao/production-rain-points.js', 'producao/production-queries.js', 'producao/production-fert.js',
+    'producao/production-rain-points.js', 'producao/production-catalog.js', 'producao/production-queries.js', 'producao/production-fert.js',
     'producao/production-fert-week.js', 'producao/production-fert-plan.js', 'producao/production-fert-fleet.js',
     'producao/production-fert-allocation.js'],
   // Os dois scripts da Produção Agrícola só entram para quem tem acesso a ela.

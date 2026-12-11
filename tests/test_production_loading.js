@@ -14,7 +14,7 @@ function setup() {
       return elements.get(selector);
     }, querySelectorAll() { return []; }, addEventListener() {}
   };
-  const context = vm.createContext({document, console, getReportUnit: () => unit,
+  const context = vm.createContext({document, console, URLSearchParams, getReportUnit: () => unit,
     apiRequest(url) { return new Promise((resolve, reject) => pending.push({url, resolve, reject})); }});
   loadScripts(context, ['core/format.js', ...pageScripts('/producao')],
     source => source.replace(/initializeProductionPage\(\);\s*$/, ''));
@@ -83,6 +83,21 @@ async function main() {
   assert.equal(s.pending.length, 7, 'Obsolete refreshes never launch an item request');
   assert.equal(s.state().productionItems[0].latest, true);
   assert.notEqual(s.state().productionCatalog.groups[0].name, 'obsolete');
+
+  const sheet = setup();
+  vm.runInContext("productionSheetUnit = 'PPT'", sheet.context);
+  const pptPoints = sheet.context.loadProductionSheetRainPoints('PPT');
+  vm.runInContext("productionSheetUnit = 'NRD'", sheet.context);
+  const nrdPoints = sheet.context.loadProductionSheetRainPoints('NRD');
+  assert.equal(sheet.pending[0].url, '/api/production-rain/shift?unit=PPT');
+  assert.equal(sheet.pending[1].url, '/api/production-rain/shift?unit=NRD');
+  sheet.pending[1].resolve({unit: 'NRD', locations: [{label: 'Recalque NRD', point_type: 'Ponto fixo', volume: 7.5}]});
+  await nrdPoints;
+  sheet.pending[0].resolve({unit: 'PPT', locations: [{label: 'Base PPT', point_type: 'Ponto fixo', volume: 2}]});
+  await pptPoints;
+  const pointRows = sheet.elements.get('#production-sheet-rain-rows').innerHTML;
+  assert.match(pointRows, /Recalque NRD[\s\S]*7,5/);
+  assert.doesNotMatch(pointRows, /Base PPT/);
 
   // Painel sem atualização automática: voltar para a janela/aba não busca nada; a troca de
   // turno só redesenha com os dados já carregados.

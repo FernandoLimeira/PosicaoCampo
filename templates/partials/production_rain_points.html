@@ -1,7 +1,7 @@
 <div id="rain-points-modal" class="modal-backdrop" hidden>
   <section class="editor-modal rain-points-modal" role="dialog" aria-modal="true" aria-labelledby="rain-points-title">
     <header class="modal-header">
-      <h2 id="rain-points-title">Pontos fixos de chuva</h2>
+      <h2 id="rain-points-title">Novo ponto fixo de chuva</h2>
       <button type="button" class="modal-close" data-close-modal="rain-points-modal" aria-label="Fechar cadastro de pontos">×</button>
     </header>
     <form id="rain-points-form" class="rain-points-form">
@@ -10,14 +10,11 @@
           <label class="field"><span>Unidade</span><select id="rain-points-unit" name="unit" required></select></label>
           <label class="field"><span>Nome</span><input id="rain-points-name" name="name" maxlength="80" required disabled /></label>
         </div>
-        <label class="field"><span>Ponto cadastrado</span>
-          <select id="rain-points-picker" disabled><option value="">+ Novo ponto</option></select>
-        </label>
         <p id="rain-points-state" class="rain-points-state" role="status"></p>
       </div>
       <footer class="modal-footer">
         <div class="modal-footer-actions">
-          <button type="button" class="modal-button secondary" data-close-modal="rain-points-modal">Fechar</button>
+          <button type="button" class="modal-button secondary" data-close-modal="rain-points-modal">Cancelar</button>
           <button id="rain-points-toggle" class="modal-button secondary" type="button" hidden>Desativar</button>
           <button id="rain-points-save" class="modal-button save" type="submit" disabled>Salvar ponto</button>
         </div>

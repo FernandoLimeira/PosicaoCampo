@@ -562,6 +562,12 @@
 .catalog-section-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 22px; border-bottom: 1px solid #e5eaec; background: linear-gradient(180deg, #fbfdfc, #fff); }
 .catalog-section-header h2 { margin: 0; color: #1f262a; font-size: 18px; }
 .catalog-section-header p { margin: 4px 0 0; color: #6c777d; font-size: 12px; }
+.production-rain-points-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+.production-rain-points-table th, .production-rain-points-table td { padding: 8px clamp(6px, 2vw, 22px); }
+.production-rain-points-table td:first-child { font-weight: 700; overflow-wrap: anywhere; }
+.production-rain-points-table th:last-child, .production-rain-points-table td:last-child { text-align: right; }
+.production-rain-points-table tbody tr:last-child td { border-bottom: 0; }
+#production-sheet-rain-points { margin-top: 14px; }
 .catalog-new[hidden] { display: none; }
 .catalog-responsibility-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .catalog-responsibility-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 10px 22px; background: var(--data-alternate); border-bottom: 1px solid var(--data-border); }
