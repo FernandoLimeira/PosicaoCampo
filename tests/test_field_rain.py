@@ -171,15 +171,14 @@ class FieldRainModelTests(FieldRainDatabase):
         with self.assertRaisesRegex(ValueError, "Setor não preenchido na Posição de Campo: Frente 404"):
             self.launch("PST", "2026-12-10", "A", volumes)
         self.set_section("PST", "404", "1")
-        # Mesmo setor e mesma seção: mesmo volume; seção diferente pode ter outro volume.
-        with self.assertRaisesRegex(ValueError, r"Volumes diferentes no mesmo par seção/setor \(seção/setor 67742/10: "):
-            self.launch("PST", "2026-12-10", "A", {**volumes, "403": 6, "404": 8})
-        self.launch("PST", "2026-12-10", "A", {**volumes, "404": 8})
+        # O aviso compara o par completo e o salvamento mantém cada medição.
+        saved = self.launch("PST", "2026-12-10", "A", {**volumes, "403": 6, "404": 8})
+        self.assertEqual([warning["sector"] for warning in saved["warnings"]], ["67742/10"])
         unit = rain.field_rain_board("PST", now=NOW)["unit"]
         self.assertEqual(unit["missing_sections"], [])
         self.assertEqual([(item["sector"], item["farm"], item["values"][0]) for item in unit["locations"][1:]],
                          [("67742/10", "FAZENDA CAPAO ALTO", 5), ("67742/1", "FAZENDA CAPAO ALTO", 8),
-                          ("67742/10", "FAZENDA CAPAO ALTO", 5), ("67742/1", "FAZENDA CAPAO ALTO", 8)])
+                          ("67742/10", "FAZENDA CAPAO ALTO", 6), ("67742/1", "FAZENDA CAPAO ALTO", 8)])
         # PPT continua por setor.
         self.assertEqual(rain.field_rain_shift_form("PPT", now=NOW)["area_label"], "Setor")
 
@@ -318,17 +317,18 @@ class FieldRainModelTests(FieldRainDatabase):
         # Nada foi apagado: a chuva do setor antigo continua no histórico.
         with storage.connection() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM field_rain_records WHERE sector='1535'").fetchone()[0], 3)
-        # Dois locais no mesmo setor e turno: o volume tem de ser o mesmo (caso do setor 816 no CTT).
+        # Duas frentes no mesmo setor podem lançar volumes diferentes.
         self.set_position("PPT", [["04", "197", "green", "EM ATIVIDADE", ""], ["05", "197", "green", "EM ATIVIDADE", ""]])
-        with self.assertRaisesRegex(ValueError, r"setor 197: Frente 04 6 mm, Frente 05 9 mm"):
-            self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 6, "05": 9})
-        self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 9, "05": 9})
-        rows = {item["label"]: item for item in rain.field_rain_board("PPT", now=NOW)["unit"]["locations"]}
-        self.assertEqual((rows["Frente 04"]["values"], rows["Frente 05"]["values"]), ([2, 9], [2, 9]))
-        # Divergência gravada antes da regra: alerta na tela; o maior volume não soma em dobro.
-        with storage.connection() as conn:
-            conn.execute("UPDATE field_rain_records SET volume_mm=6 WHERE location_key='4' AND shift='B' AND work_date='2026-12-10'")
+        saved = self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 6, "05": 9})
+        self.assertEqual([item["volume"] for item in saved["warnings"][0]["items"]], [6, 9])
         unit = rain.field_rain_board("PPT", now=NOW)["unit"]
+        report = rain.field_rain_report(now=NOW, units=("PPT",))["units"][0]
+        for locations in (unit["locations"], report["locations"]):
+            rows = {item["label"]: item for item in locations}
+            self.assertEqual((rows["Frente 04"]["values"], rows["Frente 05"]["values"]), ([2, 6], [2, 9]))
+        tomorrow = NOW + 24 * 60 * 60
+        rows = {item["label"]: item for item in rain.field_rain_board("PPT", "2026-12-11", "A", now=tomorrow)["unit"]["locations"]}
+        self.assertEqual((rows["Frente 04"]["accumulated"], rows["Frente 05"]["accumulated"]), (18, 21))
         self.assertEqual([(item["sector"], item["label"], [entry["volume"] for entry in item["items"]]) for item in unit["inconsistencies"]],
                          [("197", "10/12 TB", [6, 9])])
         self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 9, "05": 9})  # relançar substitui

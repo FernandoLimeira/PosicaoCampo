@@ -152,7 +152,7 @@ async function main() {
   assert.equal(prevented, 3);
   ctx.onRainLaunchKeydown({ key: 'Tab', target: fields[0], preventDefault: () => { prevented += 1; } });
   assert.equal(prevented, 3);
-  // Mesmo setor com volumes diferentes: alerta antes de salvar (a chuva é do setor).
+  // Mesmo setor com volumes diferentes: aviso antes de salvar.
   const sectorInputs = [['1@3002', 'Preparo', '3002'], ['2@3002', 'Cobrição', '3002'], ['2@3001', 'Cobrição', '3001']]
     .map(([key, label, sector]) => ({ dataset: { rainVolume: key, rainLabel: label, rainSector: sector } }));
   ctx.document.querySelectorAll = selector => selector === '[data-rain-volume]' ? sectorInputs : querySelectorAll(selector);
@@ -160,11 +160,11 @@ async function main() {
   const divergent = JSON.parse(JSON.stringify(ctx.rainLaunchInconsistencies({ '1@3002': 5, '2@3002': 8, '2@3001': 9 })));
   assert.equal(divergent.length, 1);
   assert.equal(ctx.rainInconsistencyText(divergent[0]), 'Setor 3002: Preparo 5 mm, Cobrição 8 mm');
-  // Popup: digitar em uma frente do setor leva o mesmo volume às outras do setor (setor 3001 não muda).
+  // Popup: digitar em uma frente preserva os valores das outras.
   Object.assign(sectorInputs[0], { value: '12' }); Object.assign(sectorInputs[1], { value: '3' }); Object.assign(sectorInputs[2], { value: '4' });
-  sectorInputs.forEach(input => { input.closest = () => input; });
-  ctx.onRainLaunchInput({ target: sectorInputs[0] });
-  assert.deepEqual(sectorInputs.map(input => input.value), ['12', '12', '4']);
+  ctx.checkRainLaunchInconsistency();
+  assert.deepEqual(sectorInputs.map(input => input.value), ['12', '3', '4']);
+  assert.match(elements.get('#rain-launch-inconsistency').innerHTML, /Preparo 12 mm, Cobrição 3 mm/);
   ctx.renderRainInconsistencyAlert('#rain-inconsistency-alert', [{ sector: '3002', label: '10/12 TA', items: [{ label: 'Preparo', volume: 5 }, { label: 'Cobrição', volume: 8 }] }]);
   assert.equal(elements.get('#rain-inconsistency-alert').hidden, false);
   assert.match(elements.get('#rain-inconsistency-alert').innerHTML, /Setor 3002 · 10\/12 TA: Preparo 5 mm, Cobrição 8 mm/);
@@ -188,8 +188,8 @@ async function main() {
     unit: 'NRD', date: '2026-12-10', shift: 'B', label: '10/12 TB', revision: 'r1',
     groups: [{ id: 1, name: 'Preparo e Plantio' }, { id: 2, name: 'Tratos Culturais' }],
     locations: [
-      { key: '1@12', label: 'Preparo 01', group: 1, sector: '12', farm: 'Fazenda A', in_position: true },
-      { key: '2@13', label: 'Tratos 02', group: 2, sector: '13', farm: 'Fazenda B', in_position: true }
+      { key: '1@12', label: 'Preparo 01', group: 1, sector: '12', farm: 'Fazenda A', volume: 7, in_position: true },
+      { key: '2@12', label: 'Tratos 02', group: 2, sector: '12', farm: 'Fazenda A', in_position: true }
     ]
   };
   vm.runInContext("rainSelectedGroup = '1'; rainLaunchGroup = '1'; rainLaunchData = launchFixture;", ctx);
@@ -217,10 +217,12 @@ async function main() {
   };
   ctx.showSavedRainShift = async () => {};
   ctx.document.querySelectorAll = selector => selector === '[data-rain-volume]'
-    ? [{ dataset: { rainVolume: '2@13', rainSector: '13' }, value: '4,5' }] : [];
+    ? [{ dataset: { rainVolume: '2@12', rainSector: '12', rainLabel: 'Tratos 02' }, value: '4,5' }] : [];
+  ctx.checkRainLaunchInconsistency();
+  assert.match(elements.get('#rain-launch-inconsistency').innerHTML, /Tratos 02 4,5 mm, Preparo 01 7 mm/);
   await ctx.saveRainLaunch({ preventDefault() {} });
   assert.deepEqual(saves[0].body, { unit: 'NRD', date: '2026-12-10', shift: 'B', revision: 'r1',
-    group: '2', volumes: { '2@13': 4.5 } });
+    group: '2', volumes: { '2@12': 4.5 } });
   ctx.getReportUnit = originalUnit;
   ctx.apiRequest = originalApi;
   ctx.document.querySelectorAll = querySelectorAll;
@@ -282,13 +284,13 @@ async function main() {
     ? [
         { dataset: { rainVolume: '1@12', rainSector: '12' }, value: '3' },
         { dataset: { rainVolume: '1@14', rainSector: '14' }, value: '4' },
-        { dataset: { rainVolume: '2@13', rainSector: '13' }, value: '5' }
+        { dataset: { rainVolume: '2@12', rainSector: '12' }, value: '5' }
       ] : [];
   launchUnit.ctx.showSavedRainShift = async () => {};
   await launchUnit.ctx.saveRainLaunch({ preventDefault() {} });
   assert.equal(productionRequests[0].path, '/api/production-rain/shift');
   assert.equal(productionRequests[0].body.excluded_locations, undefined);
-  assert.deepEqual(productionRequests[0].body.volumes, { '1@12': 3, '1@14': 4, '2@13': 5 });
+  assert.deepEqual(productionRequests[0].body.volumes, { '1@12': 3, '1@14': 4, '2@12': 5 });
   const fixedPoint = { key: 'point:1', label: 'Recalque 02', point_type: 'Recalque',
     sector: 'Setor legado', farm: 'Fazenda A', in_position: true, volume: 7 };
   const unitWithFixedPoint = { ...PPT, locations: [...PPT.locations, {

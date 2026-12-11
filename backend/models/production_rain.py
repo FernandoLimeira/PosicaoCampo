@@ -4,15 +4,13 @@
   setores lançados em Frentes e serviços (``production_daily_entries``) no dia de referência. Frente
   sem lançamento no dia: o lançamento mais recente dela nos 3 dias anteriores. Uma frente em vários
   setores no mesmo dia gera um local por setor (chave ``<id da frente>@<setor>``). Sem Usina.
-- Regras iguais às do CTT: só o volume é lançado, turnos A, B e C, acumulado dos 3 dias anteriores,
-  a chuva é do setor (mesmo setor = mesmo volume; valores diferentes geram alerta de inconsistência).
+- Regras iguais às do CTT: volume por frente e setor, turnos A, B e C, acumulado dos 3 dias
+  anteriores e aviso de conferência para volumes diferentes no mesmo setor e turno.
 - Polo MS (RBR e PST): o local de medição é o par **seção + setor** do lançamento ("67614/1",
-  exibido "Seção / Setor"): só dividem a chuva frentes no mesmo par. A chave passa a ser
-  ``<id da frente>@<seção>/<setor>`` (campos ``sector``/``section`` do lançamento, no formato da
-  Base de Setores) e a fazenda vem da Base de Setores pelo par.
+  exibido "Seção / Setor"): o quadro compara só as frentes no mesmo par. A chave histórica é
+  ``<id da frente>@<setor>/<seção>`` e a fazenda vem da Base de Setores pelo par.
 - Filtro por grupo de produção: cada local traz o grupo da frente; com um grupo escolhido, a tela e o
-  lançamento mostram só as frentes dele e o salvamento grava só elas (os outros grupos continuam), sem
-  deixar volumes diferentes no mesmo setor entre grupos.
+  lançamento mostram só as frentes dele e o salvamento grava só elas (os outros grupos continuam).
 - Situação da frente (bolinha na tela): a do lançamento de Frentes e serviços do dia usado.
 - Frente removida de Frentes e serviços (item desativado) sai da chuva: não aparece na tela nem no
   lançamento. Os lançamentos de chuva dela ficam na base e só contam no setor quando nenhuma frente
@@ -27,7 +25,6 @@ from typing import Any
 
 from .field_rain import (
     ACCUMULATION_DAYS,
-    _shift_payload,
     _volume,
     current_shift_index,
     REPORT_UNIT_ORDER,
@@ -154,9 +151,7 @@ def record_entry_rain(conn, unit: str, front_id: int, sector: str, section: str,
                       user_id: int, now: int) -> None:
     """Chuva informada no "Adicionar frente" de Frentes e serviços: turno atual, setor da frente.
 
-    Mesma regra da tela da Chuva: o volume é do setor (Polo MS: par seção/setor), então não pode
-    divergir do que outra frente ativa já lançou no mesmo setor e turno. Grava ou substitui só o
-    lançamento desta frente nesse setor.
+    Grava ou substitui só o lançamento desta frente nesse setor.
     """
     index = current_shift_index(now)
     day, letter = shift_from_index(index)
@@ -171,15 +166,6 @@ def record_entry_rain(conn, unit: str, front_id: int, sector: str, section: str,
     key = f"{front_id}@{area}"
     label = PRODUCTION_RAIN_SCOPE.display_area(unit, area).replace("/", " / ")
     mm = _volume(volume, f"setor {label}")
-    current = {item["key"] for item in PRODUCTION_RAIN_SCOPE.locations(conn, unit, index)}
-    for row in conn.execute(
-        """SELECT location_key, volume_mm FROM production_rain_records
-           WHERE unit_code = ? AND work_date = ? AND shift = ? AND sector = ? COLLATE NOCASE AND location_key <> ?""",
-        (unit, day, letter, area, key),
-    ):
-        if row["location_key"] in current and float(row["volume_mm"]) != mm:
-            raise ValueError(f"O setor {label} já tem {float(row['volume_mm']):g} mm no turno {_shift_payload(index)['label']} "
-                             "lançados por outra frente. A chuva é do setor: informe o mesmo volume.")
     conn.execute(
         """INSERT INTO production_rain_records
            (unit_code, work_date, shift, location_key, sector, volume_mm, updated_by, updated_at)

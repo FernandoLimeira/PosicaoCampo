@@ -254,7 +254,7 @@ function rainAreaPhrase() {
   return rainAreaLabel() === 'Setor' ? 'setor' : 'par seção/setor';
 }
 
-// Mesmo setor e turno com volumes diferentes (a chuva é do setor): alerta na tela e no popup.
+// Mesmo setor e turno com volumes diferentes: aviso na tela e no popup.
 function rainInconsistencyText(item) {
   const values = item.items.map(entry => `${entry.label} ${formatRainVolume(entry.volume)} mm`).join(', ');
   return `${rainAreaLabel()} ${rainAreaText(item.sector)}${item.label ? ` · ${item.label}` : ''}: ${values}`;
@@ -266,7 +266,7 @@ function renderRainInconsistencyAlert(selector, items) {
   alert.hidden = !items?.length;
   alert.innerHTML = items?.length ? `
     <span class="rain-alert-icon" aria-hidden="true">!</span>
-    <p><strong>Inconsistência:</strong> volumes diferentes no mesmo ${escapeHtml(rainAreaPhrase())} e turno. A chuva é do ${escapeHtml(rainAreaPhrase())}, os valores deveriam ser iguais.
+    <p><strong>Volumes diferentes</strong> no mesmo ${escapeHtml(rainAreaPhrase())} e turno.
       ${items.map(item => `<br />${escapeHtml(rainInconsistencyText(item))}`).join('')}</p>` : '';
 }
 
@@ -276,23 +276,17 @@ function rainLaunchInconsistencies(volumes) {
   document.querySelectorAll('[data-rain-volume]').forEach(input => {
     const sector = input.dataset.rainSector;
     if (!sector) return;
-    if (!bySector.has(sector)) bySector.set(sector, []);
-    bySector.get(sector).push({ label: input.dataset.rainLabel, volume: volumes[input.dataset.rainVolume] });
+    const key = sector.toLocaleLowerCase('pt-BR');
+    if (!bySector.has(key)) bySector.set(key, { sector, items: [] });
+    bySector.get(key).items.push({ label: input.dataset.rainLabel, volume: volumes[input.dataset.rainVolume] });
   });
-  return [...bySector].filter(([, items]) => new Set(items.map(item => item.volume)).size > 1)
-    .map(([sector, items]) => ({ sector, items }));
-}
-
-// Frentes do mesmo setor ficam ligadas: o volume digitado em uma vai para as outras do setor.
-function onRainLaunchInput(event) {
-  const input = event?.target?.closest?.('[data-rain-volume]');
-  const sector = input?.dataset.rainSector;
-  if (sector) {
-    document.querySelectorAll('[data-rain-volume]').forEach(other => {
-      if (other !== input && other.dataset.rainSector === sector) other.value = input.value;
-    });
+  if (rainLaunchGroup) {
+    for (const location of rainLaunchData?.locations || []) {
+      if (location.volume == null || !location.sector || location.point_type || Object.hasOwn(volumes, location.key)) continue;
+      bySector.get(location.sector.toLocaleLowerCase('pt-BR'))?.items.push({ label: location.label, volume: location.volume });
+    }
   }
-  checkRainLaunchInconsistency();
+  return [...bySector.values()].filter(({ items }) => new Set(items.map(item => item.volume)).size > 1);
 }
 
 function checkRainLaunchInconsistency() {
@@ -667,6 +661,7 @@ function renderRainLaunchForm(fullData, { focus = true } = {}) {
   if (data.off_season) {
     renderRainSectorAlert('#rain-launch-sector-alert', []);
     renderRainSectionAlert('#rain-launch-section-alert', []);
+    renderRainInconsistencyAlert('#rain-launch-inconsistency', []);
     rows.innerHTML = `<tr><td colspan="${RAIN_LAUNCH_COLUMNS}" class="rain-empty">${escapeHtml(data.empty_text || 'Unidade em entressafra: não há frentes na Posição de Campo.')}</td></tr>`;
     save.disabled = true;
     return;
@@ -742,11 +737,6 @@ async function saveRainLaunch(event) {
   if (groupSelect) groupSelect.disabled = true;
   setRainLaunchState('Salvando o lançamento…');
   try {
-    const inconsistent = rainLaunchInconsistencies(volumes);
-    if (inconsistent.length) {
-      setRainLaunchState(`A chuva é do ${rainAreaPhrase()}: informe o mesmo volume. ${inconsistent.map(rainInconsistencyText).join(' · ')}`, true);
-      return;
-    }
     const result = await apiRequest(`${RAIN_API}/shift`, {
       method: 'PUT',
       body: JSON.stringify({
@@ -841,7 +831,7 @@ function initializeRainPage() {
   document.querySelector('#rain-launch-group')?.addEventListener('change', onRainLaunchGroupChange);
   document.querySelector('#rain-launch-form')?.addEventListener('submit', saveRainLaunch);
   document.querySelector('#rain-launch-form')?.addEventListener('keydown', onRainLaunchKeydown);
-  document.querySelector('#rain-launch-form')?.addEventListener('input', onRainLaunchInput);
+  document.querySelector('#rain-launch-form')?.addEventListener('input', checkRainLaunchInconsistency);
   document.querySelector('#rain-launch-form')?.addEventListener('change', onRainLaunchOmissionChange);
   document.addEventListener('click', onRainRegisterSectorsClick);
   document.querySelector('#rain-sector-form')?.addEventListener('submit', saveRainSectors);

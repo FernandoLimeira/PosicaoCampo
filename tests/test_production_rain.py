@@ -146,37 +146,37 @@ class ProductionRainModelTests(ProductionRainDatabase):
         self.assertEqual([unit["code"] for unit in report["units"]], ["NRD", "PST"])
         self.assertEqual((report["units"][1]["off_season"], report["units"][1]["empty_title"]), (True, "SEM FRENTES"))
 
-    def test_rain_is_per_sector_and_divergent_volumes_raise_an_inconsistency(self):
+    def test_divergent_volumes_are_saved_and_accumulated_per_front(self):
         self.entry("NRD", "2026-12-09", 902, "3002")
         self.entry("NRD", "2026-12-09", 901, "3002")
         self.entry("NRD", "2026-12-09", 902, "3001")
         self.launch("NRD", "2026-12-09", "A", {"902@3002": 5, "901@3002": 5, "902@3001": 2})
-        # Volumes diferentes no mesmo setor e turno não são aceitos (a chuva é do setor).
-        with self.assertRaisesRegex(ValueError, r"Volumes diferentes no mesmo setor \(setor 3002: Cobrição 4 mm, Preparo de solo 7 mm\)"):
-            self.launch("NRD", "2026-12-09", "B", {"902@3002": 4, "901@3002": 7, "902@3001": 0})
-        self.launch("NRD", "2026-12-09", "B", {"902@3002": 7, "901@3002": 7, "902@3001": 0})
-        # Dado antigo com divergência (gravado antes da regra): continua acusado na tela até ser corrigido.
-        with storage.connection() as conn:
-            conn.execute("UPDATE production_rain_records SET volume_mm=4 WHERE location_key='902@3002' AND shift='B'")
-        # Hoje as frentes seguem nos mesmos setores: o acumulado do setor 3002 é o mesmo nas duas frentes.
+        saved = self.launch("NRD", "2026-12-09", "B", {"902@3002": 4, "901@3002": 7, "902@3001": 0})
+        self.assertEqual([item["volume"] for item in saved["warnings"][0]["items"]], [4, 7])
         for front, sector in ((902, "3002"), (901, "3002"), (902, "3001")):
             self.entry("NRD", "2026-12-10", front, sector)
         unit = rain.production_rain_board("NRD", "2026-12-10", "A", now=NOW)["unit"]
-        rows = {(item["label"], item["sector"]): item for item in unit["locations"]}
-        self.assertEqual(rows[("Cobrição", "3002")]["accumulated"], rows[("Preparo de solo", "3002")]["accumulated"])
-        self.assertEqual(rows[("Cobrição", "3002")]["accumulated"], 5 + 7)  # divergência: vale o maior no turno
-        self.assertEqual(rows[("Cobrição", "3001")]["accumulated"], 2)
+        report = rain.production_rain_report("2026-12-10", "A", now=NOW, units=("NRD",))["units"][0]
+        for locations in (unit["locations"], report["locations"]):
+            rows = {item["key"]: item["accumulated"] for item in locations}
+            self.assertEqual(rows, {"902@3002": 9, "901@3002": 12, "902@3001": 2})
         self.assertEqual(len(unit["inconsistencies"]), 1)
         issue = unit["inconsistencies"][0]
         self.assertEqual((issue["sector"], issue["label"]), ("3002", "09/12 TB"))
         self.assertEqual(issue["items"], [{"label": "Cobrição", "volume": 4.0}, {"label": "Preparo de solo", "volume": 7.0}])
+        # Uma frente sem medição própria herda apenas o turno que tem uma referência comum.
+        self.entry("NRD", "2026-12-09", 903, "3002")
+        previous = rain.production_rain_board("NRD", "2026-12-09", "B", now=NOW)["unit"]["locations"]
+        self.assertEqual(next(item["values"] for item in previous if item["key"] == "903@3002"), [5, None])
+        form = rain.production_rain_shift_form("NRD", "2026-12-09", "B", now=NOW)
+        self.assertIsNone(next(item["sector_volume"] for item in form["locations"] if item["key"] == "903@3002"))
         # Relançar o turno substitui os volumes e a inconsistência some.
-        self.launch("NRD", "2026-12-09", "B", {"902@3002": 7, "901@3002": 7, "902@3001": 0})
+        self.launch("NRD", "2026-12-09", "B", {"902@3002": 7, "901@3002": 7, "902@3001": 0, "903@3002": 7})
         self.assertEqual(rain.production_rain_board("NRD", "2026-12-10", "A", now=NOW)["unit"]["inconsistencies"], [])
         # A Chuva CTT não enxerga os dados da Produção (tabelas separadas).
         with storage.connection() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM field_rain_records").fetchone()[0], 0)
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_rain_records").fetchone()[0], 6)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_rain_records").fetchone()[0], 7)
 
     def test_ms_units_compare_sector_and_section(self):
         previous, today = "2026-12-09", "2026-12-10"
@@ -203,18 +203,17 @@ class ProductionRainModelTests(ProductionRainDatabase):
             "901@10/67742": ("67742/10", "FAZENDA CAPAO ALTO"),
         })
         volumes = {"902@10/67742": 4, "902@11/67742": 9, "902@10/67743": 7, "901@10/67742": 4}
-        with self.assertRaisesRegex(ValueError, r"Volumes diferentes no mesmo par seção/setor \(seção/setor 67742/10: "):
-            self.launch("PST", today, "A", {**volumes, "901@10/67742": 6})
         self.launch("PST", previous, "A", volumes)
         self.launch("PST", previous, "A", {**volumes, "902@11/67742": 2})
-        self.launch("PST", today, "A", volumes)
+        saved = self.launch("PST", today, "A", {**volumes, "901@10/67742": 6})
+        self.assertEqual([warning["sector"] for warning in saved["warnings"]], ["67742/10"])
         unit = rain.production_rain_board("PST", now=NOW)["unit"]
         report = rain.production_rain_report(now=NOW, units=("PST",))["units"][0]
         self.assertEqual(unit["area_label"], "Seção / Setor")
         for locations in (unit["locations"], report["locations"]):
             self.assertEqual({item["key"]: (item["accumulated"], item["values"]) for item in locations}, {
                 "902@10/67742": (4, [4]), "902@11/67742": (2, [9]),
-                "902@10/67743": (7, [7]), "901@10/67742": (4, [4]),
+                "902@10/67743": (7, [7]), "901@10/67742": (4, [6]),
             })
         # Polo SP continua por setor.
         self.assertEqual(rain.production_rain_shift_form("NRD", now=NOW)["area_label"], "Setor")
@@ -241,17 +240,16 @@ class ProductionRainModelTests(ProductionRainDatabase):
         self.assertEqual(save("901", {"902@3002": 6, "902@3001": 2})["saved"], 2)
         with self.assertRaisesRegex(ValueError, "Preparo de solo não é do grupo selecionado"):
             save("901", {"902@3002": 6, "902@3001": 2, "901@3002": 6})
-        # O outro grupo recebe a sugestão do volume já lançado no setor e não pode divergir dele.
+        # O outro grupo recebe a sugestão e pode salvar outro volume com aviso.
         form = rain.production_rain_shift_form("NRD", "2026-12-10", "A", now=NOW)
         preparo = next(item for item in form["locations"] if item["key"] == "901@3002")
         self.assertEqual((preparo["volume"], preparo["sector_volume"]), (None, 6))
-        with self.assertRaisesRegex(ValueError, r"Volumes diferentes no mesmo setor \(setor 3002: Preparo de solo 9 mm, Cobrição 6 mm\)"):
-            save("900", {"901@3002": 9})
-        save("900", {"901@3002": 6})
+        saved = save("900", {"901@3002": 9})
+        self.assertEqual([item["volume"] for item in saved["warnings"][0]["items"]], [6, 9])
         # Os lançamentos dos dois grupos convivem no turno.
         with storage.connection() as conn:
-            self.assertEqual(sorted(row[0] for row in conn.execute(
-                "SELECT location_key FROM production_rain_records WHERE shift='A'")), ["901@3002", "902@3001", "902@3002"])
+            self.assertEqual(dict(conn.execute("SELECT location_key, volume_mm FROM production_rain_records WHERE shift='A'")),
+                             {"901@3002": 9, "902@3001": 2, "902@3002": 6})
         with self.assertRaisesRegex(ValueError, "Grupo inválido"):
             save("x", {"901@3002": 6})
 
@@ -294,12 +292,9 @@ class ProductionRainModelTests(ProductionRainDatabase):
             rows = [tuple(row) for row in conn.execute(
                 "SELECT work_date, shift, location_key, sector, volume_mm FROM production_rain_records")]
         self.assertEqual(rows, [(today, shift, "901@3002", "3002", 6.0)])
-        # Outra frente no mesmo setor e turno não pode divergir (a chuva é do setor).
-        with self.assertRaisesRegex(ValueError, r"O setor 3002 já tem 6 mm no turno .* lançados por outra frente"):
-            add(902, [{"sector": "3002", "status": "EM ATIVIDADE", "rain": 9}])
-        add(902, [{"sector": "3002", "status": "EM ATIVIDADE", "rain": 6}])
+        add(902, [{"sector": "3002", "status": "EM ATIVIDADE", "rain": 9}])
         self.assertEqual({item["key"]: item["volume"] for item in rain.production_rain_shift_form("NRD")["locations"]},
-                         {"901@3001": None, "901@3002": 6.0, "902@3002": 6.0})
+                         {"901@3001": None, "901@3002": 6.0, "902@3002": 9.0})
         # Planilha ("Adicionar frente"): coluna Chuva opcional por linha, mesma regra.
         production.save_items_sheet(self.admin["id"], {"unit_code": "NRD", "work_date": today, "rows": [
             {"service_front_id": 903, "sector": "4", "status": "EM ATIVIDADE", "rain": 2.5},
@@ -307,9 +302,10 @@ class ProductionRainModelTests(ProductionRainDatabase):
         with storage.connection() as conn:
             self.assertEqual(conn.execute("SELECT volume_mm FROM production_rain_records WHERE location_key='903@4'").fetchone()[0], 2.5)
             self.assertIsNone(conn.execute("SELECT 1 FROM production_rain_records WHERE location_key='903@3001'").fetchone())
-        with self.assertRaisesRegex(ValueError, "O setor 3002 já tem 6 mm"):
-            production.save_items_sheet(self.admin["id"], {"unit_code": "NRD", "work_date": today, "rows": [
-                {"service_front_id": 903, "sector": "3002", "status": "EM ATIVIDADE", "rain": 1}]})
+        production.save_items_sheet(self.admin["id"], {"unit_code": "NRD", "work_date": today, "rows": [
+            {"service_front_id": 903, "sector": "3002", "status": "EM ATIVIDADE", "rain": 1}]})
+        unit = rain.production_rain_board("NRD")["unit"]
+        self.assertEqual(sorted(item["volume"] for item in unit["inconsistencies"][0]["items"]), [1, 6, 9])
         # Só no dia do turno atual.
         with self.assertRaisesRegex(ValueError, "dia do turno atual"):
             add(903, [{"sector": "4", "status": "EM ATIVIDADE", "rain": 1}], work_date="2026-01-02")
