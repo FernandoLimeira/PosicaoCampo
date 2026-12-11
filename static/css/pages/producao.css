@@ -409,29 +409,37 @@
 .production-sheet-unit { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; }
 .production-sheet-unit span { color: #5d6a71; font-size: 9px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; }
 .production-sheet-unit strong { color: #273c42; font-size: 13px; }
-.production-sheet-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 18px 22px; background: #f4f8f6; }
-.production-sheet-card { border: 1px solid var(--data-border); border-radius: 10px; background: #fff; box-shadow: var(--data-shadow); overflow: hidden; }
-.production-sheet-toolbar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 18px; }
+.production-sheet-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; padding: 18px 22px; background: #f4f8f6; }
+.production-sheet-card { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; box-shadow: var(--data-shadow); overflow: hidden; }
+.production-sheet-toolbar { display: flex; flex: 0 0 auto; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px; }
 .production-sheet-toolbar .production-filters { padding: 0; border: 0; background: transparent; }
 .production-sheet-toolbar-actions { display: flex; align-items: center; gap: 14px; margin-left: auto; }
 .production-sheet-toolbar-actions [hidden] { display: none; }
 .production-sheet-link { border: 0; background: transparent; color: var(--green-strong); font-size: 11px; font-weight: 800; cursor: pointer; }
 .production-sheet-link:hover { text-decoration: underline; }
 
-.production-sheet-table-wrap { overflow-x: auto; padding: 0 14px 14px; }
-.production-sheet-table { width: 100%; min-width: 980px; table-layout: fixed; border-collapse: separate; border-spacing: 0 6px; }
+.production-sheet-table-wrap { min-height: 0; overflow: auto; padding: 0 14px 14px; }
+.production-sheet-table {
+  --sheet-cell-inset: 5px;
+  --sheet-front-inset: 9px;
+  width: 100%; min-width: 980px; table-layout: fixed; border-collapse: separate; border-spacing: 0 6px;
+}
 .production-sheet-table.shows-section { min-width: 1060px; }
-.production-sheet-table thead th { padding: 11px 8px; background: var(--data-header); color: #fff; font-size: 12px; font-weight: 600; text-align: center; }
+.production-sheet-table thead th {
+  position: sticky; top: 0; z-index: 1;
+  padding: 11px var(--sheet-cell-inset); background: var(--data-header); color: #fff;
+  font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap;
+}
 .production-sheet-table thead th:first-child { border-radius: 8px 0 0 0; }
 .production-sheet-table thead th:last-child { border-radius: 0 8px 0 0; }
-.production-sheet-front-col { width: 18%; }
+.production-sheet-table thead .production-sheet-front-col { width: 18%; padding-inline-start: calc(var(--sheet-cell-inset) + var(--sheet-front-inset)); }
 .production-sheet-table th.production-sheet-section-cell { width: 80px; }
 .production-sheet-sector-col { width: 11%; }
 .production-sheet-status-col { width: 14%; }
 .production-sheet-operation-col { width: 19%; }
 .production-sheet-rain-col { width: 92px; }
-.production-sheet-actions-col { width: 124px; }
-.production-sheet-table td { padding: 4px 5px; vertical-align: middle; background: #fff; border-bottom: 1px solid #edf2ef; }
+.production-sheet-table thead .production-sheet-actions-col { width: 124px; text-align: center; }
+.production-sheet-table td { padding: 4px var(--sheet-cell-inset); vertical-align: middle; background: #fff; border-bottom: 1px solid #edf2ef; }
 .production-sheet-table input, .production-sheet-table select {
   width: 100%; min-height: 40px; padding: 0 10px;
   border: 1px solid #d3dbe0; border-radius: 8px; background: #fff;
@@ -444,7 +452,7 @@
 .production-sheet-update:disabled { opacity: .65; cursor: default; }
 
 /* Barra colorida à esquerda conforme o status (como no modelo). */
-.production-sheet-front { position: relative; padding-left: 9px; }
+.production-sheet-front { position: relative; padding-left: var(--sheet-front-inset); }
 .production-sheet-front::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 4px; border-radius: 3px; background: #9aa3a7; }
 .production-sheet-front.is-active::before { background: #2c8764; }
 .production-sheet-front.is-wet::before { background: #d5a326; }
