@@ -47,6 +47,7 @@ async function main() {
   // Quadro: 9 turnos agrupados por dia, turno de referência destacado e acumulado por local.
   ctx.renderRainPage(BOARD);
   const board = elements.get('#rain-board').innerHTML;
+  assert.doesNotMatch(board, /rain-table--production|rain-day-start/);
   assert.equal((board.match(/class="rain-day[" ]/g) || []).length, 4);
   assert.equal((board.match(/<tr class="rain-row/g) || []).length, 4);
   assert.match(board, /rain-row rain-row-mill/);
@@ -295,6 +296,15 @@ async function main() {
   const boardWithFixedPoint = launchUnit.elements.get('#rain-board').innerHTML;
   assert.match(boardWithFixedPoint, /Recalque 02[\s\S]*Frente 04[\s\S]*Frente 05/);
   assert.doesNotMatch(boardWithFixedPoint, /Pontos fixos/);
+  assert.match(boardWithFixedPoint, /rain-table--production/);
+  assert.equal((boardWithFixedPoint.match(/rain-day-total rain-day-start/g) || []).length, 3 * unitWithFixedPoint.locations.length);
+  assert.match(boardWithFixedPoint, /<th scope="col" class="rain-day-start">TA<\/th>/);
+  launchUnit.ctx.toggleRainDay('2026-12-09');
+  const expandedDay = launchUnit.elements.get('#rain-board').innerHTML;
+  assert.equal((expandedDay.match(/rain-day-collapsed/g) || []).length, 2);
+  assert.equal((expandedDay.match(/<th scope="col" class="rain-day-start">TA<\/th>/g) || []).length, 2);
+  assert.equal((expandedDay.match(/<th scope="col"[^>]*>T[ABC]<\/th>/g) || []).length, 5);
+  launchUnit.ctx.toggleRainDay('2026-12-09');
   assert.deepEqual(Array.from(launchUnit.ctx.rainGroupLocations([ctx.launchFixture.locations[0], fixedPoint], '2'),
     item => item.key), ['point:1']);
   const fixedRows = launchUnit.ctx.rainRowsWithPoints([ctx.launchFixture.locations[0], fixedPoint],

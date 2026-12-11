@@ -315,6 +315,22 @@
 .rain-table tbody .rain-value.rain-col-reference { background: #f3f9ef; }
 .rain-table tbody .rain-acc { background: #f3f9ef; }
 
+/* Produção: limites entre dias, guias entre turnos e faixas para conferir cada linha. */
+.rain-table--production thead .rain-day { background: var(--data-alternate); }
+.rain-table--production :is(thead .rain-day, .rain-day-start, .rain-col-acc, .rain-acc) {
+  border-left: 2px solid var(--control-border);
+}
+.rain-table--production :is(.rain-shift-row th, .rain-value):not(.rain-day-start) {
+  border-left: 1px solid var(--data-border);
+}
+.rain-table--production tbody :is(th, td) { border-bottom-color: var(--data-border); }
+.rain-table--production tbody tr:nth-child(even) > :not(.rain-col-reference, .rain-acc, .is-inconsistent) {
+  background: var(--data-alternate);
+}
+.rain-table--production tbody tr:hover > :not(.rain-col-reference, .rain-acc, .is-inconsistent) {
+  background: var(--data-hover);
+}
+
 .rain-location-name { display: flex; align-items: center; gap: 7px; }
 .rain-location small { padding-left: 15px; }
 .rain-location .rain-tag { margin-left: 15px; }
