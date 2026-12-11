@@ -16,7 +16,6 @@ const RAIN_REPORT_FOOTER = 45;
 const RAIN_REPORT_CARD_HEAD = 82;
 const RAIN_REPORT_TABLE_TOP = 53;
 const RAIN_REPORT_ROW = 40;
-const RAIN_REPORT_POINTS_HEADING = 22;
 const RAIN_REPORT_BAR = 3.5;
 const RAIN_REPORT_PAD = 7;
 // Larguras das colunas da ficha: local, setor, turnos A, B e C e acumulado.
@@ -131,8 +130,7 @@ function rainReportCardHeight(unit, compact) {
   if (unit.off_season || !unit.locations?.length) {
     return compact ? RAIN_REPORT_TABLE_TOP + 94 : RAIN_REPORT_CARD_HEAD + 260;
   }
-  return RAIN_REPORT_CARD_HEAD + unit.locations.length * RAIN_REPORT_ROW + 6
-    + (unit.locations.some(location => location.point_type) ? RAIN_REPORT_POINTS_HEADING : 0);
+  return RAIN_REPORT_CARD_HEAD + unit.locations.length * RAIN_REPORT_ROW + 6;
 }
 
 // Logo do cabeçalho: recorte do modelo aprovado (static/assets/rain-report-logo.png, com a
@@ -253,11 +251,16 @@ function rainReportDrawRow(ctx, location, report, y, edges) {
     ctx.fillRect(edges[5], y, edges[6] - edges[5], height);
   }
   const labelX = edges[0] + 3;
-  rainReportText(ctx, location.label, labelX, y + 11.5, { font: rainReportFont(13, '700'), color: RAIN_REPORT_COLORS.title, maxWidth: edges[1] - labelX - 4 });
-  const details = [location.point_type, rainReportTitleCase(location.farm)].filter(Boolean).join(' · ');
-  rainReportText(ctx, details || '–', labelX, y + 28, {
-    font: rainReportFont(9, location.is_mill ? '700' : '400'), color: RAIN_REPORT_COLORS.text, spacing: 0.3, maxWidth: edges[1] - labelX - 2
+  const farm = rainReportTitleCase(location.farm);
+  const showDetails = farm || !location.point_type;
+  rainReportText(ctx, location.label, labelX, showDetails ? y + 11.5 : middle, {
+    font: rainReportFont(13, '700'), color: RAIN_REPORT_COLORS.title, maxWidth: edges[1] - labelX - 4
   });
+  if (showDetails) {
+    rainReportText(ctx, farm || '–', labelX, y + 28, {
+      font: rainReportFont(9, location.is_mill ? '700' : '400'), color: RAIN_REPORT_COLORS.text, spacing: 0.3, maxWidth: edges[1] - labelX - 2
+    });
+  }
   const sector = location.point_type ? '–' : String(location.sector || '–').split('/')[0];
   rainReportText(ctx, sector, (edges[1] + edges[2]) / 2, middle, {
     font: rainReportFont(12, location.is_mill ? '700' : '400'), color: RAIN_REPORT_COLORS.text, align: 'center', maxWidth: edges[2] - edges[1] - 4
@@ -292,14 +295,6 @@ function rainReportDrawCard(ctx, unit, report, x, y, width, height) {
   rainReportDrawTableHead(ctx, x, y, width, edges, unit.area_label);
   let rowY = bodyTop;
   const points = unit.locations.filter(location => location.point_type);
-  if (points.length) {
-    ctx.fillStyle = RAIN_REPORT_COLORS.mill;
-    ctx.fillRect(edges[0], rowY, edges[6] - edges[0], RAIN_REPORT_POINTS_HEADING);
-    rainReportText(ctx, 'Pontos fixos', edges[0] + 5, rowY + RAIN_REPORT_POINTS_HEADING / 2, {
-      font: rainReportFont(10, '700'), color: RAIN_REPORT_COLORS.title
-    });
-    rowY += RAIN_REPORT_POINTS_HEADING;
-  }
   for (const location of [...points, ...unit.locations.filter(location => !location.point_type)]) {
     rainReportDrawRow(ctx, location, report, rowY, edges);
     rowY += RAIN_REPORT_ROW;

@@ -154,7 +154,7 @@
 
 /* Popup de lançamento */
 .rain-launch-modal { width: min(820px, 100%); }
-.rain-table .rain-point-divider th, .rain-launch-table .rain-point-divider th {
+.rain-launch-table .rain-point-divider th {
   padding: 8px 10px;
   background: var(--data-surface);
   color: var(--text);

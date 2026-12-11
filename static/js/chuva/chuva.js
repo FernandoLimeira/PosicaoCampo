@@ -433,10 +433,11 @@ function rainLocationRowHtml(location, groups, referenceColumn) {
     </tr>`;
 }
 
-function rainRowsWithPoints(locations, columns, renderRow) {
+function rainRowsWithPoints(locations, renderRow, headingColumns = 0) {
   const fronts = locations.filter(location => !location.point_type);
   const points = locations.filter(location => location.point_type);
-  const divider = points.length ? `<tr class="rain-point-divider"><th colspan="${columns}">Pontos fixos</th></tr>` : '';
+  const divider = points.length && headingColumns
+    ? `<tr class="rain-point-divider"><th colspan="${headingColumns}">Pontos fixos</th></tr>` : '';
   return divider + points.map(renderRow).join('') + fronts.map(renderRow).join('');
 }
 
@@ -484,7 +485,6 @@ function renderRainBoard(data) {
   const groups = rainDayGroups(shifts);
   const shiftHeaders = groups.filter(group => rainExpandedDays.has(group.date))
     .flatMap(group => group.indexes.map(index => rainShiftHeaderHtml(shifts[index], index === referenceColumn, launched.has(shifts[index].label))));
-  const columnCount = 3 + groups.reduce((total, group) => total + (rainExpandedDays.has(group.date) ? group.indexes.length : 1), 0);
   board.innerHTML = `
     <table class="rain-table">
       <thead>
@@ -497,7 +497,7 @@ function renderRainBoard(data) {
         <tr class="rain-shift-row">${shiftHeaders.join('')}</tr>
       </thead>
       <tbody>
-        ${rainRowsWithPoints(unit.locations || [], columnCount, location => rainLocationRowHtml(location, groups, referenceColumn))}
+        ${rainRowsWithPoints(unit.locations || [], location => rainLocationRowHtml(location, groups, referenceColumn))}
       </tbody>
     </table>`;
 }
@@ -663,8 +663,8 @@ function renderRainLaunchForm(fullData, { focus = true } = {}) {
     return;
   }
   const omitted = IS_PRODUCTION_RAIN ? productionRainOmittedLocations(data.unit) : null;
-  rows.innerHTML = rainRowsWithPoints(locations, RAIN_LAUNCH_COLUMNS,
-    location => rainLaunchRowHtml(location, omitted?.has(location.key)));
+  rows.innerHTML = rainRowsWithPoints(locations,
+    location => rainLaunchRowHtml(location, omitted?.has(location.key)), RAIN_LAUNCH_COLUMNS);
   checkRainLaunchInconsistency();
   renderRainSectorAlert('#rain-launch-sector-alert', locations);
   const missingSections = data.missing_sections || [];
