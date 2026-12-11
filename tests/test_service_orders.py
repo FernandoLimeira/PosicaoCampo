@@ -195,8 +195,11 @@ class ServiceOrderTests(unittest.TestCase):
         self.assertEqual([o["number"] for o in order["orders"]], ["329655"])
         # A operação 348 só tem O.S. em outra seção do mesmo setor: não confere.
         self.assertEqual(launch("PST", "67626", "348")["missing_operations"], ["348"])
-        # Sem seção, nenhuma O.S. confere e a tela pede a seção.
-        order = launch("PST", "", "342")
+        # Apontamentos antigos sem seção ainda pedem a seção na conferência de O.S.
+        launch("PST", "67626", "342")
+        with storage.connection() as conn:
+            conn.execute("UPDATE production_daily_entries SET section='' WHERE unit_code='PST' AND service_front_id=?", (front["id"],))
+        order = production.list_my_items(self.admin["id"], "PST", "2026-11-10", scope="all")["items"][0]["service_order"]
         self.assertEqual((order["status"], order["needs_section"]), ("missing", True))
         # Polo SP continua conferindo só pelo setor.
         order = launch("PPT", "", "348")

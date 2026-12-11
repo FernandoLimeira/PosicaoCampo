@@ -1,7 +1,7 @@
 // withSection: no Polo MS a imagem identifica a frente pela seção, então
 // lançamentos da mesma frente na mesma seção viram uma etiqueta só (o mais
 // recente vale); sem seção lançada, a chave volta a ser o setor.
-function consolidateProductionItems(items, { withSection = false } = {}) {
+function consolidateProductionItems(items, { withSection = false, withSectorPair = false } = {}) {
   const latestBySector = new Map();
   items.forEach((item, index) => {
     const sector = item.entry?.sector?.trim();
@@ -12,8 +12,10 @@ function consolidateProductionItems(items, { withSection = false } = {}) {
     const front = item.service_front_id == null
       ? `${item.group_name || ''}\u0000${item.service_name || ''}`
       : `id:${item.service_front_id}`;
-    const section = withSection ? String(item.entry?.section || '').trim().toLocaleUpperCase('pt-BR') : '';
-    const place = section ? `S:${section}` : sector.toLocaleUpperCase('pt-BR');
+    const section = String(item.entry?.section || '').trim().toLocaleUpperCase('pt-BR');
+    const normalizedSector = sector.toLocaleUpperCase('pt-BR');
+    const place = withSectorPair ? JSON.stringify([section, normalizedSector])
+      : withSection && section ? `S:${section}` : normalizedSector;
     const key = `${front}\u0000${place}`;
     const previous = latestBySector.get(key);
     const date = item.entry?.work_date || '';

@@ -51,7 +51,9 @@ function dashboardFlags(item) {
 }
 
 function dashboardItems() {
-  return Array.isArray(productionItems) ? consolidateProductionItems(productionItems) : [];
+  return Array.isArray(productionItems)
+    ? consolidateProductionItems(productionItems, { withSectorPair: productionUnitUsesSection(currentProductionUnit()) })
+    : [];
 }
 
 const DASHBOARD_ICONS = {

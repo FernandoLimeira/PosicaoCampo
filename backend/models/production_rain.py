@@ -60,13 +60,21 @@ class ProductionRainScope(RainScope):
     empty_error: str = "não tem frentes lançadas em Frentes e serviços nos últimos 3 dias."
     show_removed: bool = False
 
+    def display_area(self, unit: str, area: str) -> str:
+        if unit in SECTION_UNITS:
+            sector, separator, section = area.partition("/")
+            if separator:
+                # As chaves históricas da Produção continuam na ordem setor/seção.
+                return f"{section}/{sector}"
+        return area
+
     def locations(self, conn, unit: str, reference: int, *, historical: bool = False) -> list[dict[str, Any]]:
         """Frentes ativas da unidade nos setores do lançamento do dia (ou o mais recente em 3 dias)."""
         reference_date, _ = shift_from_index(reference)
         start = (date.fromisoformat(reference_date) - timedelta(days=ACCUMULATION_DAYS)).isoformat()
         rows = conn.execute(
             """
-            SELECT e.service_front_id, f.name, e.work_date, e.sector, e.section, e.status,
+            SELECT e.service_front_id, e.user_item_id, f.name, e.work_date, e.sector, e.section, e.status,
                    s.name AS status_name, s.style_key
             FROM production_daily_entries e
             JOIN production_service_fronts f ON f.id = e.service_front_id
@@ -89,12 +97,12 @@ class ProductionRainScope(RainScope):
         ).fetchall()
         pair = unit in SECTION_UNITS
         rows = [row for row in rows if str(row["sector"] or "").strip() and (not pair or str(row["section"] or "").strip())]
-        latest: dict[int, str] = {}
-        for row in rows:
-            latest[row["service_front_id"]] = max(latest.get(row["service_front_id"], ""), row["work_date"])
+        latest: dict[tuple[int, int | None], str] = {}
         locations: dict[str, dict[str, Any]] = {}
         for row in rows:
-            if row["work_date"] != latest[row["service_front_id"]]:
+            # No MS, atualizar um par da frente mantém os demais itens ativos no quadro.
+            item = (row["service_front_id"], row["user_item_id"] if pair else None)
+            if row["work_date"] != latest.setdefault(item, row["work_date"]):
                 continue
             try:
                 sector = _clean_sector(row["sector"])
@@ -161,7 +169,7 @@ def record_entry_rain(conn, unit: str, front_id: int, sector: str, section: str,
             raise ValueError(f"Informe a seção do setor {area} para lançar a chuva.")
         area = f"{area}/{str(section).strip()}"
     key = f"{front_id}@{area}"
-    label = area.replace("/", " / ")
+    label = PRODUCTION_RAIN_SCOPE.display_area(unit, area).replace("/", " / ")
     mm = _volume(volume, f"setor {label}")
     current = {item["key"] for item in PRODUCTION_RAIN_SCOPE.locations(conn, unit, index)}
     for row in conn.execute(

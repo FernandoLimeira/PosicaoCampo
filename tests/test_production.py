@@ -817,7 +817,7 @@ class ProductionTests(unittest.TestCase):
         front = self._front(units=["NRD", "RBR"])
         base = {"service_front_id": front["id"], "work_date": "2026-10-19", "sector": "3392", "status": "EM ATIVIDADE"}
         nrd = production.save_my_item(self.admin["id"], {**base, "unit_code": "NRD"})
-        rbr = production.save_my_item(self.admin["id"], {**base, "unit_code": "RBR"})
+        rbr = production.save_my_item(self.admin["id"], {**base, "unit_code": "RBR", "section": "67742"})
         with self.assertRaises(PermissionError):
             production.remove_my_item(self.viewer["id"], nrd["id"])
         with self.assertRaises(PermissionError):
@@ -827,6 +827,33 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(len(production.list_my_items(self.admin["id"], "RBR", base["work_date"], scope="all")["items"]), 1)
         with storage.connection() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_daily_entries").fetchone()[0], 2)
+
+    def test_ms_apontamentos_use_the_ctt_section_and_sector_pair(self):
+        front = self._front(units=["RBR", "PST"])
+        actor = self.admin["id"]
+        db.save_sector_base_item("67742", "10", "FAZENDA A", actor)
+        db.save_sector_base_item("67743", "10", "FAZENDA B", actor)
+        row = {"service_front_id": front["id"], "sector": "10", "status": "EM ATIVIDADE"}
+        first = {**row, "section": "67742"}
+        second = {**row, "section": "67743"}
+        for unit in ("RBR", "PST"):
+            with self.subTest(unit=unit):
+                base = {"unit_code": unit, "work_date": "2026-10-19"}
+                self.assertIn({"sector": "10", "section": "67743", "farm": "FAZENDA B"},
+                              production.list_sector_base_entries(actor, unit))
+                with self.assertRaisesRegex(ValueError, "Informe a seção"):
+                    production.save_my_item(actor, {**base, **row})
+                with self.assertRaisesRegex(ValueError, "Informe a seção"):
+                    production.save_items_sheet(actor, {**base, "rows": [row]})
+                items = production.save_my_items(actor, {**base, **row, "sectors": [first, second]})
+                self.assertEqual([item["entry"]["farm"] for item in items], ["FAZENDA A", "FAZENDA B"])
+                production.save_items_sheet(actor, {**base, "rows": [first, {**second, "observation": "Conferido"}]})
+                active = production.list_my_items(actor, unit, base["work_date"], scope="all")["items"]
+                self.assertEqual({item["id"]: item["entry"]["observation"] for item in active},
+                                 {items[0]["id"]: "", items[1]["id"]: "Conferido"})
+                production.remove_my_item(actor, items[0]["id"])
+                remaining = production.list_my_items(actor, unit, base["work_date"], scope="all")["items"]
+                self.assertEqual([item["id"] for item in remaining], [items[1]["id"]])
 
     def test_edit_cannot_merge_two_sectors_or_change_another_units_item(self):
         front = self._front(units=["NRD", "PPT"])

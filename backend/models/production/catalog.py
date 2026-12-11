@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 from ...services.front_identifiers import natural_key
+from ...services.operational_shifts import MS_UNIT_CODES
 from ..storage import connection, validate_actor
 from .common import (
     DISPLAY_STYLES,
@@ -390,7 +391,13 @@ def list_sector_base_entries(user_id: int, unit_code: Any) -> list[dict[str, str
     with connection() as conn:
         _require_access(conn, user_id, unit=unit)
         rows = conn.execute("SELECT sector,section,description FROM sector_base").fetchall()
-    items = [{"sector": row["sector"], "section": row["section"] or "", "farm": row["description"] or ""} for row in rows]
+    if unit in MS_UNIT_CODES:
+        # Mesmo par do CTT/MS, com os nomes dos campos usados na Produção.
+        items = [{"sector": row["section"], "section": row["sector"], "farm": row["description"] or ""}
+                 for row in rows if row["section"]]
+    else:
+        items = [{"sector": row["sector"], "section": row["section"] or "", "farm": row["description"] or ""}
+                 for row in rows]
     items.sort(key=lambda item: (natural_key(item["sector"]), natural_key(item["section"])))
     return items
 

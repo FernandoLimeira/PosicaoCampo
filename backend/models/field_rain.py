@@ -250,6 +250,9 @@ class RainScope:
         """Área de medição da unidade: "setor" (Polo SP) ou "setor/seção" (Polo MS: par seção/setor)."""
         return "setor/seção" if unit in SECTION_UNITS else "setor"
 
+    def display_area(self, unit: str, area: str) -> str:
+        return area
+
 
 CTT_SCOPE = RainScope()
 
@@ -368,7 +371,7 @@ def _location_view(unit: str, key: str, *, label: str, sector: str, entries: lis
                    sector_volumes: dict[tuple[str, int], float], launched: set[int], farms: dict[str, str],
                    window: list[int], columns: list[int], accumulation_end: int,
                    is_mill: bool, in_position: bool, status: dict[str, str] | None = None,
-                   point_type: str = "", point_farm: str = "") -> dict[str, Any]:
+                   point_type: str = "", point_farm: str = "", scope: RainScope = CTT_SCOPE) -> dict[str, Any]:
     """Volumes e acumulado do local: a chuva é do setor (o setor atual do local), não da frente.
 
     Usina: ponto fixo, sem setor; a chuva é sempre a dos lançamentos da própria Usina (inclusive os
@@ -389,12 +392,13 @@ def _location_view(unit: str, key: str, *, label: str, sector: str, entries: lis
     # desde que a unidade tenha lançamentos nesses dias; sem nenhum lançamento, "–".
     launched_before = any(index <= accumulation_end for index in launched)
     accumulated = round(sum(previous), 1) if previous else (0.0 if launched_before else None)
+    display_sector = scope.display_area(unit, sector)
     return {
         "key": key,
         "label": label,
         # Usina: nome do setor na Base de Setores (ex.: "PATIO COCAL I"); sem cadastro, "Cocal <unidade>".
-        "farm": _mill_farm(unit) if is_mill else (point_farm if point_type else farms.get(sector.casefold(), "")),
-        "sector": sector,
+        "farm": _mill_farm(unit) if is_mill else (point_farm if point_type else farms.get(display_sector.casefold(), "")),
+        "sector": display_sector,
         "is_mill": is_mill,
         **({"point_type": point_type} if point_type else {}),
         "in_position": in_position,
@@ -499,7 +503,7 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     # Sem nenhum local atual (CTT: nenhuma frente na Posição de Campo), a unidade fica sem quadro.
     off_season = not current
     common = {"sector_volumes": sector_volumes, "launched": set(launched), "farms": farms, "window": window,
-              "columns": columns, "accumulation_end": accumulation_end}
+              "columns": columns, "accumulation_end": accumulation_end, "scope": scope}
     locations = []
     if not off_season:
         if scope.has_mill:
@@ -522,6 +526,14 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     # Último lançamento do dia de referência (legenda "Turnos de 10/12 até 15h00 (turno B)").
     day = [record for record in own if record["index"] in columns]
     day_last = max(day, key=lambda record: (record["index"], record["updated_at"]), default=None)
+    # Polo MS: lançamentos históricos sem o par completo ficam fora da checagem.
+    inconsistencies = _inconsistencies([record for record in own
+                                       if not record["archived"]
+                                       and (not pair_mode or ("/" in record["sector"] and not record.get("legacy")))
+                                       and (scope.show_removed or record["key"] in current_keys)],
+                                      {**labels, MILL_KEY: "Usina"})
+    for item in inconsistencies:
+        item["sector"] = scope.display_area(unit, item["sector"])
     return {
         "code": unit,
         "name": UNIT_DEFINITIONS[unit]["name"],
@@ -535,12 +547,7 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
         "locations": locations,
         # Polo MS: frentes sem seção preenchida na Sacarose (bloqueiam o lançamento).
         "missing_sections": [] if off_season else _missing_sections(current),
-        # Polo MS: lançamentos antigos (só com a seção) não entram na checagem: eram de antes do setor.
-        "inconsistencies": _inconsistencies([record for record in own
-                                             if not record["archived"]
-                                             and (not pair_mode or ("/" in record["sector"] and not record.get("legacy")))
-                                             and (scope.show_removed or record["key"] in current_keys)],
-                                            {**labels, MILL_KEY: "Usina"}),
+        "inconsistencies": inconsistencies,
         "launched": [_shift_payload(index) for index in launched],
         "last_update": {"at": last["updated_at"], "by": last["updated_by"], **_shift_payload(last["index"])} if last else None,
         "day_update": {"at": day_last["updated_at"], "by": day_last["updated_by"], **_shift_payload(day_last["index"])} if day_last else None,
@@ -660,9 +667,10 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
             sector = row["sector"]
         if row is not None and not (is_mill or point_type) and not _same_area(row["sector"], sector):
             row = None
+        display_sector = scope.display_area(unit, sector or "")
         return {
-            "key": key, "label": "Usina" if is_mill else labels.get(key, key), "sector": sector or "",
-            "farm": _mill_farm(unit) if is_mill else (point_farm if point_type else farms.get((sector or "").casefold(), "")),
+            "key": key, "label": "Usina" if is_mill else labels.get(key, key), "sector": display_sector,
+            "farm": _mill_farm(unit) if is_mill else (point_farm if point_type else farms.get(display_sector.casefold(), "")),
             "volume": float(row["volume_mm"]) if row is not None else None,
             "sector_volume": None if is_mill or point_type or row is not None else sector_recorded.get(
                 (sector or "").casefold(), archived_volumes.get((sector or "").casefold())),
@@ -794,7 +802,7 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
         divergent = [items for items in by_sector.values() if len({item[5] for item in items}) > 1]
         if divergent:
             area = scope.area(unit)
-            detail = "; ".join(f"{area} {items[0][4]}: " + ", ".join(f"{labels.get(item[3], item[3])} {item[5]:g} mm" for item in items)
+            detail = "; ".join(f"{area} {scope.display_area(unit, items[0][4])}: " + ", ".join(f"{labels.get(item[3], item[3])} {item[5]:g} mm" for item in items)
                                for items in divergent)
             if area == "setor/seção":  # Polo MS: exibido como "seção/setor".
                 detail, area = detail.replace("setor/seção ", "seção/setor "), "par seção/setor"

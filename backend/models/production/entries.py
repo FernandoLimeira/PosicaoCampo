@@ -295,9 +295,28 @@ def _apply_registered_section(entry: dict[str, str], options: list[dict[str, str
         entry["farm"] = selected["farm"]
 
 
+def _entry_location(unit: str, entry: sqlite3.Row | dict[str, str]) -> tuple[str, str]:
+    sector = entry["sector"].strip().upper()
+    section = (entry["section"] or "").strip().upper() if unit in MS_UNIT_CODES else ""
+    return sector, section
+
+
+def _apply_ms_location(conn: sqlite3.Connection, entry: dict[str, str]) -> None:
+    if not entry["section"]:
+        raise ValueError("Informe a seção.")
+    if entry["farm"]:
+        return
+    # A Base de Setores do CTT/MS guarda a seção na coluna sector e o setor em section.
+    base = conn.execute(
+        "SELECT description FROM sector_base WHERE sector=? COLLATE NOCASE AND section=? COLLATE NOCASE",
+        (entry["section"], entry["sector"]),
+    ).fetchone()
+    entry["farm"] = (base["description"] or "") if base else ""
+
+
 def _active_front_entries(conn: sqlite3.Connection, unit: str, front_id: int, work_date: str | None = None):
     return conn.execute(
-        """SELECT ui.id,ui.sector_group_id,e.sector FROM production_user_items ui
+        """SELECT ui.id,ui.sector_group_id,e.sector,e.section FROM production_user_items ui
            JOIN production_daily_entries e ON e.id=(
              SELECT latest.id FROM production_daily_entries latest
              WHERE latest.user_item_id=ui.id AND (? IS NULL OR latest.work_date<=?)
@@ -387,7 +406,7 @@ def _save_my_items(
         if not isinstance(sector, dict):
             raise ValueError("Dados do setor inválidos.")
         entry = _normalize_entry_data({**sector, "work_date": payload.get("work_date")})
-        key = entry["sector"].upper()
+        key = _entry_location(unit, entry)
         if key in seen:
             raise ValueError(f"O setor {entry['sector']} está repetido nesta frente.")
         seen.add(key)
@@ -420,11 +439,14 @@ def _save_my_items(
         for row in existing:
             if row["id"] in removed_ids:
                 continue
-            existing_sectors.setdefault(row["sector"].strip().upper(), []).append(row["id"])
+            existing_sectors.setdefault(_entry_location(unit, row), []).append(row["id"])
         for index, (entry, source) in enumerate(zip(entries, sectors)):
             entry["status"] = _validate_status_code(conn, entry["status"])
-            _apply_registered_section(entry, section_options.get(entry["sector"].casefold(), []))
-            matching_ids = existing_sectors.get(entry["sector"].upper(), [])
+            if unit in MS_UNIT_CODES:
+                _apply_ms_location(conn, entry)
+            else:
+                _apply_registered_section(entry, section_options.get(entry["sector"].casefold(), []))
+            matching_ids = existing_sectors.get(_entry_location(unit, entry), [])
             target_id = item_id if index == 0 and not explicit_sectors else None
             if explicit_sectors:
                 target_id = source.get("id")
@@ -535,7 +557,7 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
         item_id = int(item_id) if item_id not in (None, "") else None
         if item_id in removed_ids:
             raise ValueError(f"Linha {index}: o lançamento foi marcado para exclusão.")
-        key = (front_id, entry["sector"].upper())
+        key = (front_id, _entry_location(unit, entry))
         if key in seen:
             raise ValueError(f"Linha {index}: o setor {entry['sector']} está repetido para a mesma frente.")
         seen.add(key)
@@ -568,11 +590,15 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
             try:
                 front = _catalog_front_for_unit(conn, front_id, unit, allow_inactive=item_id is not None)
                 entry["status"] = _validate_status_code(conn, entry["status"])
-                _apply_registered_section(entry, section_options.get(entry["sector"].casefold(), []))
+                if unit in MS_UNIT_CODES:
+                    _apply_ms_location(conn, entry)
+                else:
+                    _apply_registered_section(entry, section_options.get(entry["sector"].casefold(), []))
             except ValueError as exc:
                 raise ValueError(f"Linha {index}: {exc}") from exc
+            location = _entry_location(unit, entry)
             matching_ids = [row["id"] for row in _active_front_entries(conn, unit, front_id, work_date)
-                            if row["sector"].strip().upper() == entry["sector"].upper() and row["id"] not in removed_ids
+                            if _entry_location(unit, row) == location and row["id"] not in removed_ids
                             and (row["id"] == item_id or row["id"] not in rewritten_ids)]
             if item_id is not None and matching_ids and item_id not in matching_ids:
                 raise ValueError(f"Linha {index}: o setor {entry['sector']} já está lançado nesta frente.")
@@ -580,7 +606,7 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
             if target_id is not None:
                 _check_item_revision(conn, unit, target_id, work_date, payload.get("expected_revisions"))
             _keep_previous_fields(conn, target_id, entry, source)
-            if not entry["farm"]:
+            if unit not in MS_UNIT_CODES and not entry["farm"]:
                 base = conn.execute(
                     """SELECT description FROM sector_base WHERE sector=? COLLATE NOCASE
                        ORDER BY (section=? COLLATE NOCASE) DESC, section COLLATE NOCASE LIMIT 1""",
@@ -678,7 +704,8 @@ def remove_my_item(user_id: int, item_id: int, *, entire_front: bool = False, ex
             _deactivate_items(conn, list(linked_ids), now)
             return
         target = next((entry for entry in entries if entry["id"] == item_id), None)
-        item_ids = [entry["id"] for entry in entries if target and entry["sector"].strip().upper() == target["sector"].strip().upper()]
+        location = _entry_location(item["unit_code"], target) if target else None
+        item_ids = [entry["id"] for entry in entries if _entry_location(item["unit_code"], entry) == location]
         item_ids = item_ids or [item_id]
         for removed_id in item_ids:
             _check_item_revision(conn, item["unit_code"], removed_id, None, expected_revisions)

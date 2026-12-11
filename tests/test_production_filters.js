@@ -283,7 +283,7 @@ context.renderProductionItems();
 assert.equal(element('#production-empty').hidden, false);
 
 function sectorRow(sector, operation = '') {
-  const fields = { sector: { value: sector, focus() {} }, section: { value: '' }, farm: { value: '' } };
+  const fields = { sector: { value: sector, focus() {} }, section: { value: '', focus() {} }, farm: { value: '' } };
   const scan = { innerHTML: '', textContent: '' };
   const suggestions = { innerHTML: '' };
   const removeButton = { hidden: true };
@@ -358,6 +358,19 @@ function sectorRow(sector, operation = '') {
   await context.submitProductionEntry({ preventDefault() {} });
   assert.equal(requests.length, requestCount);
   assert.match(toasts.at(-1), /repetido/);
+
+  element('#production-unit-input').value = 'RBR';
+  const sectionFields = sectorRows.map(row => row.fields.section);
+  const savedSections = sectionFields.map(field => field.value);
+  sectionFields[0].value = '67742';
+  sectionFields[1].value = '';
+  assert.throws(() => context.collectProductionSectors(), /Confirme a seção do setor 42/);
+  sectionFields[1].value = '67743';
+  assert.equal(context.collectProductionSectors().length, 2);
+  sectionFields[1].value = '67742';
+  assert.throws(() => context.collectProductionSectors(), /repetido/);
+  sectionFields.forEach((field, index) => { field.value = savedSections[index]; });
+  element('#production-unit-input').value = 'NRD';
 
   const previousApiRequest = context.apiRequest;
   context.apiRequest = async (url, options) => {
@@ -751,8 +764,11 @@ function sectorRow(sector, operation = '') {
   assert.equal(element('#production-sheet-front').value, '');
   vm.runInContext("productionSheetUnit = 'RBR'; productionSheetSectorBase = [{ section: '10', sector: '44' }]", context);
   const typedSector = { ...targetRow, id: null, section: '10', sector: '99' };
+  assert.match(context.sheetRowHtml(typedSector), /data-sheet-field="section"[^>]*\brequired\b/);
   assert.match(context.sheetRowHtml(typedSector), /<input data-sheet-field="sector" value="99"/);
   assert.doesNotMatch(context.sheetRowHtml(typedSector), /<select data-sheet-field="sector"|\blist=/);
+  await context.saveProductionSheet({ ...typedSector, section: '', sector: '44' });
+  assert.equal(toasts.at(-1), 'Informe a seção do setor 44.');
   await context.saveProductionSheet(typedSector);
   assert.equal(toasts.at(-1), 'O setor 99 não está cadastrado na seção 10.');
   assert.equal(typedSector.sector, '99');

@@ -325,7 +325,9 @@ function applyProductionLocationMode() {
     swapProductionSectorField(row, 'section', usesSection ? 'input' : 'select');
     swapProductionSectorField(row, 'sector', usesSection ? 'select' : 'input');
     const sectorLabel = productionSectorField(row, 'sector')?.closest?.('label');
-    const sectionLabel = productionSectorField(row, 'section')?.closest?.('label');
+    const section = productionSectorField(row, 'section');
+    if (usesSection && section) section.required = true;
+    const sectionLabel = section?.closest?.('label');
     if (!sectorLabel || !sectionLabel) return;
     sectionLabel.hidden = !usesSection;
     row.classList.toggle('shows-section', usesSection);
@@ -572,20 +574,27 @@ function collectProductionSectors() {
   const rows = productionSectorRows();
   const status = selectedStatus();
   if (!status) throw new Error('Selecione o status da frente.');
+  const usesSection = productionEntryUsesSection();
   const seen = new Set();
   return rows.map(row => {
     const input = productionSectorField(row, 'sector');
     const sector = input.value.trim();
-    if (!sector || seen.has(sector.toLocaleUpperCase('pt-BR'))) {
+    if (!sector) {
       input.focus();
-      throw new Error(sector ? `O setor ${sector} está repetido nesta frente.` : 'Informe o setor.');
+      throw new Error('Informe o setor.');
     }
-    seen.add(sector.toLocaleUpperCase('pt-BR'));
     const section = productionSectorField(row, 'section');
-    if (section.required && !section.value.trim()) {
+    const sectionValue = section.value.trim();
+    if ((usesSection || section.required) && !sectionValue) {
       section.focus();
       throw new Error(`Confirme a seção do setor ${sector}.`);
     }
+    const location = JSON.stringify([sector.toUpperCase(), usesSection ? sectionValue.toUpperCase() : '']);
+    if (seen.has(location)) {
+      input.focus();
+      throw new Error(`O setor ${sector} está repetido nesta frente.`);
+    }
+    seen.add(location);
     const linkedItemId = row.dataset?.linkedItemId;
     const operation = productionEntryOperationValues(row).map(value => value.trim()).filter(Boolean).join(', ');
     // Chuva opcional do setor no turno atual (em branco = não lança).
@@ -596,7 +605,7 @@ function collectProductionSectors() {
       rainInput.focus();
       throw new Error(`Chuva inválida no setor ${sector}.`);
     }
-    return { sector, section: section.value.trim(),
+    return { sector, section: sectionValue,
       ...(rainText ? { rain } : {}),
       farm: productionSectorField(row, 'farm').value.trim(), status,
       ...(linkedItemId ? { id: Number(linkedItemId) } : {}),

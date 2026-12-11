@@ -111,7 +111,7 @@ function sheetRowHtml(row) {
     <td><div class="production-sheet-front ${style}">
       <select data-sheet-field="frontId" aria-label="Frente" ${disabled}>${sheetFrontOptions(row)}</select></div></td>
     <td class="production-sheet-section-cell">${sheetShowsSection() ? `<input data-sheet-field="section" value="${escapeHtml(row.section)}" maxlength="32"
-      autocomplete="off" placeholder="Seção" aria-label="Seção" ${disabled} />` : ''}</td>
+      autocomplete="off" placeholder="Seção" aria-label="Seção" required ${disabled} />` : ''}</td>
     <td><input data-sheet-field="sector" value="${escapeHtml(row.sector)}" maxlength="32" autocomplete="off"
       placeholder="Setor" aria-label="Setor" ${disabled} />
       ${sheetShowsSection() ? '' : `<div data-sheet-section-choice>${sheetSectionChoice(row, disabled)}</div>`}</td>
@@ -296,6 +296,7 @@ async function saveProductionSheet(row = null) {
       const previous = original.get(item.id);
       const sector = item.sector.trim();
       const section = item.section.trim();
+      if (!section) return true;
       if (previous?.sector === sector && (previous.section || '') === section) return false;
       return !productionSectionSectors(productionSheetSectorBase, section).some(option => option.sector === sector);
     });

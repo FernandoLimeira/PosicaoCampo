@@ -161,9 +161,10 @@ function renderStatusOptions(selectedCode = selectedStatus()) {
 }
 
 function visibleProductionItems() {
+  const items = consolidateProductionItems(productionItems, { withSectorPair: productionUnitUsesSection(currentProductionUnit()) });
   // Sem a barra de filtros na página (painel gerencial), filtros salvos não escondem frentes.
-  if (!document.querySelector('#production-filters')) return consolidateProductionItems(productionItems);
-  return consolidateProductionItems(productionItems).filter(item =>
+  if (!document.querySelector('#production-filters')) return items;
+  return items.filter(item =>
     (!productionFilterGroup || String(item.group_id) === productionFilterGroup) &&
     (!productionFilterFront || String(item.service_front_id) === productionFilterFront));
 }

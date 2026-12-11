@@ -11,6 +11,7 @@ from unittest.mock import patch
 from backend import config
 from backend.models import database as db, field_rain, production_rain as rain, storage
 from backend.models.module_access import MODULES
+from backend.models.production import save_items_sheet
 from backend.models.production_rain_points import list_rain_points, save_rain_point
 
 BRASILIA = timezone(timedelta(hours=-3))
@@ -178,29 +179,43 @@ class ProductionRainModelTests(ProductionRainDatabase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_rain_records").fetchone()[0], 6)
 
     def test_ms_units_compare_sector_and_section(self):
+        previous, today = "2026-12-09", "2026-12-10"
         with storage.connection() as conn:
             for front_id in (901, 902):
                 conn.execute("INSERT INTO production_service_front_units(service_front_id,unit_code) VALUES (?, 'PST')", (front_id,))
-        for section, farm in (("10", "FAZENDA CAPAO ALTO"), ("11", "FAZENDA CAPAO BAIXO")):
-            db.save_sector_base_item("67742", section, farm, self.admin["id"])
-        self.entry("PST", "2026-12-10", 901, "67742", "10")
-        self.entry("PST", "2026-12-10", 902, "67742", "10")
-        self.entry("PST", "2026-12-10", 902, "67742", "11")
-        self.entry("PST", "2026-12-10", 901, "67742", "")   # sem seção: não entra no Polo MS
+        db.save_sector_base_item("67742", "10", "FAZENDA CAPAO ALTO", self.admin["id"])
+        db.save_sector_base_item("67742", "11", "FAZENDA CAPAO BAIXO", self.admin["id"])
+        db.save_sector_base_item("67743", "10", "FAZENDA SANTA CLARA", self.admin["id"])
+        base_row = {"service_front_id": 902, "status": "EM ATIVIDADE"}
+        rows = [{**base_row, "sector": sector, "section": section}
+                for section, sector in (("67742", "10"), ("67742", "11"), ("67743", "10"))]
+        save_items_sheet(self.admin["id"], {"unit_code": "PST", "work_date": previous, "rows": rows})
+        save_items_sheet(self.admin["id"], {"unit_code": "PST", "work_date": today, "rows": [rows[0]]})
+        self.entry("PST", previous, 901, "10", "67742")
+        self.entry("PST", today, 901, "10", "67742")
+        self.entry("PST", today, 901, "99", "")  # lançamento antigo sem seção
         form = rain.production_rain_shift_form("PST", now=NOW)
         self.assertEqual(form["area_label"], "Seção / Setor")
-        self.assertEqual([(item["label"], item["sector"], item["farm"]) for item in form["locations"]], [
-            ("Cobrição", "67742/10", "FAZENDA CAPAO ALTO"), ("Cobrição", "67742/11", "FAZENDA CAPAO BAIXO"),
-            ("Preparo de solo", "67742/10", "FAZENDA CAPAO ALTO"),
-        ])
-        # Mesmo setor e mesma seção: mesmo volume; seção diferente pode ter outro volume.
+        self.assertEqual({item["key"]: (item["sector"], item["farm"]) for item in form["locations"]}, {
+            "902@10/67742": ("67742/10", "FAZENDA CAPAO ALTO"),
+            "902@11/67742": ("67742/11", "FAZENDA CAPAO BAIXO"),
+            "902@10/67743": ("67743/10", "FAZENDA SANTA CLARA"),
+            "901@10/67742": ("67742/10", "FAZENDA CAPAO ALTO"),
+        })
+        volumes = {"902@10/67742": 4, "902@11/67742": 9, "902@10/67743": 7, "901@10/67742": 4}
         with self.assertRaisesRegex(ValueError, r"Volumes diferentes no mesmo par seção/setor \(seção/setor 67742/10: "):
-            self.launch("PST", "2026-12-10", "A", {"902@67742/10": 4, "902@67742/11": 9, "901@67742/10": 6})
-        self.launch("PST", "2026-12-10", "A", {"902@67742/10": 4, "902@67742/11": 9, "901@67742/10": 4})
+            self.launch("PST", today, "A", {**volumes, "901@10/67742": 6})
+        self.launch("PST", previous, "A", volumes)
+        self.launch("PST", previous, "A", {**volumes, "902@11/67742": 2})
+        self.launch("PST", today, "A", volumes)
         unit = rain.production_rain_board("PST", now=NOW)["unit"]
+        report = rain.production_rain_report(now=NOW, units=("PST",))["units"][0]
         self.assertEqual(unit["area_label"], "Seção / Setor")
-        self.assertEqual([(item["sector"], item["values"]) for item in unit["locations"]],
-                         [("67742/10", [4]), ("67742/11", [9]), ("67742/10", [4])])
+        for locations in (unit["locations"], report["locations"]):
+            self.assertEqual({item["key"]: (item["accumulated"], item["values"]) for item in locations}, {
+                "902@10/67742": (4, [4]), "902@11/67742": (2, [9]),
+                "902@10/67743": (7, [7]), "901@10/67742": (4, [4]),
+            })
         # Polo SP continua por setor.
         self.assertEqual(rain.production_rain_shift_form("NRD", now=NOW)["area_label"], "Setor")
 
