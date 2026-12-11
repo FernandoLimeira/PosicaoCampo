@@ -154,16 +154,6 @@
 
 /* Popup de lançamento */
 .rain-launch-modal { width: min(820px, 100%); }
-.rain-point-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.rain-point-fields .field + .field { margin-top: 0; }
 .rain-table .rain-point-divider th, .rain-launch-table .rain-point-divider th {
   padding: 8px 10px;
   background: var(--data-surface);
@@ -282,7 +272,6 @@
   .rain-reference input { width: 140px; }
   .rain-header-actions .modal-button { min-height: 38px; }
   .rain-launch-body { padding: 14px; }
-  .rain-point-fields { grid-template-columns: 1fr; }
   .rain-launch-period { grid-template-columns: 1fr 90px; }
   .rain-launch-group { grid-column: 1 / -1; }
   .rain-launch-state { grid-column: 1 / -1; padding-bottom: 0; }

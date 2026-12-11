@@ -366,6 +366,7 @@ class ProductionRainHttpTests(ProductionRainDatabase):
     def production_user(self, name, rain_access, units=("NRD",)):
         modules = {spec["key"]: {"view": False, "edit": False} for spec in MODULES}
         modules["production_fronts"] = {"view": True, "edit": False}
+        modules["production_catalog"] = {"view": True, "edit": False}
         modules["production_rain"] = rain_access
         production = {"enabled": True, "permissions": {"fill": False, "configure": False},
                       "unit_permissions": {unit: {"view": True, "fill": False, "summary": False} for unit in units}}
@@ -378,9 +379,12 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         html = page["body"]
         self.assertIn('data-rain-api="/api/production-rain"', html)
         self.assertIn('id="rain-launch-open"', html)
-        self.assertIn('id="rain-points-open"', html)
-        catalog = self.request("/producao/cadastros", user=self.admin)["body"]
-        self.assertIn('href="/producao/chuva?cadastro=pontos"', catalog)
+        self.assertIn('id="rain-export-unit"', html)
+        catalog = self.request("/producao/cadastros", user=self.admin)
+        self.assertEqual(catalog["status"], 200)
+        for asset in ('id="rain-points-open"', 'id="rain-points-modal"', '/js/producao/production-rain-points.js'):
+            self.assertNotIn(asset, html)
+            self.assertIn(asset, catalog["body"])
         self.assertIn('id="rain-inconsistency-alert"', html)
         menu = html.split('id="production-flyout"', 1)[1].split("</nav>", 1)[0]
         self.assertLess(menu.index('href="/producao"'), menu.index('href="/producao/chuva"'))  # abaixo de Frentes e serviços
@@ -404,7 +408,10 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertEqual(self.request("/api/production-rain/shift", user=viewer, method="PUT", body={})["status"], 403)
 
         editor = self.production_user("Lança Chuva", {"view": True, "edit": True})
-        self.assertNotIn('id="rain-points-open"', self.request("/producao/chuva", user=editor)["body"])
+        editor_catalog = self.request("/producao/cadastros", user=editor)
+        self.assertEqual(editor_catalog["status"], 200)
+        self.assertNotIn('id="rain-points-open"', editor_catalog["body"])
+        self.assertNotIn('id="rain-points-modal"', editor_catalog["body"])
         point_endpoint = "/api/production-rain/points"
         point = {"unit": "NRD", "name": "Base 01"}
         self.assertEqual(self.request(point_endpoint, user=editor, method="PUT", body=point)["status"], 403)
@@ -415,6 +422,16 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         cross_unit = {**point, "unit": "PPT", "id": points[0]["id"], "version": points[0]["version"]}
         self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=cross_unit)["status"], 400)
         self.assertEqual(json.loads(self.request(point_endpoint, user=self.admin, query="unit=PPT")["body"])["points"], [])
+        ppt_point = {"unit": "PPT", "name": "Recalque PPT"}
+        self.assertEqual(self.request(point_endpoint, user=self.admin, method="PUT", body=ppt_point)["status"], 200)
+        for unit, name in (("NRD", "Base 01"), ("PPT", "Recalque PPT")):
+            board = self.request("/api/production-rain", user=self.admin, query=f"unit={unit}")
+            self.assertEqual(board["status"], 200)
+            unit_board = json.loads(board["body"])["unit"]
+            self.assertFalse(unit_board["off_season"])
+            fixed = [item for item in unit_board["locations"] if item.get("point_type")]
+            self.assertEqual([item["label"] for item in fixed], [name])
+            self.assertTrue(all(value is None for value in fixed[0]["values"]))
 
         updated = {**point, "id": points[0]["id"], "version": points[0]["version"], "name": "Base Central"}
         with storage.connection() as conn:

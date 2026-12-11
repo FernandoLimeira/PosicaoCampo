@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set can_configure_points = page == 'production_catalog' and 'production_rain' in production_areas and user.module_access.production_rain.edit and (user.role == 'admin' or user.production_access.permissions.configure) %}
 {% block title %}{% if page == 'production_fert' %}Fertirrigação{% elif page == 'service_orders' %}Ordem de serviço{% elif page == 'production_queries' %}Consultas SQL{% elif page == 'production_catalog' %}Cadastros{% else %}Produção Agrícola{% endif %} · Posição de Campo{% endblock %}
 {% block styles %}
   <link rel="stylesheet" href="/css/pages/producao.css?v={{ asset_version }}-compact-sectors" />
@@ -13,6 +14,9 @@
       <h1 id="production-title">{% if page == 'production_fert' %}Fertirrigação{% elif page == 'service_orders' %}Ordem de serviço{% elif page == 'production_queries' %}Consultas SQL{% elif page == 'production_catalog' %}Cadastros{% else %}Produção Agrícola{% endif %}</h1>
     </div>
     <div class="production-page-actions">
+      {% if can_configure_points %}
+      <button id="rain-points-open" class="production-secondary-button" type="button" aria-haspopup="dialog">Pontos fixos de chuva</button>
+      {% endif %}
       <div class="production-current-context">
         <span>Unidade</span>
         <strong id="production-current-unit">-</strong>
@@ -123,9 +127,6 @@
         <span>Operações</span><b data-catalog-count="operations">0</b></button>
       <button class="catalog-tab" type="button" role="tab" aria-selected="false" data-catalog-tab="status">
         <span>Status</span><b data-catalog-count="status">0</b></button>
-      {% if 'production_rain' in production_areas and user.module_access.production_rain.edit and (user.role == 'admin' or user.production_access.permissions.configure) %}
-      <a class="catalog-tab" href="/producao/chuva?cadastro=pontos" data-unit-context>Pontos fixos de chuva</a>
-      {% endif %}
     </nav>
 
     <section id="production-config-pane" class="catalog-section" data-catalog-section="groups" role="tabpanel">
@@ -325,6 +326,7 @@
 {% endblock %}
 
 {% block modals %}
+{% if can_configure_points %}{% include "partials/production_rain_points.html" %}{% endif %}
 {% if 'fert' in production_areas %}
 <div id="production-fert-plan-modal" class="modal-backdrop" hidden>
   <section class="editor-modal fert-plan-modal" role="dialog" aria-modal="true" aria-labelledby="production-fert-plan-title">
@@ -720,6 +722,7 @@
   <script src="/js/producao/production-sheet.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-dashboard.js?v={{ asset_version }}-compact-sectors"></script>
   <script src="/js/producao/production-catalog.js?v={{ asset_version }}"></script>
+  {% if can_configure_points %}<script src="/js/producao/production-rain-points.js?v={{ asset_version }}"></script>{% endif %}
   <script src="/js/producao/production-queries.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-fert.js?v={{ asset_version }}"></script>
   <script src="/js/producao/production-fert-week.js?v={{ asset_version }}"></script>

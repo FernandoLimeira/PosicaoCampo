@@ -530,6 +530,19 @@
 .production-catalog-panel { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
 .production-catalog-panel[hidden] { display: none; }
 
+.rain-points-modal { width: min(560px, 100%); }
+.rain-points-form { display: flex; flex-direction: column; min-height: 0; }
+.rain-points-body { display: grid; gap: 12px; min-height: 0; overflow-y: auto; padding: 16px clamp(14px, 4vw, 26px); }
+.rain-point-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rain-point-fields .field + .field, .rain-points-state { margin: 0; }
+.rain-points-state { color: var(--muted); font-size: 12px; }
+.rain-points-state:empty { display: none; }
+.rain-points-form .modal-footer { justify-content: flex-end; }
+.rain-points-form .modal-footer-actions { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .rain-point-fields { grid-template-columns: 1fr; }
+}
+
 .catalog-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .catalog-tab {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;

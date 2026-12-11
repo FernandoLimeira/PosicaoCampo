@@ -304,20 +304,22 @@ async function main() {
   assert.deepEqual({ ...launchUnit.ctx.collectRainLaunchVolumes() }, { 'point:1': 0 });
   launchUnit.ctx.document.querySelectorAll = unitQuery;
 
-  const pointSetup = context('?unit=NRD', 'NRD', 'NRD', '/producao/chuva');
+  const pointSetup = context('?unit=NRD', 'NRD', 'NRD', '/producao/cadastros');
   const allowedUnits = [
     { dataset: { reportUnit: 'NRD' }, title: 'Narandiba' },
     { dataset: { reportUnit: 'PPT' }, title: 'Paraguaçu Paulista' }
   ];
   pointSetup.ctx.document.querySelectorAll = selector => selector === '[data-report-unit]' ? allowedUnits : [];
   pointSetup.ctx.openModal = id => { pointSetup.ctx.document.querySelector(`#${id}`).hidden = false; };
+  pointSetup.ctx.showToast = () => {};
   const pointRequests = [];
   pointSetup.ctx.apiRequest = async (path, options) => {
     pointRequests.push({ path, body: options?.body && JSON.parse(options.body) });
     return { points: [] };
   };
-  loadScripts(pointSetup.ctx, ['chuva/rain-points.js']);
-  await pointSetup.ctx.openRainPoints();
+  loadScripts(pointSetup.ctx, ['producao/production-rain-points.js']);
+  await pointSetup.elements.get('#rain-points-open').listeners.click();
+  assert.equal(pointSetup.elements.get('#rain-points-modal').hidden, false);
   const pointUnit = pointSetup.elements.get('#rain-points-unit');
   assert.equal(pointUnit.value, 'NRD');
   assert.match(pointUnit.innerHTML, /NRD — Narandiba/);
@@ -330,6 +332,13 @@ async function main() {
   pointSetup.elements.get('#rain-points-name').value = 'Base 01';
   await pointSetup.elements.get('#rain-points-form').listeners.submit({ preventDefault() {} });
   assert.deepEqual(pointRequests.find(request => request.body)?.body, { unit: 'PPT', name: 'Base 01' });
+  assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=PPT');
+  pointUnit.value = 'NRD';
+  await pointUnit.listeners.change();
+  pointSetup.elements.get('#rain-points-name').value = 'Recalque 02';
+  await pointSetup.elements.get('#rain-points-form').listeners.submit({ preventDefault() {} });
+  assert.deepEqual(pointRequests.filter(request => request.body).at(-1).body, { unit: 'NRD', name: 'Recalque 02' });
+  assert.equal(pointRequests.at(-1).path, '/api/production-rain/points?unit=NRD');
   assert.equal(pointSetup.ctx.getReportUnit(), 'NRD');
 
   // Imagem da emissão global: grade 2 × 2 do modelo, sem depender da tela da Chuva CTT.

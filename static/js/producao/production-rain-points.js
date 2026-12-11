@@ -1,4 +1,5 @@
-// Cadastro de pontos fixos por unidade. A tela de chuva é atualizada após a gravação.
+// Cadastro de pontos fixos por unidade.
+const rainPointsModal = document.querySelector('#rain-points-modal');
 const rainPointsForm = document.querySelector('#rain-points-form');
 const rainPointsUnit = document.querySelector('#rain-points-unit');
 const rainPointsPicker = document.querySelector('#rain-points-picker');
@@ -84,12 +85,9 @@ async function saveRainPoint(changes) {
   try {
     await apiRequest('/api/production-rain/points', { method: 'PUT', body: JSON.stringify(body) });
     showToast(`Ponto de chuva de ${unit} salvo.`);
-    if (request === rainPointsRequest) {
-      if (unit === getReportUnit()) await loadRainBoard();
-      if (request === rainPointsRequest && !document.querySelector('#rain-points-modal').hidden) {
-        rainPointsUnit.disabled = false;
-        await loadRainPoints(unit, String(point?.id ?? ''));
-      }
+    if (request === rainPointsRequest && !rainPointsModal.hidden) {
+      rainPointsUnit.disabled = false;
+      await loadRainPoints(unit, String(point?.id ?? ''));
     }
   } catch (error) {
     if (request !== rainPointsRequest) return;
@@ -99,19 +97,20 @@ async function saveRainPoint(changes) {
   }
 }
 
-rainPointsUnit.addEventListener('change', () => loadRainPoints(rainPointsUnit.value));
-rainPointsPicker.addEventListener('change', fillRainPointFields);
-rainPointsForm.addEventListener('submit', event => {
+rainPointsUnit?.addEventListener('change', () => loadRainPoints(rainPointsUnit.value));
+rainPointsPicker?.addEventListener('change', fillRainPointFields);
+rainPointsForm?.addEventListener('submit', event => {
   event.preventDefault();
   return saveRainPoint({ name: rainPointsName.value });
 });
-rainPointsToggle.addEventListener('click', () => {
+rainPointsToggle?.addEventListener('click', () => {
   const point = selectedRainPoint();
   if (point) return saveRainPoint({ name: point.name, is_active: !point.is_active });
 });
-document.querySelector('#rain-points-open').addEventListener('click', openRainPoints);
+document.querySelector('#rain-points-open')?.addEventListener('click', openRainPoints);
 document.addEventListener('report-unit-change', () => {
-  rainPointsRequest += 1;
-  closeModal('rain-points-modal');
+  if (rainPointsModal && !rainPointsModal.hidden) {
+    rainPointsRequest += 1;
+    closeModal('rain-points-modal');
+  }
 });
-if (new URLSearchParams(window.location.search).get('cadastro') === 'pontos') openRainPoints();
