@@ -118,15 +118,14 @@
         <div id="rain-launch-sector-alert" class="rain-alert" role="status" hidden></div>
         <div id="rain-launch-section-alert" class="rain-alert is-danger" role="alert" hidden></div>
         <div id="rain-launch-inconsistency" class="rain-alert is-danger" role="alert" hidden></div>
-        {% if production %}
-        <label id="rain-launch-hidden-filter" class="rain-launch-visibility" hidden>
-          <input id="rain-launch-show-hidden" type="checkbox" /> Mostrar frentes ocultas
-        </label>
-        {% endif %}
         <div class="rain-launch-table-wrap"{% if production %} tabindex="0" role="region" aria-label="Lista de frentes para lançar chuva"{% endif %}>
           <table class="rain-launch-table">
             <thead>
-              <tr><th scope="col">Frente / local</th><th scope="col" id="rain-launch-area">Setor</th><th scope="col">Fazenda</th><th scope="col">Chuva (mm)</th></tr>
+              <tr>
+                <th scope="col">Frente / local</th><th scope="col" id="rain-launch-area">Setor</th>
+                <th scope="col">Fazenda</th><th scope="col">Chuva (mm)</th>
+                {% if production %}<th scope="col" class="rain-emission-column">Omitir da emissão</th>{% endif %}
+              </tr>
             </thead>
             <tbody id="rain-launch-rows"></tbody>
           </table>

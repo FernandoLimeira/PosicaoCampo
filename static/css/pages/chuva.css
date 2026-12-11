@@ -249,11 +249,10 @@
 }
 
 .rain-launch-table tbody th strong { display: block; color: #1f3035; font-size: 12px; }
-.rain-launch-visibility { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; cursor: pointer; }
-.rain-launch-table .rain-launch-visibility { margin-top: 4px; font-weight: 500; }
-.rain-launch-visibility input[type="checkbox"] { width: 14px; height: 14px; margin: 0; }
+.rain-launch-table .rain-emission-column { width: 88px; text-align: center; }
+.rain-emission-column input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; }
 .rain-launch-table .rain-row-mill :is(th, td) { background: #f3f9f0; }
-.rain-launch-table td:last-child { width: 120px; }
+.rain-launch-table td:nth-child(4) { width: 120px; }
 
 .rain-volume-input { width: 100px; height: 34px; font-weight: 800; text-align: right; }
 

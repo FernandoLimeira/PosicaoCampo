@@ -7,6 +7,7 @@ const RAIN_REFRESH_MS = 60000;
 const RAIN_PAGE_CONFIG = document.querySelector('#rain-page')?.dataset || {};
 const RAIN_API = RAIN_PAGE_CONFIG.rainApi || '/api/field-rain';
 const IS_PRODUCTION_RAIN = RAIN_API === '/api/production-rain';
+const RAIN_LAUNCH_COLUMNS = IS_PRODUCTION_RAIN ? 5 : 4;
 let rainBoardData = null;
 let rainBoardRequest = 0;
 // Turno de referência escolhido ({ date, shift }); null = último turno lançado (padrão).
@@ -15,7 +16,6 @@ let rainLaunchData = null;
 let rainLaunchRequest = 0;
 let rainLaunchGroup = '';
 const rainLaunchDraft = new Map();
-let rainHiddenFronts = new Set();
 // Produção: grupo escolhido no filtro ('' = todos). Cada analista lança o seu grupo; fica lembrado
 // neste navegador.
 const RAIN_GROUP_STORAGE = 'rain-production-group';
@@ -534,15 +534,6 @@ async function openRainLaunch() {
   const shiftSelect = document.querySelector('#rain-launch-shift');
   if (!dateInput || !shiftSelect) return;
   rainLaunchGroup = rainSelectedGroup;
-  const showHidden = document.querySelector('#rain-launch-show-hidden');
-  if (showHidden) {
-    showHidden.checked = false;
-    rainHiddenFronts = new Set();
-    try {
-      const saved = JSON.parse(localStorage.getItem(`rain-hidden-fronts:${getReportUnit()}`) || '[]');
-      if (Array.isArray(saved)) rainHiddenFronts = new Set(saved.filter(key => typeof key === 'string'));
-    } catch { /* armazenamento opcional */ }
-  }
   openModal('rain-launch-modal');
   await loadRainLaunchForm({ current: true });
 }
@@ -562,10 +553,10 @@ async function loadRainLaunchForm({ current = false } = {}) {
   save.disabled = true;
   setRainLaunchState('');
   if (!current && !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) {
-    rows.innerHTML = '<tr><td colspan="4" class="rain-empty">Informe a data do turno.</td></tr>';
+    rows.innerHTML = `<tr><td colspan="${RAIN_LAUNCH_COLUMNS}" class="rain-empty">Informe a data do turno.</td></tr>`;
     return;
   }
-  rows.innerHTML = '<tr><td colspan="4" class="rain-empty">Carregando os locais de medição…</td></tr>';
+  rows.innerHTML = `<tr><td colspan="${RAIN_LAUNCH_COLUMNS}" class="rain-empty">Carregando os locais de medição…</td></tr>`;
   try {
     const query = new URLSearchParams(current ? { unit } : { unit, date, shift });
     const data = await apiRequest(`${RAIN_API}/shift?${query}`);
@@ -581,19 +572,11 @@ async function loadRainLaunchForm({ current = false } = {}) {
     renderRainLaunchForm(data);
   } catch (error) {
     if (request !== rainLaunchRequest || getReportUnit() !== unit) return;
-    rows.innerHTML = `<tr><td colspan="4" class="rain-empty">${escapeHtml(error.message || 'Não foi possível carregar o turno.')}</td></tr>`;
+    rows.innerHTML = `<tr><td colspan="${RAIN_LAUNCH_COLUMNS}" class="rain-empty">${escapeHtml(error.message || 'Não foi possível carregar o turno.')}</td></tr>`;
   }
 }
 
-function rainLaunchFrontId(location) {
-  return location.key.split('@', 1)[0];
-}
-
-function rainLaunchIsHidden(location) {
-  return IS_PRODUCTION_RAIN && rainHiddenFronts.has(rainLaunchFrontId(location));
-}
-
-function rainLaunchRowHtml(location, showToggle = false) {
+function rainLaunchRowHtml(location, { showOmission = false, omitted = false } = {}) {
   // Sem volume próprio, mas o setor já tem volume lançado por outra frente (outro grupo): já vem preenchido.
   const own = location.volume !== null && location.volume !== undefined;
   const suggested = !own && location.sector_volume !== null && location.sector_volume !== undefined;
@@ -601,20 +584,19 @@ function rainLaunchRowHtml(location, showToggle = false) {
     ?? (own ? formatRainVolume(location.volume) : suggested ? formatRainVolume(location.sector_volume) : '');
   // Usina sem setor: ponto fixo da unidade.
   const sector = location.is_mill ? '–' : escapeHtml(rainAreaText(location.sector) || '–');
-  const hidden = rainLaunchIsHidden(location);
-  const frontId = escapeHtml(rainLaunchFrontId(location));
+  const omitCheckbox = showOmission ? `<input type="checkbox" data-rain-omit-front="${escapeHtml(productionRainFrontId(location))}"
+    aria-label="Omitir ${escapeHtml(location.label)} da emissão" ${omitted ? 'checked' : ''} />` : '';
   return `
     <tr class="${location.is_mill ? 'rain-row-mill' : ''}">
       <th scope="row">
         <strong>${escapeHtml(location.label)}</strong>
-        ${showToggle ? `<label class="rain-launch-visibility"><input type="checkbox" data-rain-front-toggle="${frontId}"
-          aria-label="Exibir ${escapeHtml(location.label)} no lançamento" ${hidden ? '' : 'checked'} /> Exibir no lançamento</label>` : ''}
         ${location.in_position ? '' : `<em class="rain-tag">${escapeHtml(RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo')}</em>`}
       </th>
       <td>${sector}</td>
       <td>${location.farm || location.is_mill || !location.sector ? escapeHtml(location.farm || '–') : '<span class="rain-no-farm">Sem cadastro</span>'}</td>
-      <td>${hidden ? '–' : `<input class="rain-volume-input" data-rain-volume="${escapeHtml(location.key)}" data-rain-label="${escapeHtml(location.label)}" data-rain-sector="${escapeHtml(location.is_mill ? '' : location.sector || '')}"
-        inputmode="decimal" value="${escapeHtml(volume)}" placeholder="0" aria-label="Chuva em ${escapeHtml(location.label)} (mm)"${suggested ? ' title="Volume já lançado neste setor por outra frente"' : ''} />`}</td>
+      <td><input class="rain-volume-input" data-rain-volume="${escapeHtml(location.key)}" data-rain-label="${escapeHtml(location.label)}" data-rain-sector="${escapeHtml(location.is_mill ? '' : location.sector || '')}"
+        inputmode="decimal" value="${escapeHtml(volume)}" placeholder="0" aria-label="Chuva em ${escapeHtml(location.label)} (mm)"${suggested ? ' title="Volume já lançado neste setor por outra frente"' : ''} /></td>
+      ${IS_PRODUCTION_RAIN ? `<td class="rain-emission-column">${omitCheckbox}</td>` : ''}
     </tr>`;
 }
 
@@ -633,24 +615,11 @@ function onRainLaunchGroupChange(event) {
   if (list) list.scrollTop = 0;
 }
 
-function onRainLaunchVisibilityChange(event) {
+function onRainLaunchOmissionChange(event) {
   const input = event.target;
-  const frontId = input.dataset.rainFrontToggle;
-  if (!rainLaunchData || rainLaunchData.unit !== getReportUnit()
-      || (!frontId && input.id !== 'rain-launch-show-hidden')) return;
-  rememberRainLaunchVolumes();
-  if (frontId) {
-    if (input.checked) rainHiddenFronts.delete(frontId);
-    else rainHiddenFronts.add(frontId);
-    try {
-      localStorage.setItem(`rain-hidden-fronts:${rainLaunchData.unit}`, JSON.stringify([...rainHiddenFronts]));
-    } catch { /* armazenamento opcional */ }
-  }
-  renderRainLaunchForm(rainLaunchData, { focus: false });
-  if (frontId) {
-    const toggle = [...document.querySelectorAll('[data-rain-front-toggle]')].find(item => item.dataset.rainFrontToggle === frontId);
-    (toggle || document.querySelector('#rain-launch-show-hidden'))?.focus();
-  }
+  const frontId = input.dataset.rainOmitFront;
+  if (!IS_PRODUCTION_RAIN || !frontId || rainLaunchData?.unit !== getReportUnit()) return;
+  setProductionRainFrontOmitted(rainLaunchData.unit, frontId, input.checked);
 }
 
 function renderRainLaunchForm(fullData, { focus = true } = {}) {
@@ -665,13 +634,6 @@ function renderRainLaunchForm(fullData, { focus = true } = {}) {
     groupSelect.disabled = !groups.length;
   }
   const locations = rainGroupLocations(fullData.locations, rainLaunchGroup);
-  const launchable = locations.filter(location => !rainLaunchIsHidden(location));
-  const hiddenFilter = document.querySelector('#rain-launch-hidden-filter');
-  const showHidden = document.querySelector('#rain-launch-show-hidden');
-  const hasHidden = launchable.length < locations.length;
-  if (hiddenFilter) hiddenFilter.hidden = !hasHidden;
-  if (showHidden && !hasHidden) showHidden.checked = false;
-  const visible = showHidden?.checked ? locations : launchable;
   const data = rainLaunchGroup && !fullData.off_season && !locations.length
     ? { ...fullData, off_season: true, locations: [], empty_text: `Nenhuma frente de ${groupName || 'este grupo'} neste turno.` }
     : { ...fullData, locations };
@@ -684,22 +646,24 @@ function renderRainLaunchForm(fullData, { focus = true } = {}) {
   if (data.off_season) {
     renderRainSectorAlert('#rain-launch-sector-alert', []);
     renderRainSectionAlert('#rain-launch-section-alert', []);
-    rows.innerHTML = `<tr><td colspan="4" class="rain-empty">${escapeHtml(data.empty_text || 'Unidade em entressafra: não há frentes na Posição de Campo.')}</td></tr>`;
+    rows.innerHTML = `<tr><td colspan="${RAIN_LAUNCH_COLUMNS}" class="rain-empty">${escapeHtml(data.empty_text || 'Unidade em entressafra: não há frentes na Posição de Campo.')}</td></tr>`;
     save.disabled = true;
     return;
   }
   const seenFronts = new Set();
-  rows.innerHTML = visible.length ? visible.map(location => {
-    const frontId = rainLaunchFrontId(location);
-    const showToggle = IS_PRODUCTION_RAIN && !seenFronts.has(frontId);
+  const omitted = IS_PRODUCTION_RAIN ? productionRainOmittedFronts(data.unit) : new Set();
+  rows.innerHTML = locations.map(location => {
+    if (!IS_PRODUCTION_RAIN) return rainLaunchRowHtml(location);
+    const frontId = productionRainFrontId(location);
+    const showOmission = !seenFronts.has(frontId);
     seenFronts.add(frontId);
-    return rainLaunchRowHtml(location, showToggle);
-  }).join('') : '<tr><td colspan="4" class="rain-empty">Todas as frentes estão ocultas nesta seleção.</td></tr>';
+    return rainLaunchRowHtml(location, { showOmission, omitted: omitted.has(frontId) });
+  }).join('');
   checkRainLaunchInconsistency();
-  renderRainSectorAlert('#rain-launch-sector-alert', launchable);
+  renderRainSectorAlert('#rain-launch-sector-alert', locations);
   const missingSections = data.missing_sections || [];
   renderRainSectionAlert('#rain-launch-section-alert', missingSections);
-  save.disabled = !launchable.length || missingSections.length > 0;
+  save.disabled = missingSections.length > 0;
   const first = rows.querySelector?.('[data-rain-volume]');
   if (first && focus) { first.focus(); first.select?.(); }
   setRainLaunchState(data.launched
@@ -747,7 +711,6 @@ async function saveRainLaunch(event) {
   if (!rainLaunchData || rainLaunchData.unit !== getReportUnit() || rainLaunchData.off_season || !save || save.disabled) return;
   const launch = rainLaunchData;
   const groupSelect = document.querySelector('#rain-launch-group');
-  const excluded = rainGroupLocations(launch.locations, rainLaunchGroup).filter(rainLaunchIsHidden).map(location => location.key);
   let volumes;
   try {
     volumes = collectRainLaunchVolumes();
@@ -758,8 +721,6 @@ async function saveRainLaunch(event) {
   }
   save.disabled = true;
   if (groupSelect) groupSelect.disabled = true;
-  const visibilityControls = document.querySelectorAll('[data-rain-front-toggle], #rain-launch-show-hidden');
-  visibilityControls.forEach(input => { input.disabled = true; });
   setRainLaunchState('Salvando o lançamento…');
   try {
     const inconsistent = rainLaunchInconsistencies(volumes);
@@ -775,7 +736,6 @@ async function saveRainLaunch(event) {
         shift: launch.shift,
         revision: launch.revision,
         ...(rainLaunchGroup ? { group: rainLaunchGroup } : {}),
-        ...(excluded.length ? { excluded_locations: excluded } : {}),
         volumes
       })
     });
@@ -788,7 +748,6 @@ async function saveRainLaunch(event) {
     if (rainLaunchData === launch) {
       save.disabled = false;
       if (groupSelect) groupSelect.disabled = !launch.groups?.length;
-      visibilityControls.forEach(input => { input.disabled = false; });
     }
   }
 }
@@ -815,7 +774,8 @@ async function exportRainUnitImage() {
     const report = await apiRequest(`${RAIN_API}/report?${query.toString()}`);
     const selected = (report.units || []).filter(item => item.code === unit);
     if (!selected.length) throw new Error('Unidade não encontrada no informativo.');
-    const blob = await generateRainReportImageBlob({ ...report, units: selected }, {
+    const unitReport = { ...report, units: selected };
+    const blob = await generateRainReportImageBlob(IS_PRODUCTION_RAIN ? productionRainEmissionReport(unitReport) : unitReport, {
       kicker: RAIN_PAGE_CONFIG.rainKicker,
       compact: IS_PRODUCTION_RAIN
     });
@@ -863,14 +823,13 @@ function initializeRainPage() {
   document.querySelector('#rain-launch-form')?.addEventListener('submit', saveRainLaunch);
   document.querySelector('#rain-launch-form')?.addEventListener('keydown', onRainLaunchKeydown);
   document.querySelector('#rain-launch-form')?.addEventListener('input', onRainLaunchInput);
-  document.querySelector('#rain-launch-form')?.addEventListener('change', onRainLaunchVisibilityChange);
+  document.querySelector('#rain-launch-form')?.addEventListener('change', onRainLaunchOmissionChange);
   document.addEventListener('click', onRainRegisterSectorsClick);
   document.querySelector('#rain-sector-form')?.addEventListener('submit', saveRainSectors);
   document.addEventListener('report-unit-change', () => {
     rainLaunchRequest += 1;
     rainLaunchData = null;
     rainLaunchDraft.clear();
-    rainHiddenFronts.clear();
     rainBoardData = null;
     rainRenderedBoard = null;
     const context = document.querySelector('#rain-context');

@@ -1,7 +1,47 @@
 // Chuva CTT: formatação compartilhada pela tela (chuva/chuva.js) e pela imagem da emissão
 // global (reports-export/rain-export.js). Os turnos e as janelas de 3 dias vêm do servidor
-// (backend/models/field_rain.py); aqui só se formatam volumes (mm) e legendas.
+// (backend/models/field_rain.py).
 const RAIN_MAX_VOLUME = 500;
+const rainEmissionPreferenceFallback = new Map();
+
+function productionRainFrontId(location) {
+  return location.key.split('@', 1)[0];
+}
+
+function productionRainOmittedFronts(unit) {
+  if (rainEmissionPreferenceFallback.has(unit)) return new Set(rainEmissionPreferenceFallback.get(unit));
+  try {
+    const saved = JSON.parse(localStorage.getItem(`rain-emission-omitted-fronts:${unit}`) || '[]');
+    if (Array.isArray(saved)) return new Set(saved.filter(key => typeof key === 'string'));
+  } catch { /* armazenamento opcional */ }
+  return new Set();
+}
+
+function setProductionRainFrontOmitted(unit, frontId, omitted) {
+  const fronts = productionRainOmittedFronts(unit);
+  if (omitted) fronts.add(frontId);
+  else fronts.delete(frontId);
+  try {
+    localStorage.setItem(`rain-emission-omitted-fronts:${unit}`, JSON.stringify([...fronts]));
+    rainEmissionPreferenceFallback.delete(unit);
+  } catch {
+    rainEmissionPreferenceFallback.set(unit, fronts);
+  }
+}
+
+function productionRainEmissionReport(report) {
+  const units = report.units.map(unit => {
+    if (unit.off_season || !unit.locations?.length) return unit;
+    const omitted = productionRainOmittedFronts(unit.code);
+    const locations = unit.locations.filter(location => !omitted.has(productionRainFrontId(location)));
+    if (locations.length) return { ...unit, locations };
+    return {
+      ...unit, locations, off_season: true, empty_title: 'SEM FRENTES SELECIONADAS',
+      empty_caption: 'Seleção da emissão', empty_text: 'Todas as frentes desta unidade foram omitidas da imagem.'
+    };
+  });
+  return { ...report, units };
+}
 
 // Volume em mm no padrão brasileiro ("6", "6,5"); sem lançamento: "–".
 function formatRainVolume(value) {

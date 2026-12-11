@@ -224,6 +224,12 @@ async function main() {
 
   // A resposta atrasada do popup de NRD é descartada depois de trocar para PPT.
   const launchUnit = context('?unit=NRD', 'NRD', 'NRD', '/producao/chuva');
+  const omittedStorage = new Map();
+  const emissionStorage = {
+    getItem: key => omittedStorage.get(key) ?? null,
+    setItem: (key, value) => omittedStorage.set(key, value)
+  };
+  launchUnit.ctx.localStorage = emissionStorage;
   launchUnit.ctx.document.querySelector('#rain-page').dataset.rainApi = '/api/production-rain';
   loadScripts(launchUnit.ctx, pageScripts('/ctt/chuva'), source => source.replace(/initializeRainPage\(\);\s*$/, ''));
   let resolveLaunch;
@@ -246,15 +252,12 @@ async function main() {
     locations: [ctx.launchFixture.locations[0], { ...ctx.launchFixture.locations[0], key: '1@14', sector: '14' }, ctx.launchFixture.locations[1]] });
   await launchUnit.ctx.loadRainLaunchForm({ current: true });
   const unitRows = launchUnit.elements.get('#rain-launch-rows');
-  assert.match(unitRows.innerHTML, /Preparo 01/);
-  launchUnit.ctx.onRainLaunchVisibilityChange({ target: { dataset: { rainFrontToggle: '1' }, checked: false } });
-  assert.doesNotMatch(unitRows.innerHTML, /Preparo 01|1@14/);
-  assert.match(unitRows.innerHTML, /Tratos 02/);
-  const showHidden = launchUnit.elements.get('#rain-launch-show-hidden');
-  showHidden.checked = true;
-  launchUnit.ctx.onRainLaunchVisibilityChange({ target: { id: 'rain-launch-show-hidden', dataset: {} } });
-  assert.match(unitRows.innerHTML, /Preparo 01/);
-  assert.doesNotMatch(unitRows.innerHTML, /data-rain-volume="1@(?:12|14)"/);
+  assert.match(unitRows.innerHTML, /data-rain-volume="1@12"[\s\S]*?<\/td>\s*<td class="rain-emission-column">\s*<input type="checkbox" data-rain-omit-front="1"/);
+  assert.equal(unitRows.innerHTML.match(/data-rain-omit-front="1"/g).length, 1);
+  launchUnit.ctx.onRainLaunchOmissionChange({ target: { dataset: { rainOmitFront: '1' }, checked: true } });
+  assert.deepEqual([...launchUnit.ctx.productionRainOmittedFronts('PPT')], ['1']);
+  assert.equal(launchUnit.ctx.productionRainOmittedFronts('NRD').size, 0);
+  assert.match(unitRows.innerHTML, /data-rain-volume="1@14"/);
   const productionRequests = [];
   const unitQuery = launchUnit.ctx.document.querySelectorAll;
   launchUnit.ctx.apiRequest = async (path, options) => {
@@ -262,19 +265,21 @@ async function main() {
     return { unit: 'PPT', label: '10/12 TB', saved: 1 };
   };
   launchUnit.ctx.document.querySelectorAll = selector => selector === '[data-rain-volume]'
-    ? [{ dataset: { rainVolume: '2@13', rainSector: '13' }, value: '5' }] : [];
+    ? [
+        { dataset: { rainVolume: '1@12', rainSector: '12' }, value: '3' },
+        { dataset: { rainVolume: '1@14', rainSector: '14' }, value: '4' },
+        { dataset: { rainVolume: '2@13', rainSector: '13' }, value: '5' }
+      ] : [];
   launchUnit.ctx.showSavedRainShift = async () => {};
   await launchUnit.ctx.saveRainLaunch({ preventDefault() {} });
   assert.equal(productionRequests[0].path, '/api/production-rain/shift');
-  assert.deepEqual(productionRequests[0].body.excluded_locations, ['1@12', '1@14']);
-  assert.deepEqual(productionRequests[0].body.volumes, { '2@13': 5 });
+  assert.equal(productionRequests[0].body.excluded_locations, undefined);
+  assert.deepEqual(productionRequests[0].body.volumes, { '1@12': 3, '1@14': 4, '2@13': 5 });
   launchUnit.ctx.document.querySelectorAll = unitQuery;
-  launchUnit.ctx.onRainLaunchVisibilityChange({ target: { dataset: { rainFrontToggle: '1' }, checked: true } });
-  assert.match(unitRows.innerHTML, /data-rain-volume="1@14"/);
-  assert.equal(showHidden.checked, false);
 
   // Imagem da emissão global: grade 2 × 2 do modelo, sem depender da tela da Chuva CTT.
   const standalone = context('?unit=PPT', 'PPT', 'PPT', '/emitir-posicao-global').ctx;
+  standalone.localStorage = emissionStorage;
   const texts = [];
   const fakeCtx = new Proxy({
     measureText: text => ({ width: String(text).length * 4 }),
@@ -290,6 +295,23 @@ async function main() {
     reference: reportReference('B'), window: WINDOW, generated_at: 1765380000,
     units: [PPT, { ...PPT, code: 'NRD', name: 'NARANDIBA' }, { ...off('RBR'), name: 'RIO BRILHANTE' }, { ...PPT, code: 'PST', name: 'PASSA TEMPO' }]
   };
+  const productionReport = { ...report, units: [
+    { ...PPT, locations: [
+      { ...PPT.locations[1], key: '1@12', label: 'Preparo omitido' },
+      { ...PPT.locations[2], key: '1@14', label: 'Preparo outro setor' },
+      { ...PPT.locations[3], key: '2@13', label: 'Tratos mantido' }
+    ] },
+    { ...PPT, code: 'NRD', locations: [{ ...PPT.locations[1], key: '1@12', label: 'Preparo em NRD' }] }
+  ] };
+  const filteredReport = standalone.productionRainEmissionReport(productionReport);
+  assert.deepEqual(Array.from(filteredReport.units[0].locations, item => item.key), ['2@13']);
+  assert.equal(productionReport.units[0].locations.length, 3);
+  await standalone.generateRainReportImageBlob(filteredReport, { compact: true });
+  assert(texts.includes('Tratos mantido') && texts.includes('Preparo em NRD'));
+  assert(!texts.includes('Preparo omitido') && !texts.includes('Preparo outro setor'));
+  texts.length = 0;
+  launchUnit.ctx.onRainLaunchOmissionChange({ target: { dataset: { rainOmitFront: '1' }, checked: false } });
+  assert.equal(standalone.productionRainEmissionReport(productionReport).units[0].locations.length, 3);
   const image = await standalone.generateRainReportImageBlob(report);
   // Layout aprovado (1708 px de largura, escala 2 sobre 854).
   assert.equal(image.width, 854 * 2);
