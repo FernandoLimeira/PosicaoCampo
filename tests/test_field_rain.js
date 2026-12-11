@@ -253,13 +253,24 @@ async function main() {
   await launchUnit.ctx.loadRainLaunchForm({ current: true });
   const unitRows = launchUnit.elements.get('#rain-launch-rows');
   assert.match(unitRows.innerHTML, /data-rain-volume="1@12"[\s\S]*?<\/td>\s*<td class="rain-emission-column">\s*<input type="checkbox" data-rain-omit-front="1"/);
-  assert.equal(unitRows.innerHTML.match(/data-rain-omit-front="1"/g).length, 1);
-  launchUnit.ctx.onRainLaunchOmissionChange({ target: { dataset: { rainOmitFront: '1' }, checked: true } });
+  assert.equal(unitRows.innerHTML.match(/data-rain-omit-front=/g).length, 3);
+  assert.equal(unitRows.innerHTML.match(/data-rain-omit-front="1"/g).length, 2);
+  const unitQuery = launchUnit.ctx.document.querySelectorAll;
+  const omissionInputs = ['1', '1', '2'].map(frontId => ({ dataset: { rainOmitFront: frontId }, checked: false }));
+  launchUnit.ctx.document.querySelectorAll = selector => selector === '#rain-launch-rows [data-rain-omit-front]'
+    ? omissionInputs : unitQuery(selector);
+  omissionInputs[1].checked = true;
+  launchUnit.ctx.onRainLaunchOmissionChange({ target: omissionInputs[1] });
+  assert.deepEqual(omissionInputs.map(input => input.checked), [true, true, false]);
+  omissionInputs[0].checked = false;
+  launchUnit.ctx.onRainLaunchOmissionChange({ target: omissionInputs[0] });
+  assert.deepEqual(omissionInputs.map(input => input.checked), [false, false, false]);
+  omissionInputs[1].checked = true;
+  launchUnit.ctx.onRainLaunchOmissionChange({ target: omissionInputs[1] });
   assert.deepEqual([...launchUnit.ctx.productionRainOmittedFronts('PPT')], ['1']);
   assert.equal(launchUnit.ctx.productionRainOmittedFronts('NRD').size, 0);
   assert.match(unitRows.innerHTML, /data-rain-volume="1@14"/);
   const productionRequests = [];
-  const unitQuery = launchUnit.ctx.document.querySelectorAll;
   launchUnit.ctx.apiRequest = async (path, options) => {
     productionRequests.push({ path, body: JSON.parse(options.body) });
     return { unit: 'PPT', label: '10/12 TB', saved: 1 };
