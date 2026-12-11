@@ -14,6 +14,7 @@
 <section id="rain-page" class="module-standard-page rain-page" aria-labelledby="rain-title"
          data-rain-api="{{ '/api/production-rain' if production else '/api/field-rain' }}"
          data-rain-name="{{ 'Chuva Produção' if production else 'Chuva CTT' }}"
+         data-rain-removed-tag="{{ 'Sem lançamento recente' if production else 'Fora da Posição de Campo' }}"
          data-rain-kicker="{{ 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA' if production else 'GRUPO COCAL  ·  COA / CTT – COLHEITA' }}"
          data-rain-file="{{ 'Chuva-Producao' if production else 'Chuva-CTT' }}">
   <header class="module-standard-header rain-header">
@@ -32,6 +33,11 @@
             <option value="C">C</option>
           </select>
         </label>
+        {% if production %}
+        <label class="field"><span>Grupo</span>
+          <select id="rain-group-filter" aria-label="Grupo de produção"><option value="">Todos</option></select>
+        </label>
+        {% endif %}
         <button id="rain-reference-latest" class="modal-button secondary" type="button">Último lançado</button>
       </form>
       <button id="rain-export-unit" class="modal-button secondary" type="button" title="Informativo só desta unidade, no turno de referência escolhido">Emitir imagem da unidade</button>
@@ -42,6 +48,7 @@
   </header>
 
   <div id="rain-sector-alert" class="rain-alert" role="status" hidden></div>
+  <div id="rain-section-alert" class="rain-alert is-danger" role="alert" hidden></div>
   <div id="rain-inconsistency-alert" class="rain-alert is-danger" role="alert" hidden></div>
 
   <div id="rain-summary" class="rain-summary" aria-live="polite"></div>
@@ -52,6 +59,34 @@
 </section>
 {% endblock %}
 {% block modals %}
+{% if user.role == 'admin' or user.module_access.get('sectors', {}).get('edit') %}
+{# Cadastro rápido na Base de Setores dos setores sem fazenda (aberto pelo aviso da tela ou do popup).
+   Fica antes do lançamento no DOM (Esc fecha este primeiro) e acima dele pelo z-index. #}
+<div id="rain-sector-modal" class="modal-backdrop rain-sector-backdrop" hidden>
+  <section class="editor-modal rain-sector-modal" role="dialog" aria-modal="true" aria-labelledby="rain-sector-title">
+    <header class="modal-header">
+      <div>
+        <span class="modal-kicker">Base de Setores</span>
+        <h2 id="rain-sector-title">Cadastrar setor</h2>
+      </div>
+      <button type="button" class="modal-close" data-close-modal="rain-sector-modal" aria-label="Fechar cadastro">×</button>
+    </header>
+    <form id="rain-sector-form" class="rain-sector-form" autocomplete="off" novalidate>
+      <div class="rain-sector-body">
+        <p class="rain-sector-hint">Informe a fazenda para cadastrar na Base de Setores. A tela e o informativo são atualizados ao salvar.</p>
+        <div id="rain-sector-rows" class="rain-sector-rows"></div>
+        <p id="rain-sector-state" class="rain-launch-state" role="status" aria-live="polite"></p>
+      </div>
+      <footer class="modal-footer">
+        <div class="modal-footer-actions">
+          <button type="button" class="modal-button secondary" data-close-modal="rain-sector-modal">Cancelar</button>
+          <button id="rain-sector-save" type="submit" class="modal-button save">Cadastrar</button>
+        </div>
+      </footer>
+    </form>
+  </section>
+</div>
+{% endif %}
 {% if can_launch %}
 <div id="rain-launch-modal" class="modal-backdrop" hidden>
   <section class="editor-modal rain-launch-modal" role="dialog" aria-modal="true" aria-labelledby="rain-launch-title">
@@ -76,6 +111,7 @@
           <p id="rain-launch-state" class="rain-launch-state" role="status" aria-live="polite"></p>
         </div>
         <div id="rain-launch-sector-alert" class="rain-alert" role="status" hidden></div>
+        <div id="rain-launch-section-alert" class="rain-alert is-danger" role="alert" hidden></div>
         <div id="rain-launch-inconsistency" class="rain-alert is-danger" role="alert" hidden></div>
         <div class="rain-launch-table-wrap">
           <table class="rain-launch-table">

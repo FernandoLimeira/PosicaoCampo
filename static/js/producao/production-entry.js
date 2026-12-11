@@ -179,6 +179,8 @@ function addProductionSector(item = null) {
   }
   productionSectorField(row, 'sector').value = '';
   productionSectorField(row, 'farm').value = '';
+  const rain = productionSectorField(row, 'rain');
+  if (rain) rain.value = '';
   renderEntryOperations(row);
   resetSectorFields(row);
   productionSectorField(row, productionEntryUsesSection() ? 'section' : 'sector').focus();
@@ -451,6 +453,8 @@ function fillProductionSectorRow(row, item) {
   const section = productionSectorField(row, 'section');
   productionSectorField(row, 'sector').value = entry.sector || '';
   productionSectorField(row, 'farm').value = entry.farm || '';
+  const rain = productionSectorField(row, 'rain');
+  if (rain) rain.value = '';
   if (productionEntryUsesSection()) {
     section.value = entry.section || '';
     renderProductionSectorChoices(row, { keep: entry.sector || '' });
@@ -582,7 +586,16 @@ function collectProductionSectors() {
     }
     const linkedItemId = row.dataset?.linkedItemId;
     const operation = productionEntryOperationValues(row).map(value => value.trim()).filter(Boolean).join(', ');
+    // Chuva opcional do setor no turno atual (em branco = não lança).
+    const rainInput = productionSectorField(row, 'rain');
+    const rainText = rainInput?.value.trim() || '';
+    const rain = rainText ? parseBrNumber(rainText) : null;
+    if (rainText && (!Number.isFinite(rain) || rain < 0)) {
+      rainInput.focus();
+      throw new Error(`Chuva inválida no setor ${sector}.`);
+    }
     return { sector, section: section.value.trim(),
+      ...(rainText ? { rain } : {}),
       farm: productionSectorField(row, 'farm').value.trim(), status,
       ...(linkedItemId ? { id: Number(linkedItemId) } : {}),
       ...(operation || linkedItemId ? { operation } : {}) };

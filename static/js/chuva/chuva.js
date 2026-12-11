@@ -12,6 +12,54 @@ let rainBoardRequest = 0;
 let rainSelectedReference = null;
 let rainLaunchData = null;
 let rainLaunchRequest = 0;
+// Produção: grupo escolhido no filtro ('' = todos). Cada analista lança o seu grupo; fica lembrado
+// neste navegador.
+const RAIN_GROUP_STORAGE = 'rain-production-group';
+let rainSelectedGroup = '';
+try { rainSelectedGroup = (document.querySelector('#rain-group-filter') && localStorage.getItem(RAIN_GROUP_STORAGE)) || ''; } catch { rainSelectedGroup = ''; }
+
+function rainGroupName(groups) {
+  return (groups || []).find(group => String(group.id) === rainSelectedGroup)?.name || '';
+}
+
+// Opções do filtro a partir dos grupos do servidor; grupo lembrado que não existe mais volta a "Todos".
+function fillRainGroupOptions(groups) {
+  const select = document.querySelector('#rain-group-filter');
+  if (!select || !Array.isArray(groups)) return;
+  if (rainSelectedGroup && !groups.some(group => String(group.id) === rainSelectedGroup)) rainSelectedGroup = '';
+  select.innerHTML = '<option value="">Todos</option>'
+    + groups.map(group => `<option value="${escapeHtml(group.id)}">${escapeHtml(group.name)}</option>`).join('');
+  select.value = rainSelectedGroup;
+}
+
+// Locais do grupo escolhido (a Usina, só no CTT, nunca é filtrada). Sem locais no grupo: vazio.
+function rainGroupLocations(locations) {
+  if (!rainSelectedGroup) return locations || [];
+  return (locations || []).filter(location => location.is_mill || String(location.group ?? '') === rainSelectedGroup);
+}
+
+function rainBoardForGroup(data) {
+  if (!rainSelectedGroup || data.unit.off_season) return data;
+  const locations = rainGroupLocations(data.unit.locations);
+  const name = rainGroupName(data.unit.groups);
+  return {
+    ...data,
+    unit: {
+      ...data.unit,
+      locations,
+      ...(locations.length ? {} : {
+        off_season: true, empty_title: 'SEM FRENTES DO GRUPO',
+        empty_text: `Nenhuma frente de ${name || 'este grupo'} nos lançamentos dos últimos 3 dias.`, empty_caption: name || 'Grupo'
+      })
+    }
+  };
+}
+
+function onRainGroupChange(event) {
+  rainSelectedGroup = event.target.value || '';
+  try { localStorage.setItem(RAIN_GROUP_STORAGE, rainSelectedGroup); } catch { /* sem armazenamento */ }
+  if (rainBoardData) renderRainPage(rainBoardData);
+}
 
 function rainBoardUrl(unit) {
   const query = new URLSearchParams({ unit });
@@ -60,11 +108,16 @@ function renderRainSectorAlert(selector, locations) {
   alert.hidden = !missing.length;
   if (!missing.length) { alert.innerHTML = ''; return; }
   const list = missing.map(item => `<strong>${escapeHtml(rainAreaText(item.sector))}</strong> (${escapeHtml(item.labels.join(', '))})`).join(', ');
+  // Com edição da Base de Setores: cadastro rápido em popup; só consulta: link para a página.
+  const canRegister = Boolean(document.querySelector('#rain-sector-modal'));
   const canOpen = currentUser?.role === 'admin' || Boolean(moduleAccess.sectors?.view);
+  const action = canRegister
+    ? '<button type="button" class="modal-button secondary" data-rain-register-sectors>Cadastrar setor</button>'
+    : canOpen ? '<a class="modal-button secondary" href="/setores">Cadastrar setor</a>' : '';
   alert.innerHTML = `
     <span class="rain-alert-icon" aria-hidden="true">!</span>
     <p>${missing.length === 1 ? `${rainAreaLabel()} sem cadastro` : `${rainAreaLabel()} sem cadastro (${missing.length})`} na Base de Setores: ${list}. Cadastre o nome da fazenda para ele aparecer na tela e no informativo.</p>
-    ${canOpen ? '<a class="modal-button secondary" href="/setores">Cadastrar setor</a>' : ''}`;
+    ${action}`;
 }
 
 // Polo MS (CTT): a chuva é por seção + setor; frente sem setor na Posição de Campo bloqueia o lançamento.
@@ -80,6 +133,98 @@ function renderRainSectionAlert(selector, items) {
     <span class="rain-alert-icon" aria-hidden="true">!</span>
     <p>Setor não preenchido na Posição de Campo: ${names}. A chuva é por seção + setor: preencha o setor para liberar o lançamento.</p>
     ${canOpen ? '<a class="modal-button secondary" href="/">Preencher setor</a>' : ''}`;
+}
+
+// Cadastro rápido dos setores sem fazenda. Polo MS: o par vem pronto (Base: sector=<seção>,
+// section=<setor>); Polo SP: setor pronto e seção opcional. Só a fazenda é obrigatória.
+let rainSectorPending = [];
+
+function rainSectorRowHtml(item, index) {
+  const [first, second = ''] = String(item.sector).split('/');
+  const pair = item.sector.includes('/');
+  const fields = pair
+    ? `<div class="rain-sector-code"><span>Seção</span><strong>${escapeHtml(first)}</strong></div>
+       <div class="rain-sector-code"><span>Setor</span><strong>${escapeHtml(second)}</strong></div>`
+    : `<div class="rain-sector-code"><span>Setor</span><strong>${escapeHtml(first)}</strong></div>
+       <label class="field"><span>Seção</span><input data-rain-sector-section="${index}" maxlength="24" placeholder="Opcional" /></label>`;
+  return `
+    <fieldset class="rain-sector-item">
+      <legend>${escapeHtml(item.labels.join(', '))}</legend>
+      <div class="rain-sector-fields">
+        ${fields}
+        <label class="field rain-sector-farm"><span>Fazenda</span><input data-rain-sector-farm="${index}" maxlength="160" placeholder="Nome da fazenda" required /></label>
+      </div>
+    </fieldset>`;
+}
+
+function openRainSectorModal(missing) {
+  const rows = document.querySelector('#rain-sector-rows');
+  if (!rows || !missing.length) return;
+  rainSectorPending = missing;
+  rows.innerHTML = missing.map(rainSectorRowHtml).join('');
+  document.querySelector('#rain-sector-state').textContent = '';
+  document.querySelector('#rain-sector-save').disabled = false;
+  openModal('rain-sector-modal');
+  requestAnimationFrame(() => rows.querySelector('[data-rain-sector-farm]')?.focus());
+}
+
+function onRainRegisterSectorsClick(event) {
+  const button = event.target.closest?.('[data-rain-register-sectors]');
+  if (!button) return;
+  const inLaunch = Boolean(button.closest('#rain-launch-sector-alert'));
+  const locations = inLaunch ? rainLaunchData?.locations : rainRenderedBoard?.unit?.locations || rainBoardData?.unit?.locations;
+  openRainSectorModal(rainMissingSectors(locations));
+}
+
+async function saveRainSectors(event) {
+  event.preventDefault();
+  const save = document.querySelector('#rain-sector-save');
+  const state = document.querySelector('#rain-sector-state');
+  if (save.disabled) return;
+  const items = rainSectorPending.map((item, index) => {
+    const [first, second = ''] = String(item.sector).split('/');
+    const pair = item.sector.includes('/');
+    return {
+      sector: first,
+      section: pair ? second : document.querySelector(`[data-rain-sector-section="${index}"]`)?.value.trim() || '',
+      description: document.querySelector(`[data-rain-sector-farm="${index}"]`)?.value.trim() || ''
+    };
+  });
+  const empty = items.findIndex(item => !item.description);
+  if (empty >= 0) {
+    state.textContent = 'Informe a fazenda de todos os setores.';
+    document.querySelector(`[data-rain-sector-farm="${empty}"]`)?.focus();
+    return;
+  }
+  save.disabled = true;
+  state.textContent = 'Cadastrando na Base de Setores…';
+  try {
+    for (const item of items) {
+      await apiRequest('/api/sector-base', { method: 'POST', body: JSON.stringify(item) });
+    }
+    closeModal('rain-sector-modal');
+    showToast(items.length === 1 ? 'Setor cadastrado na Base de Setores.' : `${items.length} setores cadastrados na Base de Setores.`);
+    await refreshRainAfterSectors();
+  } catch (error) {
+    state.textContent = error.message || 'Não foi possível cadastrar o setor.';
+    save.disabled = false;
+  }
+}
+
+// Atualiza a tela e, se o lançamento estiver aberto, as fazendas do popup sem perder os volumes digitados.
+async function refreshRainAfterSectors() {
+  const launchOpen = document.querySelector('#rain-launch-modal')?.hidden === false;
+  const typed = launchOpen
+    ? [...document.querySelectorAll('[data-rain-volume]')].map(input => [input.dataset.rainVolume, input.value])
+    : [];
+  await loadRainBoard({ quiet: true });
+  if (!launchOpen) return;
+  await loadRainLaunchForm();
+  typed.forEach(([key, value]) => {
+    const input = [...document.querySelectorAll('[data-rain-volume]')].find(item => item.dataset.rainVolume === key);
+    if (input) input.value = value;
+  });
+  checkRainLaunchInconsistency();
 }
 
 // Rótulo da área de medição da unidade: "Setor" ou, no Polo MS, "Seção / Setor".
@@ -144,7 +289,9 @@ function checkRainLaunchInconsistency() {
   } catch (_) { /* Volume inválido: o erro aparece ao salvar. */ }
 }
 
-function renderRainPage(data) {
+function renderRainPage(fullData) {
+  fillRainGroupOptions(fullData.unit.groups);
+  const data = rainBoardForGroup(fullData);
   const context = document.querySelector('#rain-context');
   if (context) {
     const caption = data.unit.off_season ? (data.unit.empty_caption || 'Entressafra') : rainWindowCaption(data.window);
@@ -262,7 +409,7 @@ function rainLocationRowHtml(location, groups, referenceColumn) {
       <th scope="row" class="rain-location">
         <div class="rain-location-name">${rainStatusDot(location)}<strong>${escapeHtml(location.label)}</strong></div>
         ${location.farm || location.is_mill || !location.sector ? `<small>${escapeHtml(location.farm || '–')}</small>` : '<small class="rain-no-farm">Sem cadastro na Base de Setores</small>'}
-        ${location.in_position ? '' : '<em class="rain-tag">Fora da Posição de Campo</em>'}
+        ${location.in_position ? '' : `<em class="rain-tag">${escapeHtml(RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo')}</em>`}
       </th>
       <td class="rain-sector">${escapeHtml(rainAreaText(location.sector) || '–')}</td>
       ${cells}
@@ -410,29 +557,38 @@ async function loadRainLaunchForm() {
 }
 
 function rainLaunchRowHtml(location) {
-  const volume = location.volume === null || location.volume === undefined ? '' : formatRainVolume(location.volume);
+  // Sem volume próprio, mas o setor já tem volume lançado por outra frente (outro grupo): já vem preenchido.
+  const own = location.volume !== null && location.volume !== undefined;
+  const suggested = !own && location.sector_volume !== null && location.sector_volume !== undefined;
+  const volume = own ? formatRainVolume(location.volume) : suggested ? formatRainVolume(location.sector_volume) : '';
   // Usina sem setor: ponto fixo da unidade.
   const sector = location.is_mill ? '–' : escapeHtml(rainAreaText(location.sector) || '–');
   return `
     <tr class="${location.is_mill ? 'rain-row-mill' : ''}">
       <th scope="row">
         <strong>${escapeHtml(location.label)}</strong>
-        ${location.in_position ? '' : '<em class="rain-tag">Fora da Posição de Campo</em>'}
+        ${location.in_position ? '' : `<em class="rain-tag">${escapeHtml(RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo')}</em>`}
       </th>
       <td>${sector}</td>
       <td>${location.farm || location.is_mill || !location.sector ? escapeHtml(location.farm || '–') : '<span class="rain-no-farm">Sem cadastro</span>'}</td>
       <td><input class="rain-volume-input" data-rain-volume="${escapeHtml(location.key)}" data-rain-label="${escapeHtml(location.label)}" data-rain-sector="${escapeHtml(location.is_mill ? '' : location.sector || '')}"
-        inputmode="decimal" value="${escapeHtml(volume)}" placeholder="0" aria-label="Chuva em ${escapeHtml(location.label)} (mm)" /></td>
+        inputmode="decimal" value="${escapeHtml(volume)}" placeholder="0" aria-label="Chuva em ${escapeHtml(location.label)} (mm)"${suggested ? ' title="Volume já lançado neste setor por outra frente"' : ''} /></td>
     </tr>`;
 }
 
-function renderRainLaunchForm(data) {
+function renderRainLaunchForm(fullData) {
+  // Produção com grupo escolhido: só as frentes do grupo (o salvamento grava só elas).
+  const groupName = rainGroupName(fullData.groups);
+  const locations = rainGroupLocations(fullData.locations);
+  const data = rainSelectedGroup && !fullData.off_season && !locations.length
+    ? { ...fullData, off_season: true, locations: [], empty_text: `Nenhuma frente de ${groupName || 'este grupo'} neste turno.` }
+    : { ...fullData, locations };
   const rows = document.querySelector('#rain-launch-rows');
   const save = document.querySelector('#rain-launch-save');
   const kicker = document.querySelector('#rain-launch-unit');
   const areaHeader = document.querySelector('#rain-launch-area');
   if (areaHeader) areaHeader.textContent = data.area_label || 'Setor';
-  if (kicker) kicker.textContent = `Chuva CTT · ${data.unit} · ${data.label}`;
+  if (kicker) kicker.textContent = [RAIN_PAGE_CONFIG.rainName || 'Chuva CTT', data.unit, groupName, data.label].filter(Boolean).join(' · ');
   if (data.off_season) {
     renderRainSectorAlert('#rain-launch-sector-alert', []);
     renderRainSectionAlert('#rain-launch-section-alert', []);
@@ -513,11 +669,12 @@ async function saveRainLaunch(event) {
         unit: rainLaunchData.unit,
         date: rainLaunchData.date,
         shift: rainLaunchData.shift,
+        ...(rainSelectedGroup ? { group: rainSelectedGroup } : {}),
         volumes
       })
     });
     closeModal('rain-launch-modal');
-    showToast(`Chuva de ${result.unit} · ${result.label} salva (${result.saved} locais).`);
+    showToast(`Chuva de ${result.unit} · ${result.label} salva (${result.saved} ${result.saved === 1 ? "local" : "locais"}).`);
     await showSavedRainShift(result);
   } catch (error) {
     setRainLaunchState(error.message || 'Não foi possível salvar a chuva.', true);
@@ -572,6 +729,7 @@ function initializeRainPage() {
   document.querySelector('#rain-reference-form')?.addEventListener('submit', event => event.preventDefault());
   document.querySelector('#rain-reference-date')?.addEventListener('change', onRainReferenceChange);
   document.querySelector('#rain-reference-shift')?.addEventListener('change', onRainReferenceChange);
+  document.querySelector('#rain-group-filter')?.addEventListener('change', onRainGroupChange);
   document.querySelector('#rain-reference-latest')?.addEventListener('click', () => {
     rainSelectedReference = null;
     loadRainBoard();
@@ -587,7 +745,10 @@ function initializeRainPage() {
   document.querySelector('#rain-launch-form')?.addEventListener('submit', saveRainLaunch);
   document.querySelector('#rain-launch-form')?.addEventListener('keydown', onRainLaunchKeydown);
   document.querySelector('#rain-launch-form')?.addEventListener('input', onRainLaunchInput);
+  document.addEventListener('click', onRainRegisterSectorsClick);
+  document.querySelector('#rain-sector-form')?.addEventListener('submit', saveRainSectors);
   document.addEventListener('report-unit-change', () => {
+    closeModal('rain-sector-modal');
     closeModal('rain-launch-modal');
     loadRainBoard();
   });

@@ -104,14 +104,15 @@ function sheetRowFromItem(item) {
     key: `row-${++productionSheetSequence}`, id: item.id, groupId: item.group_id,
     frontId: String(item.service_front_id), frontName: item.service_name,
     section: entry.section || '', sector: entry.sector || '', status: entry.status || defaultStatusCode(),
-    operations: sheetSplitOperations(entry.operation), observation: entry.observation || '', farm: entry.farm || '', removed: false
+    operations: sheetSplitOperations(entry.operation), observation: entry.observation || '', farm: entry.farm || '', rain: '', removed: false
   };
   row.original = sheetSnapshot(row);
   return row;
 }
 
 function sheetSnapshot(row) {
-  return JSON.stringify([row.frontId, row.section.trim(), row.sector.trim(), row.status, sheetOperationsValue(row), row.observation.trim()]);
+  return JSON.stringify([row.frontId, row.section.trim(), row.sector.trim(), row.status, sheetOperationsValue(row), row.observation.trim(),
+    String(row.rain || '').trim()]);
 }
 
 function sheetRowChanged(row) {
@@ -173,6 +174,8 @@ function sheetRowHtml(row) {
         title="Adicionar outra operação neste setor" aria-label="Adicionar operação" ${saving || row.operations.length >= 10 ? 'disabled' : ''}>+</button>`}
     </div></td>
     <td><input data-sheet-field="observation" value="${escapeHtml(row.observation)}" maxlength="2000" aria-label="Observação" ${disabled} /></td>
+    <td class="production-sheet-rain-cell"><input data-sheet-field="rain" value="${escapeHtml(row.rain || '')}" maxlength="6" inputmode="decimal"
+      autocomplete="off" placeholder="Opcional" title="Chuva do setor no turno atual (mm). Em branco não lança." aria-label="Chuva no turno atual (mm)" ${disabled} /></td>
     <td>${row.removed
       ? '<button class="production-sheet-undo" type="button" data-sheet-action="undo">Desfazer</button>'
       : `<div class="production-sheet-row-actions">
@@ -293,7 +296,7 @@ function addProductionSheetRow({ render = true } = {}) {
   productionSheetRows.unshift({
     key: `row-${++productionSheetSequence}`, id: null, groupId: front?.group_id ?? null,
     frontId: front ? String(front.id) : '', frontName: front?.name || '', section: '', sector: '',
-    status: defaultStatusCode(), operations: front ? sheetDefaultOperations(front.id) : [''], observation: '', farm: '', removed: false, original: ''
+    status: defaultStatusCode(), operations: front ? sheetDefaultOperations(front.id) : [''], observation: '', farm: '', rain: '', removed: false, original: ''
   });
   if (!render) return;
   renderProductionSheet();
@@ -310,6 +313,9 @@ function markProductionSheetRowSaved(row, id) {
   // Uma linha nova pode atualizar um lançamento que já está na planilha.
   const saved = existing && sheetRowChanged(existing) ? existing : row;
   saved.id = id;
+  // Chuva já gravada: o campo volta a ficar em branco (não regrava na próxima atualização).
+  row.rain = '';
+  saved.rain = '';
   saved.original = sheetSnapshot(row);
   const duplicate = saved === row ? existing : row;
   if (duplicate) {
@@ -365,6 +371,8 @@ async function saveProductionSheet(row = null) {
           return {
             id: item.id, service_front_id: Number(item.frontId), sector: item.sector.trim(), section: item.section.trim(),
             status: item.status, operation: sheetOperationsValue(item), observation: item.observation.trim(),
+            // Chuva opcional do setor no turno atual (Chuva da Produção).
+            ...(String(item.rain || '').trim() ? { rain: parseBrNumber(String(item.rain).trim()) } : {}),
             // Setor/seção alterados: o servidor busca a fazenda na base de setores.
             farm: sameLocation ? (entry.farm || '') : ''
           };

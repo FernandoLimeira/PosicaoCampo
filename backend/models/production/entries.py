@@ -354,6 +354,10 @@ def _save_my_items(
         entries.append(entry)
     now = int(time.time())
     item_ids = []
+    # Chuva opcional por setor (popup "Adicionar frente"): só no dia do turno atual.
+    rain_sources = [source for source in sectors if str(source.get("rain", "")).strip()]
+    if rain_sources and entries[0]["work_date"] != _current_shift_date(now):
+        raise ValueError("A chuva só pode ser lançada na frente do dia do turno atual.")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         _require_access(conn, user_id, permission="fill", unit=unit)
@@ -414,9 +418,19 @@ def _save_my_items(
             conn.executemany("UPDATE production_user_items SET sector_group_id=? WHERE id=?",
                              [(group_id, saved_id) for saved_id in item_ids])
         _deactivate_items(conn, list(removed_ids), now)
+        if rain_sources:
+            from ..production_rain import record_entry_rain  # import tardio: evita ciclo entre os módulos
+            for entry, source in zip(entries, sectors):
+                if str(source.get("rain", "")).strip():
+                    record_entry_rain(conn, unit, front_id, entry["sector"], entry["section"], source["rain"], user_id, now)
     result = list_my_items(user_id, unit, entries[0]["work_date"], scope="all", with_orders=False)
     by_id = {item["id"]: item for item in result["items"]}
     return [by_id[saved_id] for saved_id in item_ids]
+
+
+def _current_shift_date(now: int) -> str:
+    from ..field_rain import current_shift_index, shift_from_index  # import tardio: evita ciclo
+    return shift_from_index(current_shift_index(now))[0]
 
 
 PRESERVED_ENTRY_FIELDS = ("observation", "changes", "operation")
@@ -488,6 +502,10 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
     # O setor novo de cada um já foi conferido acima contra as demais linhas.
     rewritten_ids = {item_id for _, _, item_id, _, _ in prepared if item_id is not None}
     now = int(time.time())
+    # Chuva opcional por linha (coluna "Chuva" da planilha): só no dia do turno atual.
+    rain_rows = [(front_id, entry, source) for _, front_id, _, entry, source in prepared if str(source.get("rain", "")).strip()]
+    if rain_rows and work_date != _current_shift_date(now):
+        raise ValueError("A chuva só pode ser lançada nas frentes do dia do turno atual.")
     saved_ids = []
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -523,6 +541,10 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
                 ).fetchone()
                 entry["farm"] = (base["description"] if base else "") or ""
             saved_ids.append(_save_my_item(conn, user_id, unit, front_id, front, entry, now, item_id=target_id))
+        if rain_rows:
+            from ..production_rain import record_entry_rain  # import tardio: evita ciclo entre os módulos
+            for front_id, entry, source in rain_rows:
+                record_entry_rain(conn, unit, front_id, entry["sector"], entry["section"], source["rain"], user_id, now)
     return {"saved": len(saved_ids), "removed": len(removed_ids), "item_ids": saved_ids}
 
 

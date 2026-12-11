@@ -25,6 +25,11 @@
 .rain-empty { color: #999999; }
 .rain-off-season { border: 1px dashed #4a4a4a; background: #262626; color: #999999; }
 .rain-off-season strong { color: #a3a3a3; }
+.rain-sector-hint { color: #9f9f9f; }
+.rain-sector-item { border: 1px solid #444444; }
+.rain-sector-item legend { color: #c2c2c2; }
+.rain-sector-code span { color: #999999; }
+.rain-sector-code strong { color: #d4d4d4; }
 .rain-launch-state { color: #9c9c9c; }
 .rain-launch-state.is-error { color: #d26871; }
 .rain-launch-table { background: #2a2a2a; }
@@ -46,6 +51,7 @@
 .rain-status { background: #3a3a3a; }
 .rain-status.is-active { background: #309273; }
 .rain-status.is-wet { background: #bf9638; }
+.rain-status.is-waiting { background: #3d3d3d; }
 .rain-status.is-mill { background: #383838; }
 .rain-pill { color: #999999; }
 .rain-pill.rain-heat-1 { background: #1f242a; color: #5c90d6; }

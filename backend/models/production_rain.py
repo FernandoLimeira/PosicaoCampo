@@ -8,7 +8,15 @@
   a chuva é do setor (mesmo setor = mesmo volume; valores diferentes geram alerta de inconsistência).
 - Polo MS (RBR e PST): o local de medição é o par **seção + setor** do lançamento ("67614/1",
   exibido "Seção / Setor"): só dividem a chuva frentes no mesmo par. A chave passa a ser
-  ``<id da frente>@<setor>/<seção>`` e a fazenda vem da Base de Setores pelo par setor/seção.
+  ``<id da frente>@<seção>/<setor>`` (campos ``sector``/``section`` do lançamento, no formato da
+  Base de Setores) e a fazenda vem da Base de Setores pelo par.
+- Filtro por grupo de produção: cada local traz o grupo da frente; com um grupo escolhido, a tela e o
+  lançamento mostram só as frentes dele e o salvamento grava só elas (os outros grupos continuam), sem
+  deixar volumes diferentes no mesmo setor entre grupos.
+- Situação da frente (bolinha na tela): a do lançamento de Frentes e serviços do dia usado.
+- Frente removida de Frentes e serviços (item desativado) sai da chuva: não aparece na tela nem no
+  lançamento. Os lançamentos de chuva dela ficam na base e só contam no setor quando nenhuma frente
+  ativa lançou aquele setor no turno; relançar o turno não os apaga nem é bloqueado por eles.
 - Dados separados do CTT: tabela ``production_rain_records``.
 """
 from __future__ import annotations
@@ -19,6 +27,9 @@ from typing import Any
 
 from .field_rain import (
     ACCUMULATION_DAYS,
+    _shift_payload,
+    _volume,
+    current_shift_index,
     REPORT_UNIT_ORDER,
     RainScope,
     SECTION_UNITS,
@@ -30,7 +41,6 @@ from .field_rain import (
     shift_from_index,
 )
 from ..services.front_identifiers import natural_key
-
 
 
 def _key_parts(key: str) -> tuple[int | None, str]:
@@ -47,6 +57,7 @@ class ProductionRainScope(RainScope):
     empty_caption: str = "Sem lançamentos de frentes"
     source_phrase: str = "nos lançamentos de Frentes e serviços"
     empty_error: str = "não tem frentes lançadas em Frentes e serviços nos últimos 3 dias."
+    show_removed: bool = False
 
     def locations(self, conn, unit: str, reference: int) -> list[dict[str, Any]]:
         """Frentes ativas da unidade nos setores do lançamento do dia (ou o mais recente em 3 dias)."""
@@ -54,11 +65,16 @@ class ProductionRainScope(RainScope):
         start = (date.fromisoformat(reference_date) - timedelta(days=ACCUMULATION_DAYS)).isoformat()
         rows = conn.execute(
             """
-            SELECT e.service_front_id, f.name, e.work_date, e.sector, e.section
+            SELECT e.service_front_id, f.name, e.work_date, e.sector, e.section, e.status,
+                   s.name AS status_name, s.style_key
             FROM production_daily_entries e
             JOIN production_service_fronts f ON f.id = e.service_front_id
+            LEFT JOIN production_statuses s ON s.code = e.status
             JOIN production_service_front_units fu ON fu.service_front_id = f.id AND fu.unit_code = e.unit_code
+            LEFT JOIN production_user_items ui ON ui.id = e.user_item_id
             WHERE e.unit_code = ? AND e.work_date BETWEEN ? AND ? AND f.is_active = 1
+              -- Frente removida de Frentes e serviços (item desativado) sai da chuva.
+              AND (e.user_item_id IS NULL OR ui.is_active = 1)
             """,
             (unit, start, reference_date),
         ).fetchall()
@@ -78,7 +94,9 @@ class ProductionRainScope(RainScope):
             if pair:  # Polo MS: seção + setor identificam o local de medição.
                 sector = f"{sector}/{str(row['section'] or '').strip()}"
             key = f"{row['service_front_id']}@{sector}"
-            locations.setdefault(key, {"key": key, "label": str(row["name"] or "").strip(), "sector": sector, "status": None})
+            status = str(row["status_name"] or row["status"] or "").strip()
+            locations.setdefault(key, {"key": key, "label": str(row["name"] or "").strip(), "sector": sector,
+                                       "status": {"label": status, "group": row["style_key"] or "waiting"} if status else None})
         return sorted(locations.values(), key=lambda item: self.sort_key(item["key"], item["label"]))
 
     def labels(self, conn, unit: str, keys) -> dict[str, str]:
@@ -90,6 +108,20 @@ class ProductionRainScope(RainScope):
                 f"SELECT id, name FROM production_service_fronts WHERE id IN ({placeholders})", tuple(ids))}
         return {key: names.get(_key_parts(key)[0], "Frente removida") for key in keys}
 
+    def groups(self, conn) -> list[dict[str, Any]]:
+        return [{"id": row["id"], "name": row["name"]} for row in conn.execute(
+            "SELECT id, name FROM production_groups WHERE is_active = 1 ORDER BY position, name")]
+
+    def location_groups(self, conn, unit: str, keys) -> dict[str, int]:
+        ids = {front for front, _ in map(_key_parts, keys) if front is not None}
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        group_by_front = {row["id"]: row["group_id"] for row in conn.execute(
+            f"SELECT id, group_id FROM production_service_fronts WHERE id IN ({placeholders})", tuple(ids))}
+        return {key: group_by_front[front] for key in keys
+                if (front := _key_parts(key)[0]) is not None and front in group_by_front}
+
     def normalize_key(self, raw_key: str) -> str:
         return str(raw_key or "").strip()
 
@@ -98,6 +130,47 @@ class ProductionRainScope(RainScope):
 
 
 PRODUCTION_RAIN_SCOPE = ProductionRainScope()
+
+
+def record_entry_rain(conn, unit: str, front_id: int, sector: str, section: str, volume: Any,
+                      user_id: int, now: int) -> None:
+    """Chuva informada no "Adicionar frente" de Frentes e serviços: turno atual, setor da frente.
+
+    Mesma regra da tela da Chuva: o volume é do setor (Polo MS: par seção/setor), então não pode
+    divergir do que outra frente ativa já lançou no mesmo setor e turno. Grava ou substitui só o
+    lançamento desta frente nesse setor.
+    """
+    index = current_shift_index(now)
+    day, letter = shift_from_index(index)
+    try:
+        area = _clean_sector(sector)
+    except ValueError:
+        area = str(sector or "").strip()
+    if unit in SECTION_UNITS:
+        if not str(section or "").strip():
+            raise ValueError(f"Informe a seção do setor {area} para lançar a chuva.")
+        area = f"{area}/{str(section).strip()}"
+    key = f"{front_id}@{area}"
+    label = area.replace("/", " / ")
+    mm = _volume(volume, f"setor {label}")
+    current = {item["key"] for item in PRODUCTION_RAIN_SCOPE.locations(conn, unit, index)}
+    for row in conn.execute(
+        """SELECT location_key, volume_mm FROM production_rain_records
+           WHERE unit_code = ? AND work_date = ? AND shift = ? AND sector = ? COLLATE NOCASE AND location_key <> ?""",
+        (unit, day, letter, area, key),
+    ):
+        if row["location_key"] in current and float(row["volume_mm"]) != mm:
+            raise ValueError(f"O setor {label} já tem {float(row['volume_mm']):g} mm no turno {_shift_payload(index)['label']} "
+                             "lançados por outra frente. A chuva é do setor: informe o mesmo volume.")
+    conn.execute(
+        """INSERT INTO production_rain_records
+           (unit_code, work_date, shift, location_key, sector, volume_mm, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(unit_code, work_date, shift, location_key) DO UPDATE SET
+               sector = excluded.sector, volume_mm = excluded.volume_mm,
+               updated_by = excluded.updated_by, updated_at = excluded.updated_at""",
+        (unit, day, letter, key, area, mm, user_id, now),
+    )
 
 
 def production_rain_board(unit: Any, work_date: Any = None, shift: Any = None, *, now=None) -> dict[str, Any]:

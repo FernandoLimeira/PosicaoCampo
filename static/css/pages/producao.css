@@ -157,6 +157,8 @@
 .production-entry-unit-context strong { color: #243a41; font-size: 12px; }
 .production-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 12px; }
 .production-location-grid { grid-template-columns: minmax(110px, .72fr) minmax(120px, .72fr) minmax(220px, 1.56fr); }
+/* Chuva opcional do setor (turno atual) no Adicionar frente. */
+.production-rain-field { max-width: 220px; }
 .production-sector-rows { display: grid; gap: 10px; }
 .production-sector-row { display: grid; min-width: 0; gap: 6px; }
 .production-sector-row + .production-sector-row { border-top: 1px solid var(--line); padding-top: 10px; }
@@ -1670,3 +1672,6 @@ button.fert-tractor:focus-visible { outline: 2px solid var(--status-ok); outline
   .fert-plan-form .fert-grid.is-base { grid-template-columns: minmax(0, 1fr); }
   .fert-plan-form .fert-grid.is-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Planilha: chuva opcional do setor no turno atual. */
+.production-sheet-table td.production-sheet-rain-cell { width: 92px; }

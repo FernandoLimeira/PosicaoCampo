@@ -544,6 +544,7 @@
                 <th>Status</th>
                 <th>Operação</th>
                 <th>Observação</th>
+                <th title="Opcional: chuva do setor no turno atual (Chuva da Produção)">Chuva (mm)</th>
                 <th scope="col">Ações</th>
               </tr>
             </thead>
@@ -673,6 +674,10 @@
                   <input id="production-farm-input" data-sector-field="farm" type="text" maxlength="160" autocomplete="off" placeholder="Nome da fazenda" />
                 </label>
               </div>
+              <label class="field production-rain-field" for="production-rain-input" title="Opcional: grava a chuva do setor no turno atual (Chuva da Produção)">
+                <span>Chuva no turno atual (mm)</span>
+                <input id="production-rain-input" data-sector-field="rain" type="text" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Opcional" />
+              </label>
               <div class="field production-entry-operations-field">
                 <span>Operações do setor</span>
                 <div class="production-sheet-operations" data-entry-operation-inputs></div>

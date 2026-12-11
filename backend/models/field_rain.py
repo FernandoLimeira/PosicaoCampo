@@ -199,6 +199,9 @@ class RainScope:
     empty_caption: str = "Safra encerrada"
     source_phrase: str = "na Posição de Campo"
     empty_error: str = "está em entressafra: não há frentes na Posição de Campo."
+    # Locais que saíram (CTT: frente fora da Posição de Campo) continuam no quadro e no lançamento.
+    # Produção: frente removida de Frentes e serviços some da chuva; os lançamentos ficam na base.
+    show_removed: bool = True
 
     def locations(self, conn, unit: str, reference: int) -> list[dict[str, Any]]:
         """Locais atuais: frentes da Posição de Campo (``key``, ``label``, ``sector``, ``status``).
@@ -225,6 +228,14 @@ class RainScope:
 
     def labels(self, conn, unit: str, keys) -> dict[str, str]:
         return {key: location_label(unit, key) for key in keys}
+
+    def groups(self, conn) -> list[dict[str, Any]]:
+        """Grupos para o filtro da tela (Produção: grupos de produção). CTT: sem filtro."""
+        return []
+
+    def location_groups(self, conn, unit: str, keys) -> dict[str, int]:
+        """Grupo de cada local (chave → id do grupo). CTT: sem grupos."""
+        return {}
 
     def normalize_key(self, raw_key: str) -> str:
         return MILL_KEY if raw_key == MILL_KEY and self.has_mill else position_front_key(raw_key)
@@ -409,6 +420,16 @@ def _same_area(recorded: str, current: str) -> bool:
     return recorded == current or ("/" not in recorded and "/" in current and current.partition("/")[0] == recorded)
 
 
+def _group_filter(value: Any) -> int | None:
+    """Grupo do lançamento (Produção): vazio = todos os grupos (turno inteiro)."""
+    if value in (None, "", "all"):
+        return None
+    text = str(value).strip()
+    if not text.isdecimal():
+        raise ValueError("Grupo inválido.")
+    return int(text)
+
+
 def _missing_sections(current: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [{"label": item["label"], "sector": item["sector"]} for item in current if item.get("missing_section")]
 
@@ -441,22 +462,27 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     pair_mode = scope.area(unit) == "setor/seção"
     if pair_mode:
         own = _legacy_pairs(own, current)
+    current_keys = {item["key"] for item in current}
     by_key: dict[str, list[dict[str, Any]]] = {}
     # Chuva por setor e turno (o volume pertence ao setor); dois locais no mesmo setor: o maior volume.
     sector_volumes: dict[tuple[str, int], float] = {}
+    removed_volumes: dict[tuple[str, int], float] = {}
     for record in own:
         by_key.setdefault(record["key"], []).append(record)
         if record["sector"] and record["key"] != MILL_KEY:  # A Usina não divide chuva com frentes.
             slot = (record["sector"].casefold(), record["index"])
-            sector_volumes[slot] = max(sector_volumes.get(slot, 0.0), record["volume"])
+            # Produção: lançamento de frente removida só vale no setor quando nenhuma frente ativa lançou.
+            target = sector_volumes if scope.show_removed or record["key"] in current_keys else removed_volumes
+            target[slot] = max(target.get(slot, 0.0), record["volume"])
+    for slot, volume in removed_volumes.items():
+        sector_volumes.setdefault(slot, volume)
     launched = sorted({record["index"] for record in own})
-    current_keys = {item["key"] for item in current}
     labels = {item["key"]: item["label"] for item in current}
     labels.update(scope.labels(conn, unit, [key for key in by_key if key not in labels]))
     # No quadro da tela entram também os locais que saíram (Posição de Campo ou lançamentos da
     # Produção) e têm chuva na janela; no informativo, somente os atuais.
     recorded_only = sorted((key for key in by_key if key != MILL_KEY and key not in current_keys),
-                           key=lambda key: scope.sort_key(key, labels.get(key, ""))) if include_recorded else []
+                           key=lambda key: scope.sort_key(key, labels.get(key, ""))) if include_recorded and scope.show_removed else []
     # Sem nenhum local atual (CTT: nenhuma frente na Posição de Campo), a unidade fica sem quadro.
     off_season = not current
     common = {"sector_volumes": sector_volumes, "launched": set(launched), "farms": farms, "window": window,
@@ -475,6 +501,9 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
                                      sector=max(by_key[key], key=lambda entry: entry["index"])["sector"],
                                      entries=by_key[key], is_mill=False, in_position=False, **common)
                       for key in recorded_only]
+    group_of = scope.location_groups(conn, unit, [item["key"] for item in locations])
+    for item in locations:
+        item["group"] = group_of.get(item["key"])
     last = max(own, key=lambda record: (record["updated_at"], record["index"]), default=None)
     # Último lançamento do dia de referência (legenda "Turnos de 10/12 até 15h00 (turno B)").
     day = [record for record in own if record["index"] in columns]
@@ -483,6 +512,7 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
         "code": unit,
         "name": UNIT_DEFINITIONS[unit]["name"],
         "area_label": AREA_LABELS[scope.area(unit)],
+        "groups": scope.groups(conn),
         "title": unit_title(unit),
         "off_season": off_season,
         "empty_title": scope.empty_title,
@@ -493,7 +523,8 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
         "missing_sections": [] if off_season else _missing_sections(current),
         # Polo MS: lançamentos antigos (só com a seção) não entram na checagem: eram de antes do setor.
         "inconsistencies": _inconsistencies([record for record in own
-                                             if not pair_mode or ("/" in record["sector"] and not record.get("legacy"))],
+                                             if (not pair_mode or ("/" in record["sector"] and not record.get("legacy")))
+                                             and (scope.show_removed or record["key"] in current_keys)],
                                             {**labels, MILL_KEY: "Usina"}),
         "launched": [_shift_payload(index) for index in launched],
         "last_update": {"at": last["updated_at"], "by": last["updated_by"], **_shift_payload(last["index"])} if last else None,
@@ -572,6 +603,12 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
         )}
         labels = {item["key"]: item["label"] for item in current}
         labels.update(scope.labels(conn, unit, [key for key in recorded if key not in labels and key != MILL_KEY]))
+        group_of = scope.location_groups(conn, unit, [*(item["key"] for item in current), *recorded])
+        group_options = scope.groups(conn)
+    # Volume já lançado no setor por outra frente (ex.: outro grupo): sugestão para manter o mesmo valor.
+    current_form_keys = {item["key"] for item in current}
+    sector_recorded = {str(row["sector"]).casefold(): float(row["volume_mm"]) for key, row in recorded.items()
+                       if key != MILL_KEY and row["sector"] and (scope.show_removed or key in current_form_keys)}
 
     def location(key: str, sector: str, *, is_mill: bool, in_position: bool) -> dict[str, Any]:
         row = recorded.get(key)
@@ -584,6 +621,8 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
             "key": key, "label": "Usina" if is_mill else labels.get(key, key), "sector": sector or "",
             "farm": _mill_farm(unit) if is_mill else farms.get((sector or "").casefold(), ""),
             "volume": float(row["volume_mm"]) if row is not None else None,
+            "sector_volume": None if is_mill or row is not None else sector_recorded.get((sector or "").casefold()),
+            "group": group_of.get(key),
             "is_mill": is_mill, "in_position": in_position,
         }
 
@@ -593,9 +632,10 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
         if scope.has_mill:
             locations.append(location(MILL_KEY, "", is_mill=True, in_position=True))
         locations += [location(item["key"], item["sector"], is_mill=False, in_position=True) for item in current]
-        locations += [location(key, recorded[key]["sector"], is_mill=False, in_position=False)
-                      for key in sorted(set(recorded) - current_keys - {MILL_KEY},
-                                        key=lambda key: scope.sort_key(key, labels.get(key, "")))]
+        if scope.show_removed:
+            locations += [location(key, recorded[key]["sector"], is_mill=False, in_position=False)
+                          for key in sorted(set(recorded) - current_keys - {MILL_KEY},
+                                            key=lambda key: scope.sort_key(key, labels.get(key, "")))]
     if not current:
         locations = []  # Sem locais atuais: sem lançamento (entressafra / sem frentes lançadas).
     last = max(recorded.values(), key=lambda row: row["updated_at"], default=None)
@@ -609,6 +649,7 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
         "off_season": not locations,
         "empty_text": scope.empty_text,
         "missing_sections": _missing_sections(current) if locations else [],
+        "groups": group_options,
         "locations": locations,
         "updated_at": int(last["updated_at"]) if last is not None else None,
         "updated_by": (last["updated_by_name"] or "-") if last is not None else None,
@@ -630,15 +671,18 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
         raise ValueError("Informe o volume de chuva dos locais.")
     if len(volumes) > MAX_LOCATIONS:
         raise ValueError("Locais de medição demais no lançamento.")
+    group = _group_filter(payload.get("group"))
 
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
         current = {item["key"]: item for item in scope.locations(conn, unit, index)}
-        recorded = {row["location_key"]: row["sector"] or "" for row in conn.execute(
-            f"SELECT location_key, sector FROM {scope.table} WHERE unit_code = ? AND work_date = ? AND shift = ?",
+        recorded_rows = {row["location_key"]: row for row in conn.execute(
+            f"""SELECT location_key, sector, volume_mm, updated_by, updated_at FROM {scope.table}
+               WHERE unit_code = ? AND work_date = ? AND shift = ?""",
             (unit, day, letter),
         )}
+        recorded = {key: row["sector"] or "" for key, row in recorded_rows.items()}
         if not current:
             raise ValueError(f"{unit} {scope.empty_error}")
         missing_sections = _missing_sections(list(current.values()))
@@ -649,12 +693,28 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
         labels = {key: item["label"] for key, item in current.items()}
         labels.update(scope.labels(conn, unit, [key for key in recorded if key not in labels and key != MILL_KEY]))
         labels[MILL_KEY] = "Usina"
-        expected = {*current, *recorded} | ({MILL_KEY} if scope.has_mill else set())
+        expected = ({*current, *recorded} if scope.show_removed else set(current)) | ({MILL_KEY} if scope.has_mill else set())
+        kept: list[tuple] = []
+        partial = group is not None or not scope.show_removed
+        if group is not None:
+            # Cada analista lança o seu grupo: só as frentes do grupo; as dos outros grupos continuam.
+            group_of = scope.location_groups(conn, unit, expected)
+            expected = {key for key in expected if group_of.get(key) == group}
+            if not expected:
+                raise ValueError("Nenhuma frente deste grupo nos lançamentos da unidade. Reabra o lançamento.")
+
+        if partial:
+            # Os outros lançamentos do turno continuam; na conferência do setor entram só os de locais
+            # atuais (frente removida não bloqueia: o lançamento dela fica na base).
+            kept = [(unit, day, letter, key, row["sector"] or "", float(row["volume_mm"]), row["updated_by"], row["updated_at"])
+                    for key, row in recorded_rows.items() if key not in expected and key in current]
         rows: dict[str, tuple] = {}
         for raw_key, raw_volume in volumes.items():
             key = scope.normalize_key(str(raw_key))
             label = labels.get(key) or (location_label(unit, key) if key else str(raw_key))
             if key not in expected:
+                if group is not None and (key in current or key in recorded):
+                    raise ValueError(f"{label} não é do grupo selecionado. Reabra o lançamento.")
                 raise ValueError(f"{label} não está {scope.source_phrase} de {unit}. Reabra o lançamento.")
             if key in rows:
                 raise ValueError(f"{label} está repetida no lançamento.")
@@ -666,9 +726,10 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
                 sector = recorded[key]  # Local que saiu: mantém o setor lançado.
             rows[key] = (unit, day, letter, key, sector, _volume(raw_volume, label), user_id, timestamp)
         # A chuva é do setor: locais no mesmo setor e turno precisam ter o mesmo volume.
+        # Com grupo, entram na conferência os volumes já gravados pelos outros grupos no mesmo setor.
         by_sector: dict[str, list[tuple]] = {}
-        for row in rows.values():
-            if row[4]:
+        for row in [*rows.values(), *kept]:
+            if row[4] and row[3] != MILL_KEY:
                 by_sector.setdefault(row[4].casefold(), []).append(row)
         divergent = [items for items in by_sector.values() if len({item[5] for item in items}) > 1]
         if divergent:
@@ -682,8 +743,13 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
         if missing:
             names = ", ".join(labels.get(key, key) for key in missing)
             raise ValueError(f"Faltou o volume de: {names}. Reabra o lançamento para ver os locais atuais.")
-        conn.execute(f"DELETE FROM {scope.table} WHERE unit_code = ? AND work_date = ? AND shift = ?",
-                     (unit, day, letter))
+        if not partial:
+            conn.execute(f"DELETE FROM {scope.table} WHERE unit_code = ? AND work_date = ? AND shift = ?",
+                         (unit, day, letter))
+        else:
+            conn.executemany(
+                f"DELETE FROM {scope.table} WHERE unit_code = ? AND work_date = ? AND shift = ? AND location_key = ?",
+                [(unit, day, letter, key) for key in expected])
         conn.executemany(
             f"""INSERT INTO {scope.table}
                (unit_code, work_date, shift, location_key, sector, volume_mm, updated_by, updated_at)

@@ -11,6 +11,11 @@ na Emissão Global ("Emitir Chuva CTT").
 - A **Usina** é um local fixo de cada unidade ("Cocal <unidade>"), **sem setor** (nem no popup, nem
   na imagem). A chuva da Usina é sempre a dos lançamentos da própria Usina, inclusive os antigos
   gravados com algum setor, e não é dividida com frentes.
+- Setor sem fazenda na Base de Setores: o aviso (tela e popup de lançamento) tem o botão "Cadastrar
+  setor", que abre um popup pequeno e grava direto na Base de Setores (`POST /api/sector-base`,
+  permissão de edição de Cadastro de Setores; sem ela, o botão leva à página de setores). Polo SP:
+  setor pronto, seção opcional e fazenda; Polo MS: seção e setor prontos e fazenda. Ao salvar, a tela
+  e o popup de lançamento são atualizados sem perder os volumes digitados.
 - Em branco = 0 mm. Relançar o mesmo turno substitui o lançamento anterior.
 - Não é possível lançar turno que ainda não começou. Limite de 500 mm por local e turno.
 
@@ -64,6 +69,20 @@ na Emissão Global ("Emitir Chuva CTT").
 
 Mesmo motor e mesmas regras da Chuva CTT (`RainScope` em `backend/models/field_rain.py`), com dados
 separados (`production_rain_records`) e sem Usina.
+- Filtro **Grupo** (ao lado do Turno, só na Produção): Todos ou um grupo de produção. Com um grupo,
+  a tela e o lançamento mostram só as frentes dele e o salvamento grava só elas (os outros grupos do
+  turno continuam); cada analista lança o seu grupo. Setor com volume já lançado por outro grupo vem
+  preenchido no popup e não aceita valor diferente. A escolha fica lembrada no navegador. As imagens
+  continuam com todas as frentes.
+- Situação da frente (bolinha): a do lançamento de Frentes e serviços.
+- Frente removida em Frentes e serviços (item desativado) sai da chuva: não aparece na tela nem no
+  lançamento. Os lançamentos de chuva dela ficam na base; só contam no setor quando nenhuma frente
+  ativa lançou aquele setor no turno, e relançar o turno não os apaga nem é bloqueado por eles.
+- Chuva em Frentes e serviços: a planilha ("Adicionar frente") tem a coluna **Chuva (mm)** e o
+  popup de frente o campo **Chuva no turno atual (mm)**. Opcional (em branco não lança), grava no
+  turno atual, no setor da linha (Polo MS: par seção/setor), para quem preenche frentes. Mesma regra
+  do setor: não aceita valor diferente do que outra frente ativa já lançou no setor e turno. Só para
+  as frentes do dia do turno atual (`record_entry_rain` em `models/production_rain.py`).
 
 - Menu Produção Agrícola, abaixo de Frentes e serviços. Área `production_rain` (Consultar/Editar) na
   tela de Usuários; começa negada e respeita as unidades liberadas na Produção Agrícola.

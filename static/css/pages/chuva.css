@@ -22,6 +22,7 @@
 .rain-reference .field + .field { margin-top: 0; }
 .rain-reference input { width: 150px; }
 .rain-reference select { width: 70px; }
+.rain-reference select#rain-group-filter { width: 180px; max-width: 100%; }
 
 /* Resumo */
 .rain-summary {
@@ -153,6 +154,24 @@
 
 /* Popup de lançamento */
 .rain-launch-modal { width: min(820px, 100%); }
+
+/* Cadastro rápido de setor (acima do popup de lançamento). */
+.rain-sector-backdrop { z-index: 1010; }
+.rain-sector-modal { width: min(520px, 100%); }
+.rain-sector-form .modal-footer { justify-content: flex-end; }
+.rain-sector-body { display: grid; gap: 12px; padding: 18px 20px; max-height: 60vh; overflow-y: auto; }
+.rain-sector-hint { margin: 0; color: #5b6b70; font-size: 12.5px; }
+.rain-sector-rows { display: grid; gap: 10px; }
+.rain-sector-item { margin: 0; padding: 10px 12px 12px; border: 1px solid #dfe7e4; border-radius: 8px; }
+.rain-sector-item legend { padding: 0 6px; color: #304d55; font-size: 12px; font-weight: 800; }
+.rain-sector-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.rain-sector-fields .field { min-width: 0; }
+.rain-sector-fields .field input { width: 100%; }
+.rain-sector-code { display: grid; gap: 4px; min-width: 64px; }
+.rain-sector-code span { color: #697479; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.rain-sector-code strong { color: #1f3a42; font-size: 15px; line-height: 34px; }
+.rain-sector-fields label.field:not(.rain-sector-farm) { flex: 0 1 110px; }
+.rain-sector-farm { flex: 1 1 200px; }
 .rain-launch-form .modal-footer { justify-content: flex-end; }
 
 .rain-launch-form {
@@ -285,6 +304,7 @@
 .rain-status.is-active { background: #2e8b6e; }
 .rain-status.is-wet { background: #c99a2e; }
 .rain-status.is-stopped { background: #c4454f; }
+.rain-status.is-waiting { background: #7d8f96; }
 .rain-status.is-mill { border-radius: 2px; background: #22474e; }
 
 .rain-pill {
