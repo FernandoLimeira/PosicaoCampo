@@ -406,18 +406,20 @@ function rainStatusDot(location) {
   return `<span class="rain-status is-${escapeHtml(location.status.group)}" title="${label}" aria-label="Situação: ${label}" role="img"></span>`;
 }
 
+function rainDayShiftClass(group, shift) {
+  return group.tint && `${group.tint} rain-turn-${shift.shift.toLowerCase()}`;
+}
+
 function rainLocationRowHtml(location, groups, referenceColumn) {
   const classes = ['rain-row', location.is_mill ? 'rain-row-mill' : '', location.in_position ? '' : 'rain-row-removed']
     .filter(Boolean).join(' ');
   const values = location.window_values || [];
   const shifts = rainRenderedBoard?.window?.shifts || [];
   const sector = location.point_type ? '' : location.sector;
-  const dayStartClass = IS_PRODUCTION_RAIN ? 'rain-day-start' : '';
-  const dayTotalClass = IS_PRODUCTION_RAIN ? 'rain-day-total rain-day-start' : 'rain-day-total';
   const cells = groups.map(group => (rainExpandedDays.has(group.date)
-    ? group.indexes.map((index, column) => rainValueCell(values[index], index === referenceColumn, column === 0 ? dayStartClass : '', 'shift',
+    ? group.indexes.map(index => rainValueCell(values[index], index === referenceColumn, rainDayShiftClass(group, shifts[index]), 'shift',
       rainCellIssues(sector, [shifts[index]?.label]))).join('')
-    : rainValueCell(rainDayTotal(values, group.indexes), group.indexes.includes(referenceColumn), dayTotalClass, 'day',
+    : rainValueCell(rainDayTotal(values, group.indexes), group.indexes.includes(referenceColumn), ['rain-day-total', group.tint].filter(Boolean).join(' '), 'day',
       rainCellIssues(sector, group.indexes.map(index => shifts[index]?.label))))).join('');
   return `
     <tr class="${classes}">
@@ -448,15 +450,15 @@ function rainDayHeaderHtml(group) {
   const label = rainDayMonth(group.date);
   const button = `<button type="button" class="rain-day-toggle" data-rain-day="${escapeHtml(group.date)}" aria-expanded="${open}"
     title="${open ? 'Mostrar só o total do dia' : 'Mostrar os turnos do dia'}">${escapeHtml(label)}<span aria-hidden="true">${open ? '▾' : '▸'}</span></button>`;
+  const classes = ['rain-day', open ? '' : 'rain-day-collapsed', group.tint].filter(Boolean).join(' ');
   return open
-    ? `<th colspan="${group.indexes.length}" scope="colgroup" class="rain-day">${button}</th>`
-    : `<th rowspan="2" scope="col" class="rain-day rain-day-collapsed">${button}<small>Dia</small></th>`;
+    ? `<th colspan="${group.indexes.length}" scope="colgroup" class="${classes}">${button}</th>`
+    : `<th rowspan="2" scope="col" class="${classes}">${button}<small>Dia</small></th>`;
 }
 
 // Cabeçalho do turno: turno ainda sem lançamento ganha o selo "não lançado" ("–" ≠ "0").
-function rainShiftHeaderHtml(shift, reference, launched, dayStart = false) {
-  const classes = [reference ? 'rain-col-reference' : '', launched ? '' : 'is-missing',
-    dayStart ? 'rain-day-start' : ''].filter(Boolean).join(' ');
+function rainShiftHeaderHtml(shift, reference, launched, tint) {
+  const classes = [reference ? 'rain-col-reference' : '', launched ? '' : 'is-missing', tint].filter(Boolean).join(' ');
   return `<th scope="col"${classes ? ` class="${classes}"` : ''}${launched ? '' : ' title="Turno ainda não lançado"'}>T${escapeHtml(shift.shift)}${launched ? '' : '<small class="rain-missing">não lançado</small>'}</th>`;
 }
 
@@ -486,9 +488,14 @@ function renderRainBoard(data) {
     rainInconsistencyIndex.set(key, [...(rainInconsistencyIndex.get(key) || []), item]);
   });
   const groups = rainDayGroups(shifts);
+  if (IS_PRODUCTION_RAIN) {
+    groups.forEach((group, index) => {
+      group.tint = group.date === data.reference.date ? 'rain-day-reference' : `rain-day-tone-${index % 3}`;
+    });
+  }
   const shiftHeaders = groups.filter(group => rainExpandedDays.has(group.date))
-    .flatMap(group => group.indexes.map((index, column) => rainShiftHeaderHtml(shifts[index],
-      index === referenceColumn, launched.has(shifts[index].label), IS_PRODUCTION_RAIN && column === 0)));
+    .flatMap(group => group.indexes.map(index => rainShiftHeaderHtml(shifts[index],
+      index === referenceColumn, launched.has(shifts[index].label), rainDayShiftClass(group, shifts[index]))));
   board.innerHTML = `
     <table class="rain-table${IS_PRODUCTION_RAIN ? ' rain-table--production' : ''}">
       <thead>

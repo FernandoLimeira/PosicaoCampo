@@ -419,10 +419,18 @@
 .production-sheet-link:hover { text-decoration: underline; }
 
 .production-sheet-table-wrap { overflow-x: auto; padding: 0 14px 14px; }
-.production-sheet-table { width: 100%; min-width: 980px; border-collapse: separate; border-spacing: 0 6px; }
+.production-sheet-table { width: 100%; min-width: 980px; table-layout: fixed; border-collapse: separate; border-spacing: 0 6px; }
+.production-sheet-table.shows-section { min-width: 1060px; }
 .production-sheet-table thead th { padding: 11px 8px; background: var(--data-header); color: #fff; font-size: 12px; font-weight: 600; text-align: center; }
 .production-sheet-table thead th:first-child { border-radius: 8px 0 0 0; }
 .production-sheet-table thead th:last-child { border-radius: 0 8px 0 0; }
+.production-sheet-front-col { width: 18%; }
+.production-sheet-table th.production-sheet-section-cell { width: 80px; }
+.production-sheet-sector-col { width: 11%; }
+.production-sheet-status-col { width: 14%; }
+.production-sheet-operation-col { width: 19%; }
+.production-sheet-rain-col { width: 92px; }
+.production-sheet-actions-col { width: 124px; }
 .production-sheet-table td { padding: 4px 5px; vertical-align: middle; background: #fff; border-bottom: 1px solid #edf2ef; }
 .production-sheet-table input, .production-sheet-table select {
   width: 100%; min-height: 40px; padding: 0 10px;
@@ -430,11 +438,7 @@
   color: #252f34; font: inherit; font-size: 13px;
 }
 .production-sheet-table input:focus-visible, .production-sheet-table select:focus-visible { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(61, 105, 118, .15); }
-.production-sheet-table td:nth-child(1) { width: 19%; }
-.production-sheet-table td:nth-child(2), .production-sheet-table td:nth-child(3) { width: 9%; }
-.production-sheet-table td:nth-child(4) { width: 16%; }
-.production-sheet-table td:nth-child(5) { width: 19%; }
-.production-sheet-table td:last-child { width: 114px; text-align: center; }
+.production-sheet-table td:last-child { text-align: center; }
 .production-sheet-row-actions { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .production-sheet-update { min-height: 30px; padding: 0 9px; font-size: 12px; white-space: nowrap; }
 .production-sheet-update:disabled { opacity: .65; cursor: default; }
@@ -462,14 +466,12 @@
 .production-sheet-table tr.is-removed td { background: #fff7f8; }
 .production-sheet-table tr.is-removed :is(input, select) { text-decoration: line-through; opacity: .55; }
 
-.production-sheet-footer { display: grid; grid-template-columns: auto 1fr auto; align-items: center; }
-.production-sheet-footer > p { margin: 0; color: #5d6a71; font-size: 11px; text-align: center; }
-.production-sheet-footer a.modal-button { display: inline-flex; align-items: center; text-decoration: none; }
+.production-sheet-footer { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+.production-sheet-footer > p { margin: 0; color: #5d6a71; font-size: 11px; text-align: left; }
 
 @media (max-width: 760px) {
   .production-sheet-body { padding: 10px; }
   .production-sheet-footer { grid-template-columns: 1fr; }
-  .production-sheet-footer > p { text-align: left; }
   .production-sheet-toolbar-actions { width: 100%; justify-content: space-between; }
 }
 
@@ -567,7 +569,6 @@
 .production-rain-points-table td:first-child { font-weight: 700; overflow-wrap: anywhere; }
 .production-rain-points-table th:last-child, .production-rain-points-table td:last-child { text-align: right; }
 .production-rain-points-table tbody tr:last-child td { border-bottom: 0; }
-#production-sheet-rain-points { margin-top: 14px; }
 .catalog-new[hidden] { display: none; }
 .catalog-responsibility-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .catalog-responsibility-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 10px 22px; background: var(--data-alternate); border-bottom: 1px solid var(--data-border); }
@@ -737,8 +738,6 @@
 .production-sheet-operations .production-sheet-op-add { flex: 0 0 30px; width: 30px; height: 30px; }
 .production-sheet-operations .production-sheet-operation { flex: 0 1 68px; min-width: 58px; }
 .production-sheet-operations .production-sheet-operation:has(.production-sheet-op-remove) { flex-basis: 92px; }
-.production-sheet-table td:nth-child(5) { width: 23%; }
-.production-sheet-table td:nth-child(6) { width: auto; }
 
 /* Coluna Seção do popup só no Polo MS (PST e RBR). */
 .production-sheet-table:not(.shows-section) .production-sheet-section-cell { display: none; }
@@ -1691,6 +1690,3 @@ button.fert-tractor:focus-visible { outline: 2px solid var(--status-ok); outline
   .fert-plan-form .fert-grid.is-base { grid-template-columns: minmax(0, 1fr); }
   .fert-plan-form .fert-grid.is-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
-/* Planilha: chuva opcional do setor no turno atual. */
-.production-sheet-table td.production-sheet-rain-cell { width: 92px; }

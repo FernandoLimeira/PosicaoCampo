@@ -556,14 +556,14 @@
           <table class="production-sheet-table">
             <thead>
               <tr>
-                <th>Frente</th>
-                <th class="production-sheet-section-cell">Seção</th>
-                <th>Setor</th>
-                <th>Status</th>
-                <th>Operação</th>
-                <th>Observação</th>
-                <th title="Opcional: chuva do setor no turno atual (Chuva da Produção)">Chuva (mm)</th>
-                <th scope="col">Ações</th>
+                <th scope="col" class="production-sheet-front-col">Frente</th>
+                <th scope="col" class="production-sheet-section-cell">Seção</th>
+                <th scope="col" class="production-sheet-sector-col">Setor</th>
+                <th scope="col" class="production-sheet-status-col">Status</th>
+                <th scope="col" class="production-sheet-operation-col">Operação</th>
+                <th scope="col">Observação</th>
+                <th scope="col" class="production-sheet-rain-col" title="Opcional: chuva do setor no turno atual (Chuva da Produção)">Chuva (mm)</th>
+                <th scope="col" class="production-sheet-actions-col">Ações</th>
               </tr>
             </thead>
             <tbody id="production-sheet-rows"></tbody>
@@ -572,19 +572,8 @@
           <p id="production-sheet-empty" class="production-empty" hidden>Nenhuma frente nesta unidade. Use “Adicionar frente”.</p>
         </div>
       </div>
-      {% if 'production_rain' in production_areas %}
-      <section id="production-sheet-rain-points" class="production-sheet-card" aria-labelledby="production-sheet-rain-title">
-        <header class="catalog-section-header"><h2 id="production-sheet-rain-title">Pontos fixos de chuva</h2></header>
-        <p id="production-sheet-rain-state" class="production-empty" role="status" hidden></p>
-        <table id="production-sheet-rain-table" class="data-table production-rain-points-table" aria-labelledby="production-sheet-rain-title" hidden>
-          <thead><tr><th scope="col">Ponto fixo</th><th scope="col">Chuva no turno atual (mm)</th></tr></thead>
-          <tbody id="production-sheet-rain-rows"></tbody>
-        </table>
-      </section>
-      {% endif %}
     </div>
     <footer class="modal-footer production-sheet-footer">
-      {% if user.module_access.dashboard.view %}<a id="production-sheet-field-link" class="modal-button secondary" href="/">Posição de Campo</a>{% else %}<span></span>{% endif %}
       <p id="production-sheet-status" aria-live="polite">Revise antes de salvar.</p>
       <div class="modal-footer-actions">
         <button id="production-sheet-save" class="modal-button save" type="button">Salvar</button>

@@ -425,7 +425,11 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertRegex(menu, r'href="/producao/chuva"[^>]*aria-current="page"')
         self.assertIn('id="emit-global-production-rain"', self.request("/emitir-posicao-global", user=self.admin)["body"])
         production = self.request("/producao", user=self.admin)["body"]
-        self.assertIn('id="production-sheet-rain-points"', production)
+        sheet = production.split('id="production-sheet-modal"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('id="production-sheet-rows"', sheet)
+        self.assertIn('Chuva (mm)', sheet)
+        self.assertNotIn('Pontos fixos de chuva', sheet)
+        self.assertNotIn('Posição de Campo', sheet)
         self.assertNotIn('id="rain-points-table"', production)
 
         # Área nova começa negada, mesmo para quem já tem a Produção Agrícola.
@@ -433,7 +437,6 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertEqual(self.request("/producao/chuva", user=denied)["status"], 403)
         self.assertEqual(self.request("/api/production-rain", user=denied, query="unit=NRD")["status"], 403)
         self.assertNotIn('id="emit-global-production-rain"', self.request("/emitir-posicao-global", user=denied)["body"])
-        self.assertNotIn('id="production-sheet-rain-points"', self.request("/producao", user=denied)["body"])
 
         viewer = self.production_user("Consulta Chuva", {"view": True, "edit": False})
         page = self.request("/producao/chuva", user=viewer)

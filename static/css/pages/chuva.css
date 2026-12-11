@@ -315,21 +315,28 @@
 .rain-table tbody .rain-value.rain-col-reference { background: #f3f9ef; }
 .rain-table tbody .rain-acc { background: #f3f9ef; }
 
-/* Produção: limites entre dias, guias entre turnos e faixas para conferir cada linha. */
-.rain-table--production thead .rain-day { background: var(--data-alternate); }
-.rain-table--production :is(thead .rain-day, .rain-day-start, .rain-col-acc, .rain-acc) {
-  border-left: 2px solid var(--control-border);
+/* Produção: tonalidade por dia, intensidade por turno e alternância das linhas. */
+.rain-table--production thead, .rain-table--production tbody tr:nth-child(even) { --rain-row-surface: var(--data-alternate); }
+.rain-table--production tbody tr:hover { --rain-row-surface: var(--data-hover); }
+.rain-table--production .rain-day-tone-0 { --rain-accent: #57a0d2; }
+.rain-table--production .rain-day-tone-1 { --rain-accent: #9b7ac8; }
+.rain-table--production .rain-day-tone-2 { --rain-accent: #42a093; }
+.rain-table--production .rain-day-reference,
+.rain-table--production :is(.rain-col-acc, .rain-acc) { --rain-accent: #7aa363; }
+.rain-table--production .rain-day { --rain-tint: 28%; }
+.rain-table--production .rain-day-total { --rain-tint: 15%; }
+.rain-table--production .rain-turn-a { --rain-tint: 9%; }
+.rain-table--production .rain-turn-b { --rain-tint: 16%; }
+.rain-table--production .rain-turn-c { --rain-tint: 23%; }
+.rain-table--production :is(.rain-col-acc, .rain-acc) { --rain-tint: 19%; }
+.rain-table--production .rain-col-reference { --rain-tint: 34%; }
+.rain-table.rain-table--production :is(thead, tbody) :is(th, td) { border: 0; }
+.rain-table.rain-table--production :is(thead, tbody) :is(th, td):not(.is-inconsistent) {
+  background: color-mix(in srgb, var(--rain-row-surface, var(--data-surface)), var(--rain-accent, transparent) var(--rain-tint, 0%));
 }
-.rain-table--production :is(.rain-shift-row th, .rain-value):not(.rain-day-start) {
-  border-left: 1px solid var(--data-border);
-}
-.rain-table--production tbody :is(th, td) { border-bottom-color: var(--data-border); }
-.rain-table--production tbody tr:nth-child(even) > :not(.rain-col-reference, .rain-acc, .is-inconsistent) {
-  background: var(--data-alternate);
-}
-.rain-table--production tbody tr:hover > :not(.rain-col-reference, .rain-acc, .is-inconsistent) {
-  background: var(--data-hover);
-}
+.rain-table--production thead th.is-missing { color: var(--muted); }
+.rain-table--production thead .rain-missing { color: var(--status-wet-text); }
+.rain-table.rain-table--production :is(.rain-col-location, .rain-location) { box-shadow: none; }
 
 .rain-location-name { display: flex; align-items: center; gap: 7px; }
 .rain-location small { padding-left: 15px; }

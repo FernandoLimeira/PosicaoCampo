@@ -48,6 +48,8 @@
 .rain-table .rain-col-location, .rain-table tbody .rain-location { box-shadow: 1px 0 0 #414141; }
 .rain-table tbody .rain-value.rain-col-reference { background: #252525; }
 .rain-table tbody .rain-acc { background: #252525; }
+.rain-table--production .rain-day-tone-0 { --rain-accent: #4d98cb; }
+.rain-table--production .rain-day-tone-1 { --rain-accent: #855dbc; }
 .rain-status { background: #3a3a3a; }
 .rain-status.is-active { background: #309273; }
 .rain-status.is-wet { background: #bf9638; }

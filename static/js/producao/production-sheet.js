@@ -9,7 +9,6 @@ let productionSheetUnit = '';
 let productionSheetSaving = '';
 let productionSheetSectorBase = []; // setores cadastrados: { sector, section, farm }
 let productionSheetSections = new Map();
-let productionSheetRainRequest = 0;
 
 // Polo SP (PPT e NRD) trabalha só com setor; no Polo MS (PST e RBR) vários setores
 // dividem a mesma seção, então o popup mostra também a coluna Seção.
@@ -175,7 +174,7 @@ function sheetRowHtml(row) {
         title="Adicionar outra operação neste setor" aria-label="Adicionar operação" ${saving || row.operations.length >= 10 ? 'disabled' : ''}>+</button>`}
     </div></td>
     <td><input data-sheet-field="observation" value="${escapeHtml(row.observation)}" maxlength="2000" aria-label="Observação" ${disabled} /></td>
-    <td class="production-sheet-rain-cell"><input data-sheet-field="rain" value="${escapeHtml(row.rain || '')}" maxlength="6" inputmode="decimal"
+    <td><input data-sheet-field="rain" value="${escapeHtml(row.rain || '')}" maxlength="6" inputmode="decimal"
       autocomplete="off" placeholder="Opcional" title="Chuva do setor no turno atual (mm). Em branco não lança." aria-label="Chuva no turno atual (mm)" ${disabled} /></td>
     <td>${row.removed
       ? '<button class="production-sheet-undo" type="button" data-sheet-action="undo">Desfazer</button>'
@@ -268,30 +267,6 @@ function productionSheetPanelFilter() {
   return group ? { group, front } : {};
 }
 
-async function loadProductionSheetRainPoints(unit) {
-  const table = document.querySelector('#production-sheet-rain-table');
-  if (!table) return;
-  const request = ++productionSheetRainRequest;
-  const rows = document.querySelector('#production-sheet-rain-rows');
-  const state = document.querySelector('#production-sheet-rain-state');
-  table.hidden = true;
-  rows.innerHTML = '';
-  state.hidden = false;
-  state.textContent = 'Carregando pontos…';
-  try {
-    const data = await apiRequest(`/api/production-rain/shift?${new URLSearchParams({ unit })}`);
-    if (request !== productionSheetRainRequest || data.unit !== productionSheetUnit) return;
-    const points = data.locations.filter(location => location.point_type);
-    rows.innerHTML = points.map(point => `<tr><td>${escapeHtml(point.label)}</td>
-      <td>${point.volume?.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) ?? '–'}</td></tr>`).join('');
-    table.hidden = !points.length;
-    state.textContent = points.length ? '' : 'Nenhum ponto fixo ativo nesta unidade.';
-    state.hidden = Boolean(points.length);
-  } catch (error) {
-    if (request === productionSheetRainRequest) state.textContent = 'Não foi possível consultar os pontos fixos de chuva.';
-  }
-}
-
 async function openProductionSheet() {
   if (!canFillProduction()) return;
   const unit = currentProductionUnit();
@@ -310,7 +285,6 @@ async function openProductionSheet() {
   if (!productionSheetRows.some(sheetRowVisible)) addProductionSheetRow({ render: false });
   renderProductionSheet();
   openModal('production-sheet-modal');
-  loadProductionSheetRainPoints(unit);
   await loadProductionSheetSectorBase(unit);
   if (productionSheetUnit === unit) renderProductionSheet();
 }

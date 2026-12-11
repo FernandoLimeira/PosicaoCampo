@@ -77,8 +77,7 @@ separados (`production_rain_records`) e sem Usina.
   configuração global e permissão de editar a chuva. A aba **Pontos fixos de chuva** lista os pontos de
   todas as unidades liberadas. O cadastro pede nome e unidade. A ação **Editar** permite renomear, ativar
   ou desativar um ponto. Os pontos ativos aparecem na tabela de Chuva e no lançamento da própria
-  unidade, inclusive antes da primeira medição. O popup **Atualização de Status Operacional** exibe
-  os pontos da unidade e a chuva registrada no turno atual para consulta.
+  unidade, inclusive antes da primeira medição.
 - Os pontos aparecem acima das frentes na tabela de Chuva, no lançamento e na imagem de cada
   unidade. O filtro de grupo da tabela e do lançamento mantém os pontos visíveis. O volume é
   gravado pelo identificador do ponto.
