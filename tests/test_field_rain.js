@@ -224,7 +224,7 @@ async function main() {
 
   // A resposta atrasada do popup de NRD é descartada depois de trocar para PPT.
   const launchUnit = context('?unit=NRD', 'NRD', 'NRD', '/producao/chuva');
-  const omittedStorage = new Map();
+  const omittedStorage = new Map([['rain-emission-omitted-fronts:PPT', '["1"]']]);
   const emissionStorage = {
     getItem: key => omittedStorage.get(key) ?? null,
     setItem: (key, value) => omittedStorage.set(key, value)
@@ -252,25 +252,25 @@ async function main() {
     locations: [ctx.launchFixture.locations[0], { ...ctx.launchFixture.locations[0], key: '1@14', sector: '14' }, ctx.launchFixture.locations[1]] });
   await launchUnit.ctx.loadRainLaunchForm({ current: true });
   const unitRows = launchUnit.elements.get('#rain-launch-rows');
-  assert.match(unitRows.innerHTML, /data-rain-volume="1@12"[\s\S]*?<\/td>\s*<td class="rain-emission-column">\s*<input type="checkbox" data-rain-omit-front="1"/);
-  assert.equal(unitRows.innerHTML.match(/data-rain-omit-front=/g).length, 3);
-  assert.equal(unitRows.innerHTML.match(/data-rain-omit-front="1"/g).length, 2);
-  const unitQuery = launchUnit.ctx.document.querySelectorAll;
-  const omissionInputs = ['1', '1', '2'].map(frontId => ({ dataset: { rainOmitFront: frontId }, checked: false }));
-  launchUnit.ctx.document.querySelectorAll = selector => selector === '#rain-launch-rows [data-rain-omit-front]'
-    ? omissionInputs : unitQuery(selector);
-  omissionInputs[1].checked = true;
-  launchUnit.ctx.onRainLaunchOmissionChange({ target: omissionInputs[1] });
-  assert.deepEqual(omissionInputs.map(input => input.checked), [true, true, false]);
+  assert.match(unitRows.innerHTML, /data-rain-volume="1@12"[\s\S]*?<\/td>\s*<td class="rain-emission-column">\s*<input type="checkbox" data-rain-omit-location="1@12"/);
+  assert.equal(unitRows.innerHTML.match(/data-rain-omit-location=/g).length, 3);
+  assert.doesNotMatch(unitRows.innerHTML, /\bchecked\b/);
+  const omissionInputs = ['1@12', '1@14', '2@13'].map(key => ({ dataset: { rainOmitLocation: key }, checked: false }));
+  omissionInputs[0].checked = true;
+  launchUnit.ctx.onRainLaunchOmissionChange({ target: omissionInputs[0] });
+  launchUnit.ctx.renderRainLaunchForm(vm.runInContext('rainLaunchData', launchUnit.ctx), { focus: false });
+  assert.match(unitRows.innerHTML, /data-rain-omit-location="1@12"[^>]*\bchecked\b/);
+  assert.doesNotMatch(unitRows.innerHTML, /data-rain-omit-location="(?:1@14|2@13)"[^>]*\bchecked\b/);
   omissionInputs[0].checked = false;
   launchUnit.ctx.onRainLaunchOmissionChange({ target: omissionInputs[0] });
-  assert.deepEqual(omissionInputs.map(input => input.checked), [false, false, false]);
-  omissionInputs[1].checked = true;
-  launchUnit.ctx.onRainLaunchOmissionChange({ target: omissionInputs[1] });
-  assert.deepEqual([...launchUnit.ctx.productionRainOmittedFronts('PPT')], ['1']);
-  assert.equal(launchUnit.ctx.productionRainOmittedFronts('NRD').size, 0);
+  assert.equal(launchUnit.ctx.productionRainOmittedLocations('PPT').size, 0);
+  omissionInputs[0].checked = true;
+  launchUnit.ctx.onRainLaunchOmissionChange({ target: omissionInputs[0] });
+  assert.deepEqual([...launchUnit.ctx.productionRainOmittedLocations('PPT')], ['1@12']);
+  assert.equal(launchUnit.ctx.productionRainOmittedLocations('NRD').size, 0);
   assert.match(unitRows.innerHTML, /data-rain-volume="1@14"/);
   const productionRequests = [];
+  const unitQuery = launchUnit.ctx.document.querySelectorAll;
   launchUnit.ctx.apiRequest = async (path, options) => {
     productionRequests.push({ path, body: JSON.parse(options.body) });
     return { unit: 'PPT', label: '10/12 TB', saved: 1 };
@@ -315,13 +315,13 @@ async function main() {
     { ...PPT, code: 'NRD', locations: [{ ...PPT.locations[1], key: '1@12', label: 'Preparo em NRD' }] }
   ] };
   const filteredReport = standalone.productionRainEmissionReport(productionReport);
-  assert.deepEqual(Array.from(filteredReport.units[0].locations, item => item.key), ['2@13']);
+  assert.deepEqual(Array.from(filteredReport.units[0].locations, item => item.key), ['1@14', '2@13']);
   assert.equal(productionReport.units[0].locations.length, 3);
   await standalone.generateRainReportImageBlob(filteredReport, { compact: true });
-  assert(texts.includes('Tratos mantido') && texts.includes('Preparo em NRD'));
-  assert(!texts.includes('Preparo omitido') && !texts.includes('Preparo outro setor'));
+  assert(texts.includes('Tratos mantido') && texts.includes('Preparo em NRD') && texts.includes('Preparo outro setor'));
+  assert(!texts.includes('Preparo omitido'));
   texts.length = 0;
-  launchUnit.ctx.onRainLaunchOmissionChange({ target: { dataset: { rainOmitFront: '1' }, checked: false } });
+  launchUnit.ctx.onRainLaunchOmissionChange({ target: { dataset: { rainOmitLocation: '1@12' }, checked: false } });
   assert.equal(standalone.productionRainEmissionReport(productionReport).units[0].locations.length, 3);
   const image = await standalone.generateRainReportImageBlob(report);
   // Layout aprovado (1708 px de largura, escala 2 sobre 854).

@@ -4,36 +4,32 @@
 const RAIN_MAX_VOLUME = 500;
 const rainEmissionPreferenceFallback = new Map();
 
-function productionRainFrontId(location) {
-  return location.key.split('@', 1)[0];
-}
-
-function productionRainOmittedFronts(unit) {
+function productionRainOmittedLocations(unit) {
   if (rainEmissionPreferenceFallback.has(unit)) return new Set(rainEmissionPreferenceFallback.get(unit));
   try {
-    const saved = JSON.parse(localStorage.getItem(`rain-emission-omitted-fronts:${unit}`) || '[]');
+    const saved = JSON.parse(localStorage.getItem(`rain-emission-omitted-locations:${unit}`) || '[]');
     if (Array.isArray(saved)) return new Set(saved.filter(key => typeof key === 'string'));
   } catch { /* armazenamento opcional */ }
   return new Set();
 }
 
-function setProductionRainFrontOmitted(unit, frontId, omitted) {
-  const fronts = productionRainOmittedFronts(unit);
-  if (omitted) fronts.add(frontId);
-  else fronts.delete(frontId);
+function setProductionRainLocationOmitted(unit, locationKey, omitted) {
+  const locations = productionRainOmittedLocations(unit);
+  if (omitted) locations.add(locationKey);
+  else locations.delete(locationKey);
   try {
-    localStorage.setItem(`rain-emission-omitted-fronts:${unit}`, JSON.stringify([...fronts]));
+    localStorage.setItem(`rain-emission-omitted-locations:${unit}`, JSON.stringify([...locations]));
     rainEmissionPreferenceFallback.delete(unit);
   } catch {
-    rainEmissionPreferenceFallback.set(unit, fronts);
+    rainEmissionPreferenceFallback.set(unit, locations);
   }
 }
 
 function productionRainEmissionReport(report) {
   const units = report.units.map(unit => {
     if (unit.off_season || !unit.locations?.length) return unit;
-    const omitted = productionRainOmittedFronts(unit.code);
-    const locations = unit.locations.filter(location => !omitted.has(productionRainFrontId(location)));
+    const omitted = productionRainOmittedLocations(unit.code);
+    const locations = unit.locations.filter(location => !omitted.has(location.key));
     if (locations.length) return { ...unit, locations };
     return {
       ...unit, locations, off_season: true, empty_title: 'SEM FRENTES SELECIONADAS',

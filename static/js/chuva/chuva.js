@@ -584,8 +584,8 @@ function rainLaunchRowHtml(location, omitted = false) {
     ?? (own ? formatRainVolume(location.volume) : suggested ? formatRainVolume(location.sector_volume) : '');
   // Usina sem setor: ponto fixo da unidade.
   const sector = location.is_mill ? '–' : escapeHtml(rainAreaText(location.sector) || '–');
-  const omitCheckbox = IS_PRODUCTION_RAIN ? `<input type="checkbox" data-rain-omit-front="${escapeHtml(productionRainFrontId(location))}"
-    aria-label="Omitir ${escapeHtml(location.label)} da emissão" ${omitted ? 'checked' : ''} />` : '';
+  const omitCheckbox = IS_PRODUCTION_RAIN ? `<input type="checkbox" data-rain-omit-location="${escapeHtml(location.key)}"
+    aria-label="Omitir ${escapeHtml(location.label)}, ${escapeHtml(rainAreaLabel())} ${sector}, da emissão" ${omitted ? 'checked' : ''} />` : '';
   return `
     <tr class="${location.is_mill ? 'rain-row-mill' : ''}">
       <th scope="row">
@@ -617,12 +617,9 @@ function onRainLaunchGroupChange(event) {
 
 function onRainLaunchOmissionChange(event) {
   const input = event.target;
-  const frontId = input.dataset.rainOmitFront;
-  if (!IS_PRODUCTION_RAIN || !frontId || rainLaunchData?.unit !== getReportUnit()) return;
-  setProductionRainFrontOmitted(rainLaunchData.unit, frontId, input.checked);
-  for (const checkbox of document.querySelectorAll('#rain-launch-rows [data-rain-omit-front]')) {
-    if (checkbox.dataset.rainOmitFront === frontId) checkbox.checked = input.checked;
-  }
+  const locationKey = input.dataset.rainOmitLocation;
+  if (!IS_PRODUCTION_RAIN || !locationKey || rainLaunchData?.unit !== getReportUnit()) return;
+  setProductionRainLocationOmitted(rainLaunchData.unit, locationKey, input.checked);
 }
 
 function renderRainLaunchForm(fullData, { focus = true } = {}) {
@@ -653,9 +650,9 @@ function renderRainLaunchForm(fullData, { focus = true } = {}) {
     save.disabled = true;
     return;
   }
-  const omitted = IS_PRODUCTION_RAIN ? productionRainOmittedFronts(data.unit) : null;
+  const omitted = IS_PRODUCTION_RAIN ? productionRainOmittedLocations(data.unit) : null;
   rows.innerHTML = locations
-    .map(location => rainLaunchRowHtml(location, omitted?.has(productionRainFrontId(location))))
+    .map(location => rainLaunchRowHtml(location, omitted?.has(location.key)))
     .join('');
   checkRainLaunchInconsistency();
   renderRainSectorAlert('#rain-launch-sector-alert', locations);
