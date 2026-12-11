@@ -73,8 +73,15 @@ class ProductionRainScope(RainScope):
             JOIN production_service_front_units fu ON fu.service_front_id = f.id AND fu.unit_code = e.unit_code
             LEFT JOIN production_user_items ui ON ui.id = e.user_item_id
             WHERE e.unit_code = ? AND e.work_date BETWEEN ? AND ? AND f.is_active = 1
-              -- Frente removida de Frentes e serviços (item desativado) sai da chuva.
-              AND (e.user_item_id IS NULL OR ui.is_active = 1)
+              AND (
+                  (ui.is_active = 1 AND ui.unit_code = e.unit_code AND ui.service_front_id = e.service_front_id)
+                  -- Um lançamento legado sem vínculo só define locais quando a frente ainda não
+                  -- tem itens gerenciados na unidade. Itens removidos continuam como histórico.
+                  OR (e.user_item_id IS NULL AND NOT EXISTS (
+                      SELECT 1 FROM production_user_items managed
+                      WHERE managed.unit_code = e.unit_code AND managed.service_front_id = e.service_front_id
+                  ))
+              )
             ORDER BY e.work_date DESC, e.updated_at DESC, e.id DESC
             """,
             (unit, start, reference_date),

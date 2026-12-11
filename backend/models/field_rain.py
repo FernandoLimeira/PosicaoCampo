@@ -709,6 +709,10 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
     if len(volumes) > MAX_LOCATIONS:
         raise ValueError("Locais de medição demais no lançamento.")
     group = _group_filter(payload.get("group"))
+    excluded = payload.get("excluded_locations", [])
+    if (not isinstance(excluded, list) or len(excluded) > MAX_LOCATIONS
+            or any(not isinstance(key, str) for key in excluded) or (excluded and scope.show_removed)):
+        raise ValueError("Locais ocultos inválidos.")
 
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -741,6 +745,9 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
             expected = {key for key in expected if group_of.get(key) == group}
             if not expected:
                 raise ValueError("Nenhuma frente deste grupo nos lançamentos da unidade. Reabra o lançamento.")
+        if not set(excluded) <= expected:
+            raise ValueError("As frentes ocultas mudaram. Reabra o lançamento para conferir.")
+        expected.difference_update(excluded)
 
         if partial:
             # Os outros lançamentos do turno continuam; na conferência do setor entram só os de locais

@@ -89,7 +89,7 @@
 {% endif %}
 {% if can_launch %}
 <div id="rain-launch-modal" class="modal-backdrop" hidden>
-  <section class="editor-modal rain-launch-modal" role="dialog" aria-modal="true" aria-labelledby="rain-launch-title">
+  <section class="editor-modal rain-launch-modal{% if production %} rain-launch-modal--production{% endif %}" role="dialog" aria-modal="true" aria-labelledby="rain-launch-title">
     <header class="modal-header">
       <div>
         <span id="rain-launch-unit" class="modal-kicker">{{ rain_title }}</span>
@@ -99,7 +99,7 @@
     </header>
     <form id="rain-launch-form" class="rain-launch-form" autocomplete="off" novalidate>
       <div class="rain-launch-body">
-        <div class="rain-launch-period">
+        <div class="rain-launch-period{% if production %} rain-launch-period--groups{% endif %}">
           <label class="field"><span>Data</span><input id="rain-launch-date" type="date" required /></label>
           <label class="field"><span>Turno</span>
             <select id="rain-launch-shift">
@@ -108,12 +108,22 @@
               <option value="C">C</option>
             </select>
           </label>
+          {% if production %}
+          <label class="field rain-launch-group"><span>Grupo</span>
+            <select id="rain-launch-group" disabled><option value="">Todos os grupos</option></select>
+          </label>
+          {% endif %}
           <p id="rain-launch-state" class="rain-launch-state" role="status" aria-live="polite"></p>
         </div>
         <div id="rain-launch-sector-alert" class="rain-alert" role="status" hidden></div>
         <div id="rain-launch-section-alert" class="rain-alert is-danger" role="alert" hidden></div>
         <div id="rain-launch-inconsistency" class="rain-alert is-danger" role="alert" hidden></div>
-        <div class="rain-launch-table-wrap">
+        {% if production %}
+        <label id="rain-launch-hidden-filter" class="rain-launch-visibility" hidden>
+          <input id="rain-launch-show-hidden" type="checkbox" /> Mostrar frentes ocultas
+        </label>
+        {% endif %}
+        <div class="rain-launch-table-wrap"{% if production %} tabindex="0" role="region" aria-label="Lista de frentes para lançar chuva"{% endif %}>
           <table class="rain-launch-table">
             <thead>
               <tr><th scope="col">Frente / local</th><th scope="col" id="rain-launch-area">Setor</th><th scope="col">Fazenda</th><th scope="col">Chuva (mm)</th></tr>

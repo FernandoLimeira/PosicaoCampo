@@ -199,6 +199,8 @@
 }
 
 .rain-launch-period .field + .field { margin-top: 0; }
+.rain-launch-period--groups .rain-launch-state { grid-column: 1 / -1; padding-bottom: 0; }
+.rain-launch-group { min-width: 0; }
 
 .rain-launch-state {
   margin: 0;
@@ -215,6 +217,14 @@
   border-radius: var(--data-radius);
   overflow: hidden;
 }
+
+.rain-launch-modal--production .rain-launch-body > :not(.rain-launch-table-wrap) { flex-shrink: 0; }
+.rain-launch-modal--production .rain-launch-table-wrap {
+  min-height: min(90px, 20dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.rain-launch-modal--production .rain-launch-table thead th { position: sticky; top: 0; z-index: 1; }
 
 .rain-launch-table { width: 100%; border-collapse: collapse; background: #fff; }
 
@@ -239,6 +249,9 @@
 }
 
 .rain-launch-table tbody th strong { display: block; color: #1f3035; font-size: 12px; }
+.rain-launch-visibility { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; cursor: pointer; }
+.rain-launch-table .rain-launch-visibility { margin-top: 4px; font-weight: 500; }
+.rain-launch-visibility input[type="checkbox"] { width: 14px; height: 14px; margin: 0; }
 .rain-launch-table .rain-row-mill :is(th, td) { background: #f3f9f0; }
 .rain-launch-table td:last-child { width: 120px; }
 
@@ -255,6 +268,7 @@
   .rain-header-actions .modal-button { min-height: 38px; }
   .rain-launch-body { padding: 14px; }
   .rain-launch-period { grid-template-columns: 1fr 90px; }
+  .rain-launch-group { grid-column: 1 / -1; }
   .rain-launch-state { grid-column: 1 / -1; padding-bottom: 0; }
   .rain-launch-table thead th:nth-child(3),
   .rain-launch-table td:nth-child(3) { display: none; }

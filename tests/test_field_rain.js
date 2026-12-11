@@ -1,5 +1,6 @@
 // Chuva CTT: formatação compartilhada, quadro da tela, popup de lançamento e imagem da emissão global.
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
 const { context } = require('./test_reports.js');
 const { EXPORT_SCRIPTS, loadScripts, pageScripts } = require('./page_scripts.js');
 
@@ -177,6 +178,100 @@ async function main() {
   assert.doesNotMatch(row, /rain-sector-input|data-rain-mill-sector/);
   assert.match(row, /value="2,5"/);
   assert.match(ctx.rainLaunchRowHtml({ key: '8', label: 'Frente 08', sector: '3803', farm: '', volume: null, is_mill: false, in_position: true }), /Sem cadastro/);
+
+  // Abrir o seletor do lançamento e voltar ao grupo preserva o volume digitado.
+  ctx.setReportUnit('NRD');
+  ctx.launchFixture = {
+    unit: 'NRD', date: '2026-12-10', shift: 'B', label: '10/12 TB', revision: 'r1',
+    groups: [{ id: 1, name: 'Preparo e Plantio' }, { id: 2, name: 'Tratos Culturais' }],
+    locations: [
+      { key: '1@12', label: 'Preparo 01', group: 1, sector: '12', farm: 'Fazenda A', in_position: true },
+      { key: '2@13', label: 'Tratos 02', group: 2, sector: '13', farm: 'Fazenda B', in_position: true }
+    ]
+  };
+  vm.runInContext("rainSelectedGroup = '1'; rainLaunchGroup = '1'; rainLaunchData = launchFixture;", ctx);
+  ctx.renderRainLaunchForm(ctx.launchFixture, { focus: false });
+  const launchRows = elements.get('#rain-launch-rows');
+  assert.match(launchRows.innerHTML, /Preparo 01/);
+  assert.doesNotMatch(launchRows.innerHTML, /Tratos 02/);
+  ctx.document.querySelectorAll = selector => selector === '#rain-launch-rows [data-rain-volume]'
+    ? [{ dataset: { rainVolume: '1@12' }, value: '7,5' }] : [];
+  ctx.onRainLaunchGroupChange({ target: { value: '' } });
+  assert.match(launchRows.innerHTML, /Tratos 02/);
+  assert.match(launchRows.innerHTML, /value="7,5"/);
+  ctx.document.querySelectorAll = querySelectorAll;
+  ctx.onRainLaunchGroupChange({ target: { value: '2' } });
+  assert.doesNotMatch(launchRows.innerHTML, /Preparo 01/);
+  assert.match(launchRows.innerHTML, /Tratos 02/);
+  assert.equal(vm.runInContext('rainSelectedGroup', ctx), '1');
+  const saves = [];
+  const originalUnit = ctx.getReportUnit;
+  const originalApi = ctx.apiRequest;
+  ctx.getReportUnit = () => 'NRD';
+  ctx.apiRequest = async (path, options) => {
+    saves.push({ path, body: JSON.parse(options.body) });
+    return { unit: 'NRD', label: '10/12 TB', saved: 1 };
+  };
+  ctx.showSavedRainShift = async () => {};
+  ctx.document.querySelectorAll = selector => selector === '[data-rain-volume]'
+    ? [{ dataset: { rainVolume: '2@13', rainSector: '13' }, value: '4,5' }] : [];
+  await ctx.saveRainLaunch({ preventDefault() {} });
+  assert.deepEqual(saves[0].body, { unit: 'NRD', date: '2026-12-10', shift: 'B', revision: 'r1',
+    group: '2', volumes: { '2@13': 4.5 } });
+  ctx.getReportUnit = originalUnit;
+  ctx.apiRequest = originalApi;
+  ctx.document.querySelectorAll = querySelectorAll;
+
+  // A resposta atrasada do popup de NRD é descartada depois de trocar para PPT.
+  const launchUnit = context('?unit=NRD', 'NRD', 'NRD', '/producao/chuva');
+  launchUnit.ctx.document.querySelector('#rain-page').dataset.rainApi = '/api/production-rain';
+  loadScripts(launchUnit.ctx, pageScripts('/ctt/chuva'), source => source.replace(/initializeRainPage\(\);\s*$/, ''));
+  let resolveLaunch;
+  launchUnit.ctx.apiRequest = url => new Promise(resolve => {
+    assert.equal(url, '/api/production-rain/shift?unit=NRD');
+    resolveLaunch = resolve;
+  });
+  const oldLaunch = launchUnit.ctx.loadRainLaunchForm({ current: true });
+  launchUnit.ctx.setReportUnit('PPT');
+  resolveLaunch(ctx.launchFixture);
+  await oldLaunch;
+  assert.equal(vm.runInContext('rainLaunchData', launchUnit.ctx), null);
+  launchUnit.ctx.apiRequest = async url => {
+    assert.equal(url, '/api/production-rain/shift?unit=PPT');
+    return ctx.launchFixture;  // Resposta da unidade incorreta.
+  };
+  await launchUnit.ctx.loadRainLaunchForm({ current: true });
+  assert.match(launchUnit.elements.get('#rain-launch-rows').innerHTML, /não corresponde à unidade selecionada/);
+  launchUnit.ctx.apiRequest = async () => ({ ...ctx.launchFixture, unit: 'PPT',
+    locations: [ctx.launchFixture.locations[0], { ...ctx.launchFixture.locations[0], key: '1@14', sector: '14' }, ctx.launchFixture.locations[1]] });
+  await launchUnit.ctx.loadRainLaunchForm({ current: true });
+  const unitRows = launchUnit.elements.get('#rain-launch-rows');
+  assert.match(unitRows.innerHTML, /Preparo 01/);
+  launchUnit.ctx.onRainLaunchVisibilityChange({ target: { dataset: { rainFrontToggle: '1' }, checked: false } });
+  assert.doesNotMatch(unitRows.innerHTML, /Preparo 01|1@14/);
+  assert.match(unitRows.innerHTML, /Tratos 02/);
+  const showHidden = launchUnit.elements.get('#rain-launch-show-hidden');
+  showHidden.checked = true;
+  launchUnit.ctx.onRainLaunchVisibilityChange({ target: { id: 'rain-launch-show-hidden', dataset: {} } });
+  assert.match(unitRows.innerHTML, /Preparo 01/);
+  assert.doesNotMatch(unitRows.innerHTML, /data-rain-volume="1@(?:12|14)"/);
+  const productionRequests = [];
+  const unitQuery = launchUnit.ctx.document.querySelectorAll;
+  launchUnit.ctx.apiRequest = async (path, options) => {
+    productionRequests.push({ path, body: JSON.parse(options.body) });
+    return { unit: 'PPT', label: '10/12 TB', saved: 1 };
+  };
+  launchUnit.ctx.document.querySelectorAll = selector => selector === '[data-rain-volume]'
+    ? [{ dataset: { rainVolume: '2@13', rainSector: '13' }, value: '5' }] : [];
+  launchUnit.ctx.showSavedRainShift = async () => {};
+  await launchUnit.ctx.saveRainLaunch({ preventDefault() {} });
+  assert.equal(productionRequests[0].path, '/api/production-rain/shift');
+  assert.deepEqual(productionRequests[0].body.excluded_locations, ['1@12', '1@14']);
+  assert.deepEqual(productionRequests[0].body.volumes, { '2@13': 5 });
+  launchUnit.ctx.document.querySelectorAll = unitQuery;
+  launchUnit.ctx.onRainLaunchVisibilityChange({ target: { dataset: { rainFrontToggle: '1' }, checked: true } });
+  assert.match(unitRows.innerHTML, /data-rain-volume="1@14"/);
+  assert.equal(showHidden.checked, false);
 
   // Imagem da emissão global: grade 2 × 2 do modelo, sem depender da tela da Chuva CTT.
   const standalone = context('?unit=PPT', 'PPT', 'PPT', '/emitir-posicao-global').ctx;

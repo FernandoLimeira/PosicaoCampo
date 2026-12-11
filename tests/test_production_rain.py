@@ -229,6 +229,66 @@ class ProductionRainModelTests(ProductionRainDatabase):
         with self.assertRaisesRegex(ValueError, "dia do turno atual"):
             add(903, [{"sector": "4", "status": "EM ATIVIDADE", "rain": 1}], work_date="2026-01-02")
 
+    def test_removing_front_filters_its_legacy_entries_only_in_the_selected_unit(self):
+        from backend.models import production
+
+        self.entry("NRD", "2026-12-09", 901, "4")  # Lançamento antigo sem vínculo.
+        add = lambda unit, sectors: production.save_my_items(
+            self.admin["id"], {"unit_code": unit, "service_front_id": 901, "work_date": "2026-12-10",
+                               "sectors": [{"sector": sector, "status": "EM ATIVIDADE"} for sector in sectors]})
+        nrd_items = add("NRD", ["3001", "3002"])
+        add("PPT", ["4"])
+        self.launch("NRD", "2026-12-10", "A", {"901@3001": 3, "901@3002": 5})
+        self.launch("PPT", "2026-12-10", "A", {"901@4": 7})
+        nrd_form = rain.production_rain_shift_form("NRD", "2026-12-10", "A", now=NOW)
+        self.assertEqual({item["key"] for item in nrd_form["locations"]}, {"901@3001", "901@3002"})
+
+        production.remove_my_item(self.admin["id"], nrd_items[0]["id"], entire_front=True,
+                                  expected_ids=[item["id"] for item in nrd_items])
+        nrd = rain.production_rain_shift_form("NRD", "2026-12-10", "A", now=NOW)
+        ppt = rain.production_rain_shift_form("PPT", "2026-12-10", "A", now=NOW)
+        self.assertEqual(nrd["locations"], [])
+        self.assertEqual([(item["key"], item["volume"]) for item in ppt["locations"]], [("901@4", 7)])
+        self.assertEqual(rain.production_rain_board("NRD", now=NOW)["unit"]["locations"], [])
+        with self.assertRaisesRegex(ValueError, "mudaram"):
+            rain.save_production_rain_shift({
+                "unit": "NRD", "date": "2026-12-10", "shift": "A", "revision": nrd_form["revision"],
+                "volumes": {"901@3001": 0, "901@3002": 0},
+            }, self.admin["id"], now=NOW)
+        with storage.connection() as conn:
+            volumes = [tuple(row) for row in conn.execute(
+                "SELECT unit_code, volume_mm FROM production_rain_records ORDER BY unit_code, location_key")]
+        self.assertEqual(volumes, [("NRD", 3), ("NRD", 5), ("PPT", 7)])
+
+    def test_historical_entry_of_an_item_reassigned_to_another_front_is_not_selectable(self):
+        from backend.models import production
+
+        payload = {"unit_code": "NRD", "service_front_id": 901, "work_date": "2026-12-09",
+                   "sector": "3001", "status": "EM ATIVIDADE"}
+        previous = production.save_my_item(self.admin["id"], payload)
+        production.save_my_item(self.admin["id"], {**payload, "work_date": "2026-12-10", "service_front_id": 902},
+                                item_id=previous["id"])
+        form = rain.production_rain_shift_form("NRD", "2026-12-10", "A", now=NOW)
+        self.assertEqual([item["key"] for item in form["locations"]], ["902@3001"])
+
+    def test_hidden_locations_in_launch_keep_existing_values(self):
+        self.entry("NRD", "2026-12-10", 901, "3001")
+        self.entry("NRD", "2026-12-10", 901, "4")
+        self.entry("NRD", "2026-12-10", 902, "3002")
+        self.entry("PPT", "2026-12-10", 901, "3002")
+        self.launch("NRD", "2026-12-10", "A", {"901@3001": 3, "901@4": 4, "902@3002": 2})
+        self.launch("PPT", "2026-12-10", "A", {"901@3002": 8})
+        payload = {"unit": "NRD", "date": "2026-12-10", "shift": "A", "volumes": {"902@3002": 6}}
+        with self.assertRaisesRegex(ValueError, "frentes ocultas mudaram"):
+            rain.save_production_rain_shift({**payload, "excluded_locations": ["901@3002"]}, self.admin["id"], now=NOW)
+        result = rain.save_production_rain_shift({**payload, "excluded_locations": ["901@3001", "901@4"]},
+                                                self.admin["id"], now=NOW)
+        self.assertEqual(result["saved"], 1)
+        with storage.connection() as conn:
+            records = [tuple(row) for row in conn.execute(
+                "SELECT unit_code, location_key, volume_mm FROM production_rain_records ORDER BY unit_code, location_key")]
+        self.assertEqual(records, [("NRD", "901@3001", 3), ("NRD", "901@4", 4), ("NRD", "902@3002", 6), ("PPT", "901@3002", 8)])
+
     def test_launch_validations(self):
         self.entry("NRD", "2026-12-10", 902, "3002")
         self.entry("NRD", "2026-12-10", 901, "3002")
