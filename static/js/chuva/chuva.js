@@ -411,9 +411,8 @@ async function loadRainLaunchForm() {
 
 function rainLaunchRowHtml(location) {
   const volume = location.volume === null || location.volume === undefined ? '' : formatRainVolume(location.volume);
-  const sector = location.is_mill
-    ? `<input class="rain-sector-input" data-rain-mill-sector maxlength="24" value="${escapeHtml(location.sector)}" placeholder="Setor" aria-label="Setor da usina" />`
-    : escapeHtml(rainAreaText(location.sector) || '–');
+  // Usina sem setor: ponto fixo da unidade.
+  const sector = location.is_mill ? '–' : escapeHtml(rainAreaText(location.sector) || '–');
   return `
     <tr class="${location.is_mill ? 'rain-row-mill' : ''}">
       <th scope="row">
@@ -514,7 +513,6 @@ async function saveRainLaunch(event) {
         unit: rainLaunchData.unit,
         date: rainLaunchData.date,
         shift: rainLaunchData.shift,
-        mill_sector: document.querySelector('[data-rain-mill-sector]')?.value.trim() || '',
         volumes
       })
     });
@@ -556,14 +554,14 @@ async function exportRainUnitImage() {
   }
 }
 
-// No popup, Enter não salva: passa para o próximo campo (setor da usina e volumes, na ordem).
+// No popup, Enter não salva: passa para o próximo volume, na ordem.
 // No último volume, vai para o botão "Salvar lançamento".
 function onRainLaunchKeydown(event) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-  const field = event.target?.closest?.('[data-rain-volume], [data-rain-mill-sector]');
+  const field = event.target?.closest?.('[data-rain-volume]');
   if (!field) return;
   event.preventDefault();
-  const fields = [...document.querySelectorAll('#rain-launch-rows [data-rain-mill-sector], #rain-launch-rows [data-rain-volume]')];
+  const fields = [...document.querySelectorAll('#rain-launch-rows [data-rain-volume]')];
   const next = fields[fields.indexOf(field) + 1];
   const target = next || document.querySelector('#rain-launch-save');
   target?.focus();

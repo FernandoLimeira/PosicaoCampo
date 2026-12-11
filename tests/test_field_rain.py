@@ -62,9 +62,8 @@ class FieldRainDatabase(unittest.TestCase):
             data["rows"] = rows
             conn.execute("UPDATE units SET data_json=?, version=version+1 WHERE code=?", (json.dumps(data), unit))
 
-    def launch(self, unit, work_date, shift, volumes, *, mill_sector="704", actor=None, now=NOW):
-        return rain.save_field_rain_shift({"unit": unit, "date": work_date, "shift": shift,
-                                           "mill_sector": mill_sector, "volumes": volumes},
+    def launch(self, unit, work_date, shift, volumes, *, actor=None, now=NOW):
+        return rain.save_field_rain_shift({"unit": unit, "date": work_date, "shift": shift, "volumes": volumes},
                                           (actor or self.admin)["id"], now=now)
 
 
@@ -107,9 +106,10 @@ class FieldRainModelTests(FieldRainDatabase):
         self.assertTrue(rain.field_rain_shift_form("RBR", now=NOW)["off_season"])
         # Setor com várias seções da mesma fazenda.
         self.assertEqual(rain.field_rain_shift_form("PST", now=NOW)["locations"][1]["farm"], "FAZENDA CAPAO ALTO")
-        # O setor da Usina é sugerido a partir do último lançamento.
-        self.launch("PPT", "2026-12-10", "A", {"USINA": 1, "04": 0, "05": 0, "35": 0}, mill_sector="704")
-        self.assertEqual(rain.field_rain_shift_form("PPT", now=NOW)["mill_sector"], "704")
+        # Usina sem setor: ponto fixo da unidade, com o nome "Cocal <unidade>".
+        self.launch("PPT", "2026-12-10", "A", {"USINA": 1, "04": 0, "05": 0, "35": 0})
+        mill = rain.field_rain_shift_form("PPT", "2026-12-10", "A", now=NOW)["locations"][0]
+        self.assertEqual((mill["sector"], mill["farm"], mill["volume"]), ("", "Cocal Paraguaçu Paulista", 1))
 
     def test_board_accumulates_the_three_previous_days_by_measurement_location(self):
         # 07/12 TC: Frente 05 no setor 197; depois muda para o setor 3 (Izaura).
@@ -136,7 +136,7 @@ class FieldRainModelTests(FieldRainDatabase):
         self.assertEqual(nrd["Equipe 7"]["status"]["group"], "wet")
         self.assertEqual(nrd["Frente 08"]["farm"], "")  # setor 3803 sem cadastro: a tela avisa
         self.assertEqual((rows["Usina"]["sector"], rows["Usina"]["farm"], rows["Usina"]["is_mill"]),
-                         ("704", "Cocal Paraguaçu Paulista", True))
+                         ("", "Cocal Paraguaçu Paulista", True))
         # Acumulado = 07/12, 08/12 e 09/12; o dia 10 (TA 15, TB 0) aparece só nas colunas.
         self.assertEqual(rows["Usina"]["accumulated"], 2 + 10 + 6)
         self.assertEqual(rows["Frente 04"]["values"], [27, 0])  # 10/12 TA e TB
@@ -200,6 +200,20 @@ class FieldRainModelTests(FieldRainDatabase):
         self.assertEqual([(item["sector"], item["accumulated"]) for item in unit["locations"][1:]],
                          [("67742/10", 3), ("67742/1", 5)])
         self.assertEqual(unit["inconsistencies"], [])
+
+    def test_mill_keeps_its_rain_whatever_sector_was_saved(self):
+        # Lançamentos antigos da Usina com setores diferentes (ou vazio) continuam somando.
+        with storage.connection() as conn:
+            for work_date, sector, volume in (("2026-12-08", "", 20), ("2026-12-09", "704", 30)):
+                conn.execute("""INSERT INTO field_rain_records(unit_code,work_date,shift,location_key,sector,volume_mm,updated_by,updated_at)
+                                VALUES ('PPT',?,'B','USINA',?,?,?,0)""", (work_date, sector, volume, self.admin["id"]))
+        self.launch("PPT", "2026-12-10", "A", {"USINA": 4, "04": 0, "05": 0, "35": 0})
+        mill = rain.field_rain_board("PPT", "2026-12-10", "B", now=NOW)["unit"]["locations"][0]
+        self.assertEqual((mill["sector"], mill["accumulated"], mill["values"][0]), ("", 50, 4))
+        # Frente no mesmo setor antigo da Usina não herda a chuva da Usina.
+        self.set_position("PPT", [["04", "704", "green", "EM ATIVIDADE", ""]])
+        front = rain.field_rain_board("PPT", "2026-12-10", "B", now=NOW)["unit"]["locations"][1]
+        self.assertEqual(front["accumulated"], 0)
 
     def test_default_reference_is_latest_launch_within_three_days(self):
         board = rain.field_rain_board("PPT", now=NOW)
@@ -297,7 +311,6 @@ class FieldRainModelTests(FieldRainDatabase):
             ({"unit": "PPT", "date": "2026-12-10", "shift": "A", "volumes": {**base, "04": True}}, "inválido"),
             ({"unit": "PPT", "date": "2026-12-10", "shift": "A", "volumes": {**base, "04": "5"}}, "inválido"),
             ({"unit": "PPT", "date": "2026-12-10", "shift": "A", "volumes": {}}, "Informe o volume"),
-            ({"unit": "PPT", "date": "2026-12-10", "shift": "A", "volumes": base, "mill_sector": "X" * 30}, "no máximo"),
             ({"unit": "RBR", "date": "2026-12-10", "shift": "A", "volumes": {"USINA": 1}}, "entressafra"),
             ({"unit": "XYZ", "date": "2026-12-10", "shift": "A", "volumes": base}, "Unidade inválida"),
             ({"unit": "PPT", "date": "2026-12-10", "shift": "Z", "volumes": base}, "Turno inválido"),
@@ -317,8 +330,9 @@ class FieldRainModelTests(FieldRainDatabase):
         self.assertEqual(unit["locations"][0]["farm"], "Cocal Paraguaçu Paulista")  # 704 fora da Base de Setores
         self.assertEqual((unit["day_update"]["label"], unit["day_update"]["at"]), ("10/12 TA", NOW - 3600))
         db.save_sector_base_item("704", "186", "PATIO COCAL I", self.admin["id"])
-        self.assertEqual(rain.field_rain_report(now=NOW)["units"][0]["locations"][0]["farm"], "PATIO COCAL I")
-        self.assertEqual(rain.field_rain_shift_form("PPT", now=NOW)["locations"][0]["farm"], "PATIO COCAL I")
+        # Usina sem setor: sempre "Cocal <unidade>", mesmo com o setor antigo cadastrado na base.
+        self.assertEqual(rain.field_rain_report(now=NOW)["units"][0]["locations"][0]["farm"], "Cocal Paraguaçu Paulista")
+        self.assertEqual(rain.field_rain_shift_form("PPT", now=NOW)["locations"][0]["farm"], "Cocal Paraguaçu Paulista")
         self.assertIsNone(rain.field_rain_report(now=NOW)["units"][3]["day_update"])  # PST sem lançamento no dia
 
     def test_report_has_the_four_units_of_the_model_and_off_season(self):
@@ -422,7 +436,7 @@ class FieldRainHttpTests(FieldRainDatabase):
         form = json.loads(self.request("/api/field-rain/shift", user=self.admin, query="unit=PPT")["body"])
         volumes = {item["key"]: 2.5 for item in form["locations"]}
         saved = self.request("/api/field-rain/shift", user=self.admin, method="PUT", body={
-            "unit": "PPT", "date": form["date"], "shift": form["shift"], "mill_sector": "704", "volumes": volumes,
+            "unit": "PPT", "date": form["date"], "shift": form["shift"], "volumes": volumes,
         })
         self.assertEqual(saved["status"], 200, saved["body"])
         self.assertEqual(json.loads(saved["body"])["saved"], 4)
@@ -462,7 +476,7 @@ class FieldRainHttpTests(FieldRainDatabase):
         self.assertIn('id="rain-launch-open"', self.request("/ctt/chuva", user=editor)["body"])
         current = rain.shift_from_index(rain.current_shift_index())
         saved = self.request("/api/field-rain/shift", user=editor, method="PUT", body={
-            "unit": "PST", "date": current[0], "shift": current[1], "mill_sector": "99910", "volumes": {"USINA": 20, "401": 9},
+            "unit": "PST", "date": current[0], "shift": current[1], "volumes": {"USINA": 20, "401": 9},
         })
         self.assertEqual(saved["status"], 200, saved["body"])
 

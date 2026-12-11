@@ -334,18 +334,6 @@ def _records(conn, units: tuple[str, ...], start: int, end: int, scope: RainScop
     return records
 
 
-def _latest_mill_sector(conn, unit: str, until: int) -> str:
-    """Setor da Usina no último lançamento até o turno ``until`` (sugestão do próximo)."""
-    until_date, _ = shift_from_index(until)
-    rows = conn.execute(
-        """SELECT work_date, shift, sector FROM field_rain_records
-           WHERE unit_code = ? AND location_key = ? AND work_date <= ?
-           ORDER BY work_date DESC, shift DESC LIMIT 3""",
-        (unit, MILL_KEY, until_date),
-    ).fetchall()
-    return next((row["sector"] or "" for row in rows if shift_index(row["work_date"], row["shift"]) <= until), "")
-
-
 def _reference(conn, units: tuple[str, ...], work_date: Any, shift: Any, now: int | float | None,
                scope: RainScope = CTT_SCOPE) -> tuple[int, bool]:
     current = current_shift_index(now)
@@ -362,8 +350,14 @@ def _location_view(unit: str, key: str, *, label: str, sector: str, entries: lis
                    sector_volumes: dict[tuple[str, int], float], launched: set[int], farms: dict[str, str],
                    window: list[int], columns: list[int], accumulation_end: int,
                    is_mill: bool, in_position: bool, status: dict[str, str] | None = None) -> dict[str, Any]:
-    """Volumes e acumulado do local: a chuva é do setor (o setor atual do local), não da frente."""
-    if sector:
+    """Volumes e acumulado do local: a chuva é do setor (o setor atual do local), não da frente.
+
+    Usina: ponto fixo, sem setor; a chuva é sempre a dos lançamentos da própria Usina (inclusive os
+    antigos, gravados com qualquer setor).
+    """
+    if is_mill:
+        volumes = {entry["index"]: entry["volume"] for entry in entries}
+    elif sector:
         volumes = {index: sector_volumes[(sector.casefold(), index)] for index in window
                    if (sector.casefold(), index) in sector_volumes}
     else:  # Local sem setor: só os próprios lançamentos.
@@ -377,7 +371,7 @@ def _location_view(unit: str, key: str, *, label: str, sector: str, entries: lis
         "key": key,
         "label": label,
         # Usina: nome do setor na Base de Setores (ex.: "PATIO COCAL I"); sem cadastro, "Cocal <unidade>".
-        "farm": (farms.get(sector.casefold()) or _mill_farm(unit)) if is_mill else farms.get(sector.casefold(), ""),
+        "farm": _mill_farm(unit) if is_mill else farms.get(sector.casefold(), ""),
         "sector": sector,
         "is_mill": is_mill,
         "in_position": in_position,
@@ -452,7 +446,7 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     sector_volumes: dict[tuple[str, int], float] = {}
     for record in own:
         by_key.setdefault(record["key"], []).append(record)
-        if record["sector"]:
+        if record["sector"] and record["key"] != MILL_KEY:  # A Usina não divide chuva com frentes.
             slot = (record["sector"].casefold(), record["index"])
             sector_volumes[slot] = max(sector_volumes.get(slot, 0.0), record["volume"])
     launched = sorted({record["index"] for record in own})
@@ -470,11 +464,8 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     locations = []
     if not off_season:
         if scope.has_mill:
-            mill_entries = by_key.get(MILL_KEY, [])
-            mill_sector = (max(mill_entries, key=lambda entry: entry["index"])["sector"] if mill_entries
-                           else _latest_mill_sector(conn, unit, reference))
-            locations.append(_location_view(unit, MILL_KEY, label=location_label(unit, MILL_KEY), sector=mill_sector,
-                                            entries=mill_entries, is_mill=True, in_position=True, **common))
+            locations.append(_location_view(unit, MILL_KEY, label=location_label(unit, MILL_KEY), sector="",
+                                            entries=by_key.get(MILL_KEY, []), is_mill=True, in_position=True, **common))
         # Frentes: o setor é sempre o atual (Posição de Campo; na Produção, o do lançamento do dia).
         locations += [_location_view(unit, item["key"], label=item["label"], sector=item["sector"],
                                      entries=by_key.get(item["key"], []), is_mill=False, in_position=True,
@@ -581,9 +572,6 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
         )}
         labels = {item["key"]: item["label"] for item in current}
         labels.update(scope.labels(conn, unit, [key for key in recorded if key not in labels and key != MILL_KEY]))
-        mill_sector = ""
-        if scope.has_mill:
-            mill_sector = recorded[MILL_KEY]["sector"] if MILL_KEY in recorded else _latest_mill_sector(conn, unit, index)
 
     def location(key: str, sector: str, *, is_mill: bool, in_position: bool) -> dict[str, Any]:
         row = recorded.get(key)
@@ -594,7 +582,7 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
             row = None
         return {
             "key": key, "label": "Usina" if is_mill else labels.get(key, key), "sector": sector or "",
-            "farm": (farms.get((sector or "").casefold()) or _mill_farm(unit)) if is_mill else farms.get((sector or "").casefold(), ""),
+            "farm": _mill_farm(unit) if is_mill else farms.get((sector or "").casefold(), ""),
             "volume": float(row["volume_mm"]) if row is not None else None,
             "is_mill": is_mill, "in_position": in_position,
         }
@@ -603,7 +591,7 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
     if current or set(recorded) - {MILL_KEY}:
         current_keys = {item["key"] for item in current}
         if scope.has_mill:
-            locations.append(location(MILL_KEY, mill_sector, is_mill=True, in_position=True))
+            locations.append(location(MILL_KEY, "", is_mill=True, in_position=True))
         locations += [location(item["key"], item["sector"], is_mill=False, in_position=True) for item in current]
         locations += [location(key, recorded[key]["sector"], is_mill=False, in_position=False)
                       for key in sorted(set(recorded) - current_keys - {MILL_KEY},
@@ -620,7 +608,6 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
         "launched": bool(recorded),
         "off_season": not locations,
         "empty_text": scope.empty_text,
-        "mill_sector": mill_sector or "",
         "missing_sections": _missing_sections(current) if locations else [],
         "locations": locations,
         "updated_at": int(last["updated_at"]) if last is not None else None,
@@ -643,7 +630,6 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
         raise ValueError("Informe o volume de chuva dos locais.")
     if len(volumes) > MAX_LOCATIONS:
         raise ValueError("Locais de medição demais no lançamento.")
-    mill_sector = _clean_sector(payload.get("mill_sector")) if scope.has_mill else ""
 
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -673,7 +659,7 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
             if key in rows:
                 raise ValueError(f"{label} está repetida no lançamento.")
             if key == MILL_KEY:
-                sector = mill_sector
+                sector = ""  # Usina sem setor (ponto fixo da unidade).
             elif key in current:
                 sector = current[key]["sector"]  # A chuva é do setor atual do local.
             else:

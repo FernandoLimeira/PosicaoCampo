@@ -8,8 +8,9 @@ na Emissão Global ("Emitir Chuva CTT").
 - Só o **volume de chuva (mm)** por turno (A, B e C, horário de Brasília).
 - As frentes vêm da **Posição de Campo** da unidade (filtro de unidade do menu); o setor é o
   da frente na posição e a fazenda vem da **Base de Setores**.
-- A **Usina** é um local fixo de cada unidade ("Cocal <unidade>"); seu setor é informado no
-  popup e sugerido nos lançamentos seguintes.
+- A **Usina** é um local fixo de cada unidade ("Cocal <unidade>"), **sem setor** (nem no popup, nem
+  na imagem). A chuva da Usina é sempre a dos lançamentos da própria Usina, inclusive os antigos
+  gravados com algum setor, e não é dividida com frentes.
 - Em branco = 0 mm. Relançar o mesmo turno substitui o lançamento anterior.
 - Não é possível lançar turno que ainda não começou. Limite de 500 mm por local e turno.
 
@@ -42,8 +43,8 @@ na Emissão Global ("Emitir Chuva CTT").
 - Na imagem (informativo) aparece só a seção, na coluna "SEÇÃO"; o setor fica só na tela e na comparação.
 - Setor obrigatório: frente sem setor gera alerta na tela e no popup, e o lançamento do turno fica
   bloqueado até preencher o setor na Posição de Campo.
-- A Usina continua só pelo setor. Lançamentos anteriores à regra (gravados só com o setor) continuam
-  valendo no acumulado do par setor/seção atual.
+- Lançamentos anteriores à regra (gravados só com a seção) valem só para a própria frente, no par
+  seção/setor atual dela, e não entram na checagem de inconsistência.
 - PPT e NRD continuam por setor.
 
 ## Arquivos

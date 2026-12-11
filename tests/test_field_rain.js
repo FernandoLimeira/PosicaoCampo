@@ -18,7 +18,7 @@ const location = (label, sector, farm, values, accumulated, extra = {}) => ({
 const PPT = {
   code: 'PPT', name: 'PARAGUAÇU PAULISTA', title: 'Paraguaçu Paulista', off_season: false,
   locations: [
-    location('Usina', '704', 'Cocal Paraguaçu Paulista', [12, 10, 4, 0, 6, 0, 6, 15, 0], 63, { key: 'USINA', is_mill: true }),
+    location('Usina', '', 'Cocal Paraguaçu Paulista', [12, 10, 4, 0, 6, 0, 6, 15, 0], 63, { key: 'USINA', is_mill: true }),
     location('Frente 04', '1535', 'Santa Rosa <script>', [20, 15, 10, 0, 8, 7, 9, 27, 0], 106),
     location('Frente 05', '3', 'Izaura', [null, 18, 10, 0, 6, 8, 10, 20, 0], 82, { since: shift('2026-12-08', 'A'), moved: true }),
     location('Frente 35', '812', 'Português', [10, 10, 10, 10, 10, 10, 7, 15, 0], 82, { in_position: false })
@@ -173,11 +173,11 @@ async function main() {
   ctx.renderRainBoard(BOARD);
   assert.doesNotMatch(elements.get('#rain-board').innerHTML, /is-inconsistent/);
   ctx.document.querySelectorAll = querySelectorAll;
-  const row = ctx.rainLaunchRowHtml({ key: 'USINA', label: 'Usina', sector: '704', farm: 'Cocal', volume: 2.5, is_mill: true, in_position: true });
-  assert.match(row, /data-rain-mill-sector/);
+  // Usina sem setor: nenhum campo de setor no popup, só o volume.
+  const row = ctx.rainLaunchRowHtml({ key: 'USINA', label: 'Usina', sector: '', farm: 'Cocal', volume: 2.5, is_mill: true, in_position: true });
+  assert.doesNotMatch(row, /rain-sector-input|data-rain-mill-sector/);
   assert.match(row, /value="2,5"/);
   assert.match(ctx.rainLaunchRowHtml({ key: '8', label: 'Frente 08', sector: '3803', farm: '', volume: null, is_mill: false, in_position: true }), /Sem cadastro/);
-  assert.doesNotMatch(ctx.rainLaunchRowHtml({ key: '4', label: 'Frente 04', sector: '1535', farm: '', volume: null, is_mill: false, in_position: true }), /data-rain-mill-sector/);
 
   // Imagem da emissão global: grade 2 × 2 do modelo, sem depender da tela da Chuva CTT.
   const standalone = context('?unit=PPT', 'PPT', 'PPT', '/emitir-posicao-global').ctx;
