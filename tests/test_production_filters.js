@@ -675,6 +675,9 @@ function sectorRow(sector, operation = '') {
   await clickRowUpdate();
   assert.equal(toasts.at(-1), 'Confirme a seção do setor 44.');
   sheetEvents.change({ target: { value: '20', dataset: { sheetField: 'section' }, closest: () => targetTr } });
+  const observation = 'Aguardando a equipe\nRetomar após a conferência';
+  sheetEvents.input({ target: { value: observation, dataset: { sheetField: 'observation' }, closest: () => targetTr } });
+  assert.match(context.sheetRowHtml(targetRow), /<textarea data-sheet-field="observation"[^>]*>Aguardando a equipe\nRetomar após a conferência<\/textarea>/);
 
   let finishSheetSave;
   const sheetRefreshes = [];
@@ -693,6 +696,7 @@ function sectorRow(sector, operation = '') {
   assert.deepEqual(sheetPayload.removed, []);
   assert.deepEqual(sheetPayload.rows.map(row => [row.id, row.sector]), [[targetRow.id, '44']]);
   assert.equal(sheetPayload.rows[0].section, '20');
+  assert.equal(sheetPayload.rows[0].observation, observation);
   assert.equal(sheetPayload.expected_revisions[targetRow.id], 'revisao-ao-abrir');
   assert.equal(element('#production-sheet-save').disabled, true);
   await clickRowUpdate();

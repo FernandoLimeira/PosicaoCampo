@@ -113,7 +113,7 @@
 .production-sheet-card { background: #2a2a2a; }
 .production-sheet-table thead th { color: #ffffff; }
 .production-sheet-table td { background: #2a2a2a; border-bottom: 1px solid #414141; }
-.production-sheet-table input, .production-sheet-table select { border: 1px solid #474747; background: #2a2a2a; color: #d8d8d8; }
+.production-sheet-table input, .production-sheet-table select, .production-sheet-table textarea { border: 1px solid #474747; background: #2a2a2a; color: #d8d8d8; }
 .production-sheet-front::before { background: #40474a; }
 .production-sheet-front.is-active::before { background: #30926c; }
 .production-sheet-front.is-wet::before { background: #c39b38; }

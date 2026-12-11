@@ -173,7 +173,7 @@ function sheetRowHtml(row) {
       ${row.removed ? '' : `<button class="production-sheet-op-add" type="button" data-sheet-action="add-op"
         title="Adicionar outra operação neste setor" aria-label="Adicionar operação" ${saving || row.operations.length >= 10 ? 'disabled' : ''}>+</button>`}
     </div></td>
-    <td><input data-sheet-field="observation" value="${escapeHtml(row.observation)}" maxlength="2000" aria-label="Observação" ${disabled} /></td>
+    <td><textarea data-sheet-field="observation" rows="2" maxlength="2000" aria-label="Observação" ${disabled}>${escapeHtml(row.observation)}</textarea></td>
     <td><input data-sheet-field="rain" value="${escapeHtml(row.rain || '')}" maxlength="6" inputmode="decimal"
       autocomplete="off" placeholder="Opcional" title="Chuva do setor no turno atual (mm). Em branco não lança." aria-label="Chuva no turno atual (mm)" ${disabled} /></td>
     <td>${row.removed
