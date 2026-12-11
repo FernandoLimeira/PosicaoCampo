@@ -717,7 +717,10 @@ async function exportRainUnitImage() {
     const report = await apiRequest(`${RAIN_API}/report?${query.toString()}`);
     const selected = (report.units || []).filter(item => item.code === unit);
     if (!selected.length) throw new Error('Unidade não encontrada no informativo.');
-    const blob = await generateRainReportImageBlob({ ...report, units: selected }, { kicker: RAIN_PAGE_CONFIG.rainKicker });
+    const blob = await generateRainReportImageBlob({ ...report, units: selected }, {
+      kicker: RAIN_PAGE_CONFIG.rainKicker,
+      compact: RAIN_API === '/api/production-rain'
+    });
     downloadBlobFile(blob, `${RAIN_PAGE_CONFIG.rainFile || 'Chuva-CTT'}-${unit}-${reference.date.split('-').reverse().join('-')}-Turno-${reference.shift}.png`);
     showToast(`Imagem de ${unit} · ${reference.label} emitida.`);
   } catch (error) {

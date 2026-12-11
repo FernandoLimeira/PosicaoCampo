@@ -4,7 +4,7 @@
 // Os números chegam prontos do servidor (GET /api/field-rain/report, models/field_rain.py).
 // Depende de core/format.js, core/field-rain.js e reports-export/shared-drawing.js.
 const RAIN_REPORT_SCALE = 2;
-// Medidas na metade do tamanho do modelo (1708 × 2160 px); a escala 2 gera a imagem no tamanho dele.
+// Medidas de referência do modelo do CTT na escala base.
 const RAIN_REPORT_WIDTH = 854;
 const RAIN_REPORT_MIN_HEIGHT = 1080;
 const RAIN_REPORT_HEADER = 79;
@@ -126,8 +126,10 @@ function rainReportShiftValues(location, report) {
   });
 }
 
-function rainReportCardHeight(unit) {
-  if (unit.off_season || !unit.locations?.length) return RAIN_REPORT_CARD_HEAD + 260;
+function rainReportCardHeight(unit, compact) {
+  if (unit.off_season || !unit.locations?.length) {
+    return compact ? RAIN_REPORT_TABLE_TOP + 94 : RAIN_REPORT_CARD_HEAD + 260;
+  }
   return RAIN_REPORT_CARD_HEAD + unit.locations.length * RAIN_REPORT_ROW + 6;
 }
 
@@ -280,7 +282,7 @@ function rainReportDrawCard(ctx, unit, report, x, y, width, height) {
   }
   const edges = rainReportColumnEdges(x + RAIN_REPORT_BAR + 0.5, width - RAIN_REPORT_BAR - 0.5);
   const bodyTop = y + RAIN_REPORT_CARD_HEAD;
-  // Coluna do acumulado em verde até o fim da ficha; linhas vazias completam a ficha.
+  // Coluna do acumulado em verde até o fim da ficha.
   ctx.fillStyle = RAIN_REPORT_COLORS.accumulated;
   ctx.fillRect(edges[5], bodyTop, edges[6] - edges[5], y + height - bodyTop);
   rainReportDrawTableHead(ctx, x, y, width, edges, unit.area_label);
@@ -309,12 +311,19 @@ async function generateRainReportImageBlob(report, options = {}) {
   const columns = single ? 1 : 2;
   const rows = Math.ceil(units.length / columns);
   const cardWidth = (width - RAIN_REPORT_MARGIN * 2 - RAIN_REPORT_GAP * (columns - 1)) / columns;
-  const needed = Math.max(...units.map(rainReportCardHeight));
-  // Grade do modelo: as duas linhas de fichas têm a mesma altura e completam a página;
-  // a página cresce quando uma unidade tem mais frentes do que cabe.
-  const fill = (RAIN_REPORT_MIN_HEIGHT - RAIN_REPORT_TOP - RAIN_REPORT_GAP - RAIN_REPORT_FOOTER) / 2;
-  const rowHeight = single ? needed + RAIN_REPORT_ROW * 2 : Math.max(needed, rows === 2 ? fill : needed + RAIN_REPORT_ROW * 2);
-  const height = RAIN_REPORT_TOP + rowHeight * rows + RAIN_REPORT_GAP * (rows - 1) + RAIN_REPORT_FOOTER;
+  const compact = options.compact === true;
+  const cardHeights = units.map(unit => rainReportCardHeight(unit, compact));
+  if (!compact) {
+    const tallest = Math.max(...cardHeights);
+    const minimum = rows === 2
+      ? (RAIN_REPORT_MIN_HEIGHT - RAIN_REPORT_TOP - RAIN_REPORT_GAP - RAIN_REPORT_FOOTER) / 2
+      : tallest + RAIN_REPORT_ROW * 2;
+    cardHeights.fill(Math.max(tallest, minimum));
+  }
+  const rowHeights = Array.from({ length: rows }, (_, row) =>
+    Math.max(...cardHeights.slice(row * columns, (row + 1) * columns)));
+  const height = RAIN_REPORT_TOP + rowHeights.reduce((total, rowHeight) => total + rowHeight, 0)
+    + RAIN_REPORT_GAP * (rows - 1) + RAIN_REPORT_FOOTER;
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
@@ -329,10 +338,12 @@ async function generateRainReportImageBlob(report, options = {}) {
 
   rainReportDrawHeader(ctx, report, width, logo, options.kicker || undefined);
   if (typeof logo?.close === 'function') logo.close();
+  let y = RAIN_REPORT_TOP;
   units.forEach((unit, index) => {
-    const x = RAIN_REPORT_MARGIN + (index % columns) * (cardWidth + RAIN_REPORT_GAP);
-    const y = RAIN_REPORT_TOP + Math.floor(index / columns) * (rowHeight + RAIN_REPORT_GAP);
-    rainReportDrawCard(ctx, unit, report, x, y, cardWidth, rowHeight);
+    const column = index % columns;
+    const x = RAIN_REPORT_MARGIN + column * (cardWidth + RAIN_REPORT_GAP);
+    rainReportDrawCard(ctx, unit, report, x, y, cardWidth, cardHeights[index]);
+    if (column === columns - 1) y += rowHeights[Math.floor(index / columns)] + RAIN_REPORT_GAP;
   });
   rainReportText(ctx, rainReportFooter(report), RAIN_REPORT_MARGIN + 6, height - 21.5, {
     font: rainReportFont(9, '400', 'italic'), color: RAIN_REPORT_COLORS.footer, maxWidth: width - RAIN_REPORT_MARGIN * 2 - 6

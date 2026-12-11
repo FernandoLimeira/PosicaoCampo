@@ -198,7 +198,7 @@ async function main() {
   const image = await standalone.generateRainReportImageBlob(report);
   // Layout aprovado (1708 px de largura, escala 2 sobre 854).
   assert.equal(image.width, 854 * 2);
-  assert(image.height >= 1080 * 2);
+  assert.equal(image.height, 1080 * 2);
   for (const expected of ['GRUPO COCAL  ·  COA / CTT – COLHEITA', 'Informativo de Chuva', 'DATA DE REFERÊNCIA', '10/12/2026',
     'Referência até o turno B', 'PARAGUAÇU PAULISTA', 'RIO BRILHANTE', 'ENTRESSAFRA', 'Safra encerrada',
     'Acumulado 07/12 a 09/12  ·  Turnos de 10/12 até 15h00 (turno B)', 'desde 08/12 TA',
@@ -218,24 +218,33 @@ async function main() {
   for (const code of ['RBR', 'PST']) {
     assert.deepEqual(['A', 'B', 'C'].map(letter => caption(code, letter).match(/até (\S+)/)[1]), ['05h00', '14h00', '22h00']);
   }
-  // Mais frentes que o A4 comporta: a página cresce em vez de cortar linhas.
+  // Na Produção, só a fileira da unidade com mais frentes cresce.
   const many = { ...PPT, locations: Array.from({ length: 16 }, (_, index) => location(`Frente ${index}`, '1', 'Fazenda', [1, 1, 1, 1, 1, 1, 1, 1, 1], 9)) };
-  const tall = await standalone.generateRainReportImageBlob({ ...report, units: [many, ...report.units.slice(1)] });
-  assert(tall.height > image.height);
-  // Emissão da unidade (tela Chuva CTT): uma ficha só, sem a altura mínima do A4.
+  const compactImage = await standalone.generateRainReportImageBlob(report, { compact: true });
+  assert.equal(compactImage.height, (95 + 248 + 9 + 248 + 45) * 2);
+  texts.length = 0;
+  const tall = await standalone.generateRainReportImageBlob({ ...report, units: [many, ...report.units.slice(1)] }, { compact: true });
+  assert.equal(tall.height - compactImage.height, (16 - PPT.locations.length) * 40 * 2);
+  assert(texts.includes('Frente 15'));
+  // Emissão de unidade: compara as alturas do CTT e da Produção.
   texts.length = 0;
   const unitImage = await standalone.generateRainReportImageBlob({ ...report, units: [PPT] });
   assert.equal(unitImage.width, 854 * 2);
-  assert(unitImage.height < image.height);
+  assert.equal(unitImage.height, (95 + 248 + 80 + 45) * 2);
   assert(texts.includes('PARAGUAÇU PAULISTA') && !texts.includes('NARANDIBA') && !texts.includes('ENTRESSAFRA'));
+  const compactUnit = await standalone.generateRainReportImageBlob({ ...report, units: [PPT] }, { compact: true });
+  assert.equal(compactUnit.height, (95 + 248 + 45) * 2);
   await assert.rejects(standalone.generateRainReportImageBlob({ ...report, units: [] }), /incompleto/);
   await assert.rejects(standalone.generateRainReportImageBlob({ ...report, units: [PPT, PPT, PPT, PPT, PPT] }), /incompleto/);
   // Chuva da Produção: só as unidades liberadas (aqui 2), cabeçalho e ficha vazia do módulo.
   texts.length = 0;
   const empty = { ...off('NRD'), name: 'NARANDIBA', empty_title: 'SEM FRENTES', empty_caption: 'Sem lançamentos de frentes',
     empty_text: 'Nenhuma frente lançada em Frentes e serviços nos últimos 3 dias.' };
-  const production = await standalone.generateRainReportImageBlob({ ...report, units: [PPT, empty] }, { kicker: 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA' });
+  const production = await standalone.generateRainReportImageBlob({ ...report, units: [PPT, empty] }, {
+    kicker: 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA', compact: true
+  });
   assert.equal(production.width, 854 * 2);
+  assert.equal(production.height, compactUnit.height);
   for (const expected of ['GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA', 'SEM FRENTES', 'Sem lançamentos de frentes',
     'Nenhuma frente lançada em Frentes e serviços nos últimos 3 dias.']) {
     assert(texts.includes(expected), `texto ausente na imagem da Produção: ${expected}`);

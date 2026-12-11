@@ -95,7 +95,7 @@ document.querySelector('#emit-global-production-rain')?.addEventListener('click'
   try {
     const report = await apiRequest('/api/production-rain/report');
     status.textContent = 'Gerando imagem em alta definição…';
-    const blob = await generateRainReportImageBlob(report, { kicker: 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA' });
+    const blob = await generateRainReportImageBlob(report, { kicker: 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA', compact: true });
     const { date, shift, label } = report.reference;
     downloadBlobFile(blob, `Chuva-Producao-${date.split('-').reverse().join('-')}-Turno-${shift}.png`);
     status.textContent = `Chuva da Produção (${label}) emitida com sucesso.`;
