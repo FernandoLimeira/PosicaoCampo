@@ -51,7 +51,7 @@ from .http import (  # noqa: F401
     _same_origin_request,
 )
 from .routes import auth as auth_routes
-from .routes import field, field_rain, pages, production, reports, returns, sacarose, sectors, users
+from .routes import field, field_rain, pages, production, production_rain, reports, returns, sacarose, sectors, users
 from .routes.pages import PAGE_ROUTES, PUBLIC_STATIC_FILES, STATIC_ROOTS  # noqa: F401
 from .routes.returns import _analyze_return_request  # noqa: F401
 
@@ -63,6 +63,7 @@ ROUTE_HANDLERS = (
     field.handle,
     sacarose.handle,
     field_rain.handle,
+    production_rain.handle,
     sectors.handle,
     returns.handle,
     reports.handle,

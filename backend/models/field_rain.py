@@ -17,6 +17,11 @@ Regras do informativo (modelo "Informativo de chuva" do CTT):
   chuva lançada nos 3 dias anteriores = acumulado zerado. Dois locais no mesmo setor e turno:
   vale o maior volume. A chuva lançada no setor antigo continua no histórico desse setor.
 - Unidade sem frentes na Posição de Campo está em entressafra.
+- A chuva é do setor: locais no mesmo setor e turno têm o mesmo volume. O popup liga esses
+  campos e o servidor recusa volumes diferentes; dados antigos com divergência geram alerta de
+  inconsistência na tela até serem corrigidos (relançar o turno substitui os volumes).
+- O mesmo motor atende a Chuva da Produção Agrícola (``models/production_rain.py``): muda só a
+  origem dos locais (``RainScope``) e a tabela, sem Usina.
 - Turno de referência padrão: o último turno lançado nos 3 dias até agora; sem lançamento,
   o turno atual (horário de Brasília, ``services.operational_shifts``).
 - Os registros não são apagados: qualquer turno anterior pode ser consultado como referência.
@@ -28,9 +33,10 @@ import math
 import re
 import time
 from datetime import date
+from dataclasses import dataclass
 from typing import Any
 
-from .constants import ALLOWED_UNIT_CODES, UNIT_DEFINITIONS
+from .constants import ALLOWED_UNIT_CODES, SECTION_POLE_UNITS, UNIT_DEFINITIONS
 from .field_statuses import custom_field_statuses
 from .sectors import _normalize_sector_code
 from .storage import connection, validate_actor
@@ -178,6 +184,81 @@ def _mill_farm(unit: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Módulo (escopo): origem dos locais, tabela e textos. CTT por padrão; Produção em production_rain.py.
+# ---------------------------------------------------------------------------
+# Polo MS: a seção agrupa vários setores, então a chuva é medida pelo par seção + setor.
+SECTION_UNITS = SECTION_POLE_UNITS
+
+
+@dataclass(frozen=True)
+class RainScope:
+    table: str = "field_rain_records"
+    has_mill: bool = True
+    empty_title: str = "ENTRESSAFRA"
+    empty_text: str = "Frentes recolhidas. Chuva volta a ser informada na retomada da safra."
+    empty_caption: str = "Safra encerrada"
+    source_phrase: str = "na Posição de Campo"
+    empty_error: str = "está em entressafra: não há frentes na Posição de Campo."
+
+    def locations(self, conn, unit: str, reference: int) -> list[dict[str, Any]]:
+        """Locais atuais: frentes da Posição de Campo (``key``, ``label``, ``sector``, ``status``).
+
+        Polo MS: o local é o par seção/setor ("67614/1"), com o setor preenchido na Posição de Campo
+        (sem ele, o escolhido na Sacarose). Frente sem setor fica só com a seção e marcada
+        ``missing_section`` (o lançamento é bloqueado).
+        """
+        pair = self.area(unit) == "setor/seção"
+        sections = _position_sections(conn, unit) if pair else {}
+        result = []
+        for front in _position_fronts(conn, unit):
+            sector, missing = front["sector"], False
+            if pair:
+                position = sections.get(front["key"])
+                section = front["ms_sector"] or (
+                    position[1] if position and position[0].casefold() == sector.casefold() else "")
+                if sector and section:
+                    sector = f"{sector}/{section}"
+                missing = bool(sector) and not section
+            result.append({"key": front["key"], "label": location_label(unit, front["key"]), "sector": sector,
+                           "status": front["status"], "missing_section": missing})
+        return result
+
+    def labels(self, conn, unit: str, keys) -> dict[str, str]:
+        return {key: location_label(unit, key) for key in keys}
+
+    def normalize_key(self, raw_key: str) -> str:
+        return MILL_KEY if raw_key == MILL_KEY and self.has_mill else position_front_key(raw_key)
+
+    def sort_key(self, key: str, label: str = "") -> tuple:
+        return _location_sort_key(key)
+
+    def area(self, unit: str) -> str:
+        """Área de medição da unidade: "setor" (Polo SP) ou "setor/seção" (Polo MS: par seção/setor)."""
+        return "setor/seção" if unit in SECTION_UNITS else "setor"
+
+
+CTT_SCOPE = RainScope()
+
+
+# Polo MS: o par é exibido como "Seção / Setor" (ex.: 67614 / 1), na ordem gravada ("67614/1").
+AREA_LABELS = {"setor": "Setor", "setor/seção": "Seção / Setor"}
+
+
+def _area_farms(conn, scope: RainScope, unit: str, farms: dict[str, str]) -> dict[str, str]:
+    """Fazenda por área de medição: pelo setor (padrão) ou pelo par setor/seção (Base de Setores).
+
+    No par, o setor sozinho continua valendo para a Usina e lançamentos antigos (sem seção).
+    """
+    return {**farms, **_pair_farms(conn)} if scope.area(unit) == "setor/seção" else farms
+
+
+def _pair_farms(conn) -> dict[str, str]:
+    """Fazenda por par "setor/seção" (chave da Base de Setores)."""
+    return {f"{str(row['sector'] or '').strip()}/{str(row['section'] or '').strip()}".casefold(): str(row["description"] or "").strip()
+            for row in conn.execute("SELECT sector, section, description FROM sector_base") if str(row["description"] or "").strip()}
+
+
+# ---------------------------------------------------------------------------
 # Leitura: Posição de Campo, Base de Setores e lançamentos
 # ---------------------------------------------------------------------------
 def _position_fronts(conn, unit: str) -> list[dict[str, Any]]:
@@ -203,8 +284,16 @@ def _position_fronts(conn, unit: str) -> list[dict[str, Any]]:
             sector = str(raw[1] or "").strip()
         status = field_status(raw[3], custom) if len(raw) > 3 and str(raw[3] or "").strip() else None
         fronts[key] = {"key": key, "front": front, "sector": sector,
+                       # Polo MS: 2ª coluna = seção; setor na 6ª posição da linha.
+                       "ms_sector": str(raw[5] or "").strip() if len(raw) > 5 else "",
                        "status": {"label": status["label"], "group": status["group"]} if status else None}
     return sorted(fronts.values(), key=lambda item: position_front_sort_key(item["key"]))
+
+
+def _position_sections(conn, unit: str) -> dict[str, tuple[str, str]]:
+    """Seção e setor de cada frente na Sacarose (dados antigos, de antes do setor na Posição de Campo)."""
+    return {position_front_key(row["front"]): (str(row["sector"] or "").strip(), str(row["section"] or "").strip())
+            for row in conn.execute("SELECT front, sector, section FROM sacarose_positions WHERE unit_code = ?", (unit,))}
 
 
 def _farms(conn) -> dict[str, str]:
@@ -218,7 +307,7 @@ def _farms(conn) -> dict[str, str]:
     return {sector: min(items)[1] for sector, items in grouped.items()}
 
 
-def _records(conn, units: tuple[str, ...], start: int, end: int) -> list[dict[str, Any]]:
+def _records(conn, units: tuple[str, ...], start: int, end: int, scope: RainScope = CTT_SCOPE) -> list[dict[str, Any]]:
     """Lançamentos das unidades entre os turnos ``start`` e ``end`` (inclusive)."""
     start_date, _ = shift_from_index(start)
     end_date, _ = shift_from_index(end)
@@ -227,7 +316,7 @@ def _records(conn, units: tuple[str, ...], start: int, end: int) -> list[dict[st
         f"""
         SELECT r.unit_code, r.work_date, r.shift, r.location_key, r.sector, r.volume_mm,
                r.updated_at, users.name AS updated_by_name
-        FROM field_rain_records r
+        FROM {scope.table} r
         LEFT JOIN auth.users AS users ON users.id = r.updated_by
         WHERE r.unit_code IN ({placeholders}) AND r.work_date BETWEEN ? AND ?
         """,
@@ -257,18 +346,19 @@ def _latest_mill_sector(conn, unit: str, until: int) -> str:
     return next((row["sector"] or "" for row in rows if shift_index(row["work_date"], row["shift"]) <= until), "")
 
 
-def _reference(conn, units: tuple[str, ...], work_date: Any, shift: Any, now: int | float | None) -> tuple[int, bool]:
+def _reference(conn, units: tuple[str, ...], work_date: Any, shift: Any, now: int | float | None,
+               scope: RainScope = CTT_SCOPE) -> tuple[int, bool]:
     current = current_shift_index(now)
     if work_date or shift:
         return _requested_index(work_date, shift, current, "O turno escolhido ainda não começou."), True
-    launched = {record["index"] for record in _records(conn, units, window_bounds(current)[0], current)}
+    launched = {record["index"] for record in _records(conn, units, window_bounds(current)[0], current, scope)}
     return (max(launched) if launched else current), False
 
 
 # ---------------------------------------------------------------------------
 # Quadro por local de medição
 # ---------------------------------------------------------------------------
-def _location_view(unit: str, key: str, *, sector: str, entries: list[dict[str, Any]],
+def _location_view(unit: str, key: str, *, label: str, sector: str, entries: list[dict[str, Any]],
                    sector_volumes: dict[tuple[str, int], float], launched: set[int], farms: dict[str, str],
                    window: list[int], columns: list[int], accumulation_end: int,
                    is_mill: bool, in_position: bool, status: dict[str, str] | None = None) -> dict[str, Any]:
@@ -285,7 +375,7 @@ def _location_view(unit: str, key: str, *, sector: str, entries: list[dict[str, 
     accumulated = round(sum(previous), 1) if previous else (0.0 if launched_before else None)
     return {
         "key": key,
-        "label": location_label(unit, key),
+        "label": label,
         # Usina: nome do setor na Base de Setores (ex.: "PATIO COCAL I"); sem cadastro, "Cocal <unidade>".
         "farm": (farms.get(sector.casefold()) or _mill_farm(unit)) if is_mill else farms.get(sector.casefold(), ""),
         "sector": sector,
@@ -299,16 +389,44 @@ def _location_view(unit: str, key: str, *, sector: str, entries: list[dict[str, 
         "accumulated": accumulated,
         "since": None,
         # A frente tem chuva lançada em outro setor dentro da janela (mudou de setor).
-        "moved": any(entry["sector"].casefold() != sector.casefold() for entry in entries),
+        "moved": any(not _same_area(entry["sector"], sector) for entry in entries),
     }
 
 
+def _same_area(recorded: str, current: str) -> bool:
+    """Mesmo local de medição; lançamento antigo só com o setor vale para o par setor/seção atual."""
+    recorded, current = (recorded or "").casefold(), (current or "").casefold()
+    return recorded == current or ("/" not in recorded and "/" in current and current.partition("/")[0] == recorded)
+
+
+def _missing_sections(current: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [{"label": item["label"], "sector": item["sector"]} for item in current if item.get("missing_section")]
+
+
+def _inconsistencies(own: list[dict[str, Any]], labels: dict[str, str]) -> list[dict[str, Any]]:
+    """Mesmo setor e turno com volumes diferentes: a chuva é do setor, os volumes deveriam ser iguais."""
+    slots: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for record in own:
+        if record["sector"]:
+            slots.setdefault((record["sector"].casefold(), record["index"]), []).append(record)
+    result = []
+    for (_, index), items in sorted(slots.items(), key=lambda item: (item[0][1], natural_key(item[0][0]))):
+        if len({item["volume"] for item in items}) > 1:
+            result.append({
+                "sector": items[0]["sector"], **_shift_payload(index),
+                "items": [{"label": labels.get(item["key"], item["key"]), "volume": item["volume"]}
+                          for item in sorted(items, key=lambda item: labels.get(item["key"], item["key"]))],
+            })
+    return result
+
+
 def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], farms: dict[str, str],
-               *, include_recorded: bool) -> dict[str, Any]:
+               *, include_recorded: bool, scope: RainScope = CTT_SCOPE) -> dict[str, Any]:
     start, accumulation_end = window_bounds(reference)
     columns = day_columns(reference)
     window = list(range(start, columns[-1] + 1))
-    fronts = _position_fronts(conn, unit)
+    current = scope.locations(conn, unit, reference)
+    farms = _area_farms(conn, scope, unit, farms)
     own = [record for record in records if record["unit"] == unit and record["index"] <= reference]
     by_key: dict[str, list[dict[str, Any]]] = {}
     # Chuva por setor e turno (o volume pertence ao setor); dois locais no mesmo setor: o maior volume.
@@ -318,28 +436,42 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
         if record["sector"]:
             slot = (record["sector"].casefold(), record["index"])
             sector_volumes[slot] = max(sector_volumes.get(slot, 0.0), record["volume"])
+    if scope.area(unit) == "setor/seção":
+        # Lançamentos antigos (gravados só com o setor) valem para o par setor/seção atual.
+        for item in current:
+            pair = (item["sector"] or "").casefold()
+            base = pair.partition("/")[0]
+            if "/" in pair:
+                for (sector, index), volume in list(sector_volumes.items()):
+                    if sector == base:
+                        sector_volumes.setdefault((pair, index), volume)
     launched = sorted({record["index"] for record in own})
-    position_keys = {front["key"] for front in fronts}
-    # No quadro da tela entram também as frentes que saíram da Posição de Campo e têm
-    # lançamentos na janela; no informativo, somente as frentes atuais.
-    recorded_only = sorted((key for key in by_key if key != MILL_KEY and key not in position_keys),
-                           key=position_front_sort_key) if include_recorded else []
-    # Sem nenhuma frente na Posição de Campo, a unidade está em entressafra (tela, popup e informativo).
-    off_season = not fronts
+    current_keys = {item["key"] for item in current}
+    labels = {item["key"]: item["label"] for item in current}
+    labels.update(scope.labels(conn, unit, [key for key in by_key if key not in labels]))
+    # No quadro da tela entram também os locais que saíram (Posição de Campo ou lançamentos da
+    # Produção) e têm chuva na janela; no informativo, somente os atuais.
+    recorded_only = sorted((key for key in by_key if key != MILL_KEY and key not in current_keys),
+                           key=lambda key: scope.sort_key(key, labels.get(key, ""))) if include_recorded else []
+    # Sem nenhum local atual (CTT: nenhuma frente na Posição de Campo), a unidade fica sem quadro.
+    off_season = not current
     common = {"sector_volumes": sector_volumes, "launched": set(launched), "farms": farms, "window": window,
               "columns": columns, "accumulation_end": accumulation_end}
     locations = []
     if not off_season:
-        mill_entries = by_key.get(MILL_KEY, [])
-        mill_sector = (max(mill_entries, key=lambda entry: entry["index"])["sector"] if mill_entries
-                       else _latest_mill_sector(conn, unit, reference))
-        locations.append(_location_view(unit, MILL_KEY, sector=mill_sector, entries=mill_entries,
-                                        is_mill=True, in_position=True, **common))
-        # Frentes: o setor é sempre o atual da Posição de Campo.
-        locations += [_location_view(unit, front["key"], sector=front["sector"], entries=by_key.get(front["key"], []),
-                                     is_mill=False, in_position=True, status=front["status"], **common)
-                      for front in fronts]
-        locations += [_location_view(unit, key, sector=max(by_key[key], key=lambda entry: entry["index"])["sector"],
+        if scope.has_mill:
+            mill_entries = by_key.get(MILL_KEY, [])
+            mill_sector = (max(mill_entries, key=lambda entry: entry["index"])["sector"] if mill_entries
+                           else _latest_mill_sector(conn, unit, reference))
+            locations.append(_location_view(unit, MILL_KEY, label=location_label(unit, MILL_KEY), sector=mill_sector,
+                                            entries=mill_entries, is_mill=True, in_position=True, **common))
+        # Frentes: o setor é sempre o atual (Posição de Campo; na Produção, o do lançamento do dia).
+        locations += [_location_view(unit, item["key"], label=item["label"], sector=item["sector"],
+                                     entries=by_key.get(item["key"], []), is_mill=False, in_position=True,
+                                     status=item.get("status"), **common)
+                      for item in current]
+        locations += [_location_view(unit, key, label=labels.get(key, key),
+                                     sector=max(by_key[key], key=lambda entry: entry["index"])["sector"],
                                      entries=by_key[key], is_mill=False, in_position=False, **common)
                       for key in recorded_only]
     last = max(own, key=lambda record: (record["updated_at"], record["index"]), default=None)
@@ -349,9 +481,16 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     return {
         "code": unit,
         "name": UNIT_DEFINITIONS[unit]["name"],
+        "area_label": AREA_LABELS[scope.area(unit)],
         "title": unit_title(unit),
         "off_season": off_season,
+        "empty_title": scope.empty_title,
+        "empty_text": scope.empty_text,
+        "empty_caption": scope.empty_caption,
         "locations": locations,
+        # Polo MS: frentes sem seção preenchida na Sacarose (bloqueiam o lançamento).
+        "missing_sections": [] if off_season else _missing_sections(current),
+        "inconsistencies": _inconsistencies(own, {**labels, MILL_KEY: "Usina"}),
         "launched": [_shift_payload(index) for index in launched],
         "last_update": {"at": last["updated_at"], "by": last["updated_by"], **_shift_payload(last["index"])} if last else None,
         "day_update": {"at": day_last["updated_at"], "by": day_last["updated_by"], **_shift_payload(day_last["index"])} if day_last else None,
@@ -371,13 +510,14 @@ def _window_payload(reference: int) -> dict[str, Any]:
     }
 
 
-def field_rain_board(unit: Any, work_date: Any = None, shift: Any = None, *, now: int | float | None = None) -> dict[str, Any]:
+def field_rain_board(unit: Any, work_date: Any = None, shift: Any = None, *, now: int | float | None = None,
+                     scope: RainScope = CTT_SCOPE) -> dict[str, Any]:
     """Quadro da tela: 3 dias de uma unidade até o turno de referência."""
     unit = _unit(unit)
     with connection() as conn:
-        reference, explicit = _reference(conn, (unit,), work_date, shift, now)
-        records = _records(conn, (unit,), window_bounds(reference)[0], reference)
-        view = _unit_view(conn, unit, reference, records, _farms(conn), include_recorded=True)
+        reference, explicit = _reference(conn, (unit,), work_date, shift, now, scope)
+        records = _records(conn, (unit,), window_bounds(reference)[0], reference, scope)
+        view = _unit_view(conn, unit, reference, records, _farms(conn), include_recorded=True, scope=scope)
     return {
         "unit": view,
         "reference": {**_shift_payload(reference), "explicit": explicit},
@@ -386,17 +526,21 @@ def field_rain_board(unit: Any, work_date: Any = None, shift: Any = None, *, now
     }
 
 
-def field_rain_report(work_date: Any = None, shift: Any = None, *, now: int | float | None = None) -> dict[str, Any]:
-    """Informativo da emissão global: as quatro unidades no mesmo turno de referência."""
+def field_rain_report(work_date: Any = None, shift: Any = None, *, now: int | float | None = None,
+                      scope: RainScope = CTT_SCOPE, units: tuple[str, ...] = REPORT_UNIT_ORDER) -> dict[str, Any]:
+    """Informativo: as unidades (padrão: as quatro, na ordem do modelo) no mesmo turno de referência."""
+    units = tuple(code for code in REPORT_UNIT_ORDER if code in units)
+    if not units:
+        raise ValueError("Nenhuma unidade liberada para o informativo de chuva.")
     with connection() as conn:
-        reference, explicit = _reference(conn, REPORT_UNIT_ORDER, work_date, shift, now)
-        records = _records(conn, REPORT_UNIT_ORDER, window_bounds(reference)[0], reference)
+        reference, explicit = _reference(conn, units, work_date, shift, now, scope)
+        records = _records(conn, units, window_bounds(reference)[0], reference, scope)
         farms = _farms(conn)
-        units = [_unit_view(conn, code, reference, records, farms, include_recorded=False) for code in REPORT_UNIT_ORDER]
+        views = [_unit_view(conn, code, reference, records, farms, include_recorded=False, scope=scope) for code in units]
     return {
         "reference": {**_shift_payload(reference), "explicit": explicit},
         "window": _window_payload(reference),
-        "units": units,
+        "units": views,
         "generated_at": _now(now),
     }
 
@@ -404,62 +548,75 @@ def field_rain_report(work_date: Any = None, shift: Any = None, *, now: int | fl
 # ---------------------------------------------------------------------------
 # Lançamento do turno (popup)
 # ---------------------------------------------------------------------------
-def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *, now: int | float | None = None) -> dict[str, Any]:
-    """Locais do lançamento: Usina, frentes da Posição de Campo e frentes já lançadas no turno."""
+def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *, now: int | float | None = None,
+                          scope: RainScope = CTT_SCOPE) -> dict[str, Any]:
+    """Locais do lançamento: Usina (CTT), locais atuais e locais já lançados no turno."""
     unit = _unit(unit)
-    current = current_shift_index(now)
-    index = (_requested_index(work_date, shift, current, "Não é possível lançar chuva de um turno que ainda não começou.")
-             if work_date or shift else current)
+    current_index = current_shift_index(now)
+    index = (_requested_index(work_date, shift, current_index, "Não é possível lançar chuva de um turno que ainda não começou.")
+             if work_date or shift else current_index)
     day, letter = shift_from_index(index)
     with connection() as conn:
-        fronts = _position_fronts(conn, unit)
-        farms = _farms(conn)
+        current = scope.locations(conn, unit, index)
+        farms = _area_farms(conn, scope, unit, _farms(conn))
         recorded = {row["location_key"]: row for row in conn.execute(
-            """SELECT r.location_key, r.sector, r.volume_mm, r.updated_at, users.name AS updated_by_name
-               FROM field_rain_records r
+            f"""SELECT r.location_key, r.sector, r.volume_mm, r.updated_at, users.name AS updated_by_name
+               FROM {scope.table} r
                LEFT JOIN auth.users AS users ON users.id = r.updated_by
                WHERE r.unit_code = ? AND r.work_date = ? AND r.shift = ?""",
             (unit, day, letter),
         )}
-        mill_sector = recorded[MILL_KEY]["sector"] if MILL_KEY in recorded else _latest_mill_sector(conn, unit, index)
+        labels = {item["key"]: item["label"] for item in current}
+        labels.update(scope.labels(conn, unit, [key for key in recorded if key not in labels and key != MILL_KEY]))
+        mill_sector = ""
+        if scope.has_mill:
+            mill_sector = recorded[MILL_KEY]["sector"] if MILL_KEY in recorded else _latest_mill_sector(conn, unit, index)
 
     def location(key: str, sector: str, *, is_mill: bool, in_position: bool) -> dict[str, Any]:
         row = recorded.get(key)
-        # Frente: setor atual da Posição de Campo; o volume já lançado só aparece se for desse setor.
+        # Frente: setor atual; o volume já lançado só aparece se for desse setor.
         if row is not None and not is_mill and not in_position:
             sector = row["sector"]
-        if row is not None and not is_mill and (row["sector"] or "").casefold() != (sector or "").casefold():
+        if row is not None and not is_mill and not _same_area(row["sector"], sector):
             row = None
         return {
-            "key": key, "label": location_label(unit, key), "sector": sector or "",
+            "key": key, "label": "Usina" if is_mill else labels.get(key, key), "sector": sector or "",
             "farm": (farms.get((sector or "").casefold()) or _mill_farm(unit)) if is_mill else farms.get((sector or "").casefold(), ""),
             "volume": float(row["volume_mm"]) if row is not None else None,
             "is_mill": is_mill, "in_position": in_position,
         }
 
     locations = []
-    if fronts or recorded:
-        position_keys = {front["key"] for front in fronts}
-        locations.append(location(MILL_KEY, mill_sector, is_mill=True, in_position=True))
-        locations += [location(front["key"], front["sector"], is_mill=False, in_position=True) for front in fronts]
+    if current or set(recorded) - {MILL_KEY}:
+        current_keys = {item["key"] for item in current}
+        if scope.has_mill:
+            locations.append(location(MILL_KEY, mill_sector, is_mill=True, in_position=True))
+        locations += [location(item["key"], item["sector"], is_mill=False, in_position=True) for item in current]
         locations += [location(key, recorded[key]["sector"], is_mill=False, in_position=False)
-                      for key in sorted(set(recorded) - position_keys - {MILL_KEY}, key=position_front_sort_key)]
+                      for key in sorted(set(recorded) - current_keys - {MILL_KEY},
+                                        key=lambda key: scope.sort_key(key, labels.get(key, "")))]
+    if not current:
+        locations = []  # Sem locais atuais: sem lançamento (entressafra / sem frentes lançadas).
     last = max(recorded.values(), key=lambda row: row["updated_at"], default=None)
     return {
         "unit": unit,
         "unit_name": UNIT_DEFINITIONS[unit]["name"],
+        "area_label": AREA_LABELS[scope.area(unit)],
         **_shift_payload(index),
-        "is_current": index == current,
+        "is_current": index == current_index,
         "launched": bool(recorded),
         "off_season": not locations,
+        "empty_text": scope.empty_text,
         "mill_sector": mill_sector or "",
+        "missing_sections": _missing_sections(current) if locations else [],
         "locations": locations,
         "updated_at": int(last["updated_at"]) if last is not None else None,
         "updated_by": (last["updated_by_name"] or "-") if last is not None else None,
     }
 
 
-def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None = None) -> dict[str, Any]:
+def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None = None,
+                          scope: RainScope = CTT_SCOPE) -> dict[str, Any]:
     """Grava o turno inteiro da unidade: volume de cada local (o setor vem do sistema)."""
     if not isinstance(payload, dict):
         raise ValueError("Lançamento de chuva inválido.")
@@ -473,44 +630,65 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
         raise ValueError("Informe o volume de chuva dos locais.")
     if len(volumes) > MAX_LOCATIONS:
         raise ValueError("Locais de medição demais no lançamento.")
-    mill_sector = _clean_sector(payload.get("mill_sector"))
+    mill_sector = _clean_sector(payload.get("mill_sector")) if scope.has_mill else ""
 
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
-        fronts = {front["key"]: front for front in _position_fronts(conn, unit)}
+        current = {item["key"]: item for item in scope.locations(conn, unit, index)}
         recorded = {row["location_key"]: row["sector"] or "" for row in conn.execute(
-            "SELECT location_key, sector FROM field_rain_records WHERE unit_code = ? AND work_date = ? AND shift = ?",
+            f"SELECT location_key, sector FROM {scope.table} WHERE unit_code = ? AND work_date = ? AND shift = ?",
             (unit, day, letter),
         )}
-        if not fronts and not recorded:
-            raise ValueError(f"{unit} está em entressafra: não há frentes na Posição de Campo.")
-        expected = {MILL_KEY, *fronts, *recorded}
+        if not current:
+            raise ValueError(f"{unit} {scope.empty_error}")
+        missing_sections = _missing_sections(list(current.values()))
+        if missing_sections:
+            names = ", ".join(f"{item['label']} (seção {item['sector']})" for item in missing_sections)
+            raise ValueError(f"Setor não preenchido na Posição de Campo: {names}. No {unit} a chuva é por seção + setor: "
+                             "preencha o setor antes de lançar.")
+        labels = {key: item["label"] for key, item in current.items()}
+        labels.update(scope.labels(conn, unit, [key for key in recorded if key not in labels and key != MILL_KEY]))
+        labels[MILL_KEY] = "Usina"
+        expected = {*current, *recorded} | ({MILL_KEY} if scope.has_mill else set())
         rows: dict[str, tuple] = {}
         for raw_key, raw_volume in volumes.items():
-            key = MILL_KEY if raw_key == MILL_KEY else position_front_key(raw_key)
-            label = location_label(unit, key) if key else str(raw_key)
+            key = scope.normalize_key(str(raw_key))
+            label = labels.get(key) or (location_label(unit, key) if key else str(raw_key))
             if key not in expected:
-                raise ValueError(f"{label} não está na Posição de Campo de {unit}. Reabra o lançamento.")
+                raise ValueError(f"{label} não está {scope.source_phrase} de {unit}. Reabra o lançamento.")
             if key in rows:
                 raise ValueError(f"{label} está repetida no lançamento.")
             if key == MILL_KEY:
                 sector = mill_sector
-            elif key in fronts:
-                sector = fronts[key]["sector"]  # A chuva é do setor atual da frente na Posição de Campo.
+            elif key in current:
+                sector = current[key]["sector"]  # A chuva é do setor atual do local.
             else:
-                sector = recorded[key]  # Frente que saiu da posição: mantém o setor lançado.
+                sector = recorded[key]  # Local que saiu: mantém o setor lançado.
             rows[key] = (unit, day, letter, key, sector, _volume(raw_volume, label), user_id, timestamp)
-        missing = sorted(expected - set(rows), key=_location_sort_key)
+        # A chuva é do setor: locais no mesmo setor e turno precisam ter o mesmo volume.
+        by_sector: dict[str, list[tuple]] = {}
+        for row in rows.values():
+            if row[4]:
+                by_sector.setdefault(row[4].casefold(), []).append(row)
+        divergent = [items for items in by_sector.values() if len({item[5] for item in items}) > 1]
+        if divergent:
+            area = scope.area(unit)
+            detail = "; ".join(f"{area} {items[0][4]}: " + ", ".join(f"{labels.get(item[3], item[3])} {item[5]:g} mm" for item in items)
+                               for items in divergent)
+            if area == "setor/seção":  # Polo MS: exibido como "seção/setor".
+                detail, area = detail.replace("setor/seção ", "seção/setor "), "par seção/setor"
+            raise ValueError(f"Volumes diferentes no mesmo {area} ({detail}). A chuva é do {area}: informe o mesmo volume.")
+        missing = sorted(expected - set(rows), key=lambda key: scope.sort_key(key, labels.get(key, "")))
         if missing:
-            labels = ", ".join(location_label(unit, key) for key in missing)
-            raise ValueError(f"Faltou o volume de: {labels}. Reabra o lançamento para ver os locais atuais.")
-        conn.execute("DELETE FROM field_rain_records WHERE unit_code = ? AND work_date = ? AND shift = ?",
+            names = ", ".join(labels.get(key, key) for key in missing)
+            raise ValueError(f"Faltou o volume de: {names}. Reabra o lançamento para ver os locais atuais.")
+        conn.execute(f"DELETE FROM {scope.table} WHERE unit_code = ? AND work_date = ? AND shift = ?",
                      (unit, day, letter))
         conn.executemany(
-            """INSERT INTO field_rain_records
+            f"""INSERT INTO {scope.table}
                (unit_code, work_date, shift, location_key, sector, volume_mm, updated_by, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             list(rows.values()),
         )
-    return {"ok": True, "saved": len(rows), "unit": unit, **_shift_payload(index)}
+    return {"ok": True, "saved": len(rows), "unit": unit, "warnings": [], **_shift_payload(index)}

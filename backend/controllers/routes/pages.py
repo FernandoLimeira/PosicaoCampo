@@ -16,6 +16,7 @@ PAGE_ROUTES = {
     "/ctt/chuva": ("chuva.html", "field_rain"),
     "/entrega-ctt/consultas": ("entrega.html", "delivery_queries"),
     "/producao": ("producao.html", "production"),
+    "/producao/chuva": ("chuva.html", "production_rain"),
     "/producao/ordens-servico": ("producao.html", "service_orders"),
     "/producao/consultas": ("producao.html", "production_queries"),
     "/producao/cadastros": ("producao.html", "production_catalog"),

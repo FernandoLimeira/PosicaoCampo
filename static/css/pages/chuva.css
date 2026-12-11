@@ -344,3 +344,11 @@
 
 .rain-no-farm { color: #9a6b00; font-weight: 750; }
 .rain-location small.rain-no-farm { color: #9a6b00; }
+
+/* Inconsistência: mesmo setor e turno com volumes diferentes. */
+.rain-alert.is-danger { border-color: #efb4ba; background: #fff1f2; color: #8f2a34; }
+.rain-alert.is-danger .rain-alert-icon { background: #c4454f; }
+
+/* Célula com volumes diferentes no mesmo setor e turno (dado antigo a corrigir). */
+.rain-table tbody .rain-value.is-inconsistent .rain-pill { box-shadow: 0 0 0 2px #c4454f; }
+.rain-table tbody .rain-value.is-inconsistent { background: #fff1f2; cursor: help; }

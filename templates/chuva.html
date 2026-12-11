@@ -1,16 +1,26 @@
 {% extends "base.html" %}
-{% block title %}Chuva CTT · CTT · Posição de Campo{% endblock %}
+{# Mesma tela para a Chuva CTT (/ctt/chuva) e a Chuva da Produção Agrícola (/producao/chuva). #}
+{% set production = page == 'production_rain' %}
+{% set rain_module = 'production_rain' if production else 'field_rain' %}
+{% set rain_title = 'Chuva' if production else 'Chuva CTT' %}
+{% set rain_group = 'Produção Agrícola' if production else 'CTT' %}
+{% set can_launch = user.module_access[rain_module].edit %}
+{% block title %}{{ rain_title }} · {{ rain_group }} · Posição de Campo{% endblock %}
 {% block styles %}
   <link rel="stylesheet" href="/css/pages/chuva.css?v={{ asset_version }}" />
   <link rel="stylesheet" href="/css/pages/chuva.dark.css?v={{ asset_version }}" media="(prefers-color-scheme: dark)" />
 {% endblock %}
 {% block content %}
-<section id="rain-page" class="module-standard-page rain-page" aria-labelledby="rain-title">
+<section id="rain-page" class="module-standard-page rain-page" aria-labelledby="rain-title"
+         data-rain-api="{{ '/api/production-rain' if production else '/api/field-rain' }}"
+         data-rain-name="{{ 'Chuva Produção' if production else 'Chuva CTT' }}"
+         data-rain-kicker="{{ 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA' if production else 'GRUPO COCAL  ·  COA / CTT – COLHEITA' }}"
+         data-rain-file="{{ 'Chuva-Producao' if production else 'Chuva-CTT' }}">
   <header class="module-standard-header rain-header">
     <div>
-      <span class="modal-kicker">CTT</span>
-      <h1 id="rain-title">Chuva CTT</h1>
-      <p id="rain-context">Volume de chuva por turno e acumulado dos últimos 3 dias por local de medição.</p>
+      <span class="modal-kicker">{{ rain_group }}</span>
+      <h1 id="rain-title">{{ rain_title }}</h1>
+      <p id="rain-context">Volume de chuva por turno e acumulado dos últimos 3 dias por setor.</p>
     </div>
     <div class="rain-header-actions">
       <form id="rain-reference-form" class="rain-reference" aria-label="Turno de referência">
@@ -25,13 +35,14 @@
         <button id="rain-reference-latest" class="modal-button secondary" type="button">Último lançado</button>
       </form>
       <button id="rain-export-unit" class="modal-button secondary" type="button" title="Informativo só desta unidade, no turno de referência escolhido">Emitir imagem da unidade</button>
-      {% if user.module_access.field_rain.edit %}
+      {% if can_launch %}
       <button id="rain-launch-open" class="modal-button save" type="button">Lançar chuva</button>
       {% endif %}
     </div>
   </header>
 
   <div id="rain-sector-alert" class="rain-alert" role="status" hidden></div>
+  <div id="rain-inconsistency-alert" class="rain-alert is-danger" role="alert" hidden></div>
 
   <div id="rain-summary" class="rain-summary" aria-live="polite"></div>
 
@@ -41,12 +52,12 @@
 </section>
 {% endblock %}
 {% block modals %}
-{% if user.module_access.field_rain.edit %}
+{% if can_launch %}
 <div id="rain-launch-modal" class="modal-backdrop" hidden>
   <section class="editor-modal rain-launch-modal" role="dialog" aria-modal="true" aria-labelledby="rain-launch-title">
     <header class="modal-header">
       <div>
-        <span id="rain-launch-unit" class="modal-kicker">Chuva CTT</span>
+        <span id="rain-launch-unit" class="modal-kicker">{{ rain_title }}</span>
         <h2 id="rain-launch-title">Lançar chuva</h2>
       </div>
       <button type="button" class="modal-close" data-close-modal="rain-launch-modal" aria-label="Fechar lançamento">×</button>
@@ -65,10 +76,11 @@
           <p id="rain-launch-state" class="rain-launch-state" role="status" aria-live="polite"></p>
         </div>
         <div id="rain-launch-sector-alert" class="rain-alert" role="status" hidden></div>
+        <div id="rain-launch-inconsistency" class="rain-alert is-danger" role="alert" hidden></div>
         <div class="rain-launch-table-wrap">
           <table class="rain-launch-table">
             <thead>
-              <tr><th scope="col">Frente / local</th><th scope="col">Setor</th><th scope="col">Fazenda</th><th scope="col">Chuva (mm)</th></tr>
+              <tr><th scope="col">Frente / local</th><th scope="col" id="rain-launch-area">Setor</th><th scope="col">Fazenda</th><th scope="col">Chuva (mm)</th></tr>
             </thead>
             <tbody id="rain-launch-rows"></tbody>
           </table>

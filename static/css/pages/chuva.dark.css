@@ -60,3 +60,5 @@
 .rain-alert-icon { background: #c8a043; }
 .rain-no-farm { color: #e2c88c; }
 .rain-location small.rain-no-farm { color: #e2c88c; }
+.rain-alert.is-danger { border-color: #4f4445; background: #2d2021; color: #d77881; }
+.rain-table tbody .rain-value.is-inconsistent { background: #2d2021; }

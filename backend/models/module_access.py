@@ -21,6 +21,7 @@ MODULES = (
     {"key": "sacarose", "name": "Sacarose", "description": "Consultar e atualizar indicadores de sacarose.", "edit": True, "group": "CTT"},
     {"key": "field_rain", "name": "Chuva CTT", "description": "Consultar a chuva dos últimos 3 dias e lançar o volume por turno.", "edit": True, "group": "CTT"},
     {"key": "production_fronts", "name": "Frentes e serviços", "description": "Consultar os lançamentos. O preenchimento e o resumo são definidos por unidade.", "edit": False, "group": "Produção Agrícola"},
+    {"key": "production_rain", "name": "Chuva", "description": "Consultar a chuva por setor das frentes e lançar o volume por turno. Vale para as unidades liberadas na Produção Agrícola.", "edit": True, "group": "Produção Agrícola"},
     {"key": "production_orders", "name": "Ordem de serviço", "description": "Consultar o painel de O.S. A importação exige configuração global.", "edit": False, "group": "Produção Agrícola"},
     {"key": "fert", "name": "Fertirrigação", "description": "Painel, quadro de alocação dos CVs e configuração das frentes do Polo SP. Vale para PPT e NRD liberadas na Produção Agrícola.", "edit": True, "group": "Produção Agrícola"},
     {"key": "production_queries", "name": "Consultas SQL", "description": "Consultar os comandos cadastrados. A edição exige configuração global.", "edit": False, "group": "Produção Agrícola"},
@@ -34,15 +35,17 @@ MODULES = (
 MODULE_BY_KEY = {module["key"]: module for module in MODULES}
 PRODUCTION_PAGES = (
     ("production_fronts", "production", "/producao", "Frentes e serviços", "production"),
+    ("production_rain", "production_rain", "/producao/chuva", "Chuva", "rain"),
     ("production_orders", "service_orders", "/producao/ordens-servico", "Ordem de serviço", "service-orders"),
     ("fert", "production_fert", "/producao/fertirrigacao", "Fertirrigação", "fert"),
     ("production_queries", "production_queries", "/producao/consultas", "Consultas SQL", "sql"),
     ("production_catalog", "production_catalog", "/producao/cadastros", "Cadastros", "catalog"),
 )
 PRODUCTION_AREA_KEYS = {module for module, *_ in PRODUCTION_PAGES}
-PRODUCTION_SCOPE_KEYS = PRODUCTION_AREA_KEYS - {"fert"}
+# Áreas novas (Fertirrigação, Chuva) não entram no acesso legado: começam negadas.
+PRODUCTION_SCOPE_KEYS = PRODUCTION_AREA_KEYS - {"fert", "production_rain"}
 # Módulos que podem faltar no payload (integrações antigas); ausentes valem como negados.
-OPTIONAL_MODULE_KEYS = {"users", "sectors_purge", "fert", "equipment", "equipment_delete", "field_rain"} | PRODUCTION_SCOPE_KEYS
+OPTIONAL_MODULE_KEYS = {"users", "sectors_purge", "fert", "equipment", "equipment_delete", "field_rain", "production_rain"} | PRODUCTION_SCOPE_KEYS
 MODULE_EDIT_DEPENDENCIES = {"sectors_purge": "sectors", "equipment_delete": "equipment"}
 # Módulos que existiam antes da personalização de acessos. Somente para eles
 # vale o acesso legado (ver e editar, exceto Usuários); é gravado de forma
@@ -307,6 +310,11 @@ def required_permission(path: str, method: str):
         return (("field_rain",), "view")
     if path == "/api/field-rain/shift" and method == "PUT":
         return (("field_rain",), "edit")
+    # Chuva da Produção Agrícola: mesma estrutura; as unidades são conferidas no handler.
+    if path in {"/api/production-rain", "/api/production-rain/shift", "/api/production-rain/report"} and method == "GET":
+        return (("production_rain",), "view")
+    if path == "/api/production-rain/shift" and method == "PUT":
+        return (("production_rain",), "edit")
     if path == "/api/sector-base" and method in {"GET", "POST"}:
         return (("sectors", "sacarose") if method == "GET" else ("sectors",), "edit" if method == "POST" else "view")
     if path == "/api/sector-base/import" and method == "POST":

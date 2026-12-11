@@ -43,6 +43,26 @@ function getSectorBaseItem(value, section = '') {
   return items[0] || null;
 }
 
+// Polo MS: a seção agrupa vários setores. Na Posição de Campo a 2ª coluna é a seção e o setor
+// vai na 6ª posição da linha; na Base de Setores o par fica como sector=<seção>, section=<setor>.
+const SECTION_POLE_UNITS = ['RBR', 'PST'];
+
+function isSectionPoleUnit(code) {
+  return SECTION_POLE_UNITS.includes(String(code || '').toUpperCase());
+}
+
+// Fazenda do par seção/setor (Polo MS) na base; '' quando o par não está cadastrado.
+function sectionPoleFarm(section, sector) {
+  const item = section && sector ? getSectorBaseItem(section, sector) : null;
+  return String(item?.description || '').trim();
+}
+
+// Par novo de uma seção sem nenhuma fazenda cadastrada: a fazenda precisa ser informada.
+function sectionPoleNeedsFarm(section, sector) {
+  if (!sectorBaseLoaded || !section || !sector || sectionPoleFarm(section, sector)) return false;
+  return !getSectorBaseItems(section).some(item => String(item?.description || '').trim());
+}
+
 // Consulta /api/sector-base e reconstrói o índice por setor.
 async function fetchSectorBase() {
   const data = await apiRequest('/api/sector-base');

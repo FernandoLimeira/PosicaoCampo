@@ -30,5 +30,10 @@ ALLOWED_ROLES = {ROLE_ADMIN, ROLE_USER, ROLE_COORDINATOR, ROLE_ANALYST}
 # Limite único de tamanho do setor, compartilhado por posição, Sacarose e base.
 MAX_SECTOR_LENGTH = 24
 
+# Polo MS: a seção agrupa vários setores. Na Posição de Campo o código digitado na 2ª coluna é a
+# seção (ex.: 67614) e o setor (1, 2…) vai na 6ª posição da linha. Na Base de Setores o par fica
+# gravado como sector=<seção>, section=<setor> (formato já existente, sem migração).
+SECTION_POLE_UNITS = frozenset({"RBR", "PST"})
+
 # Ordem de exibição das unidades na Sacarose.
 SACAROSE_UNIT_CODES = ("NRD", "PPT", "RBR", "PST")

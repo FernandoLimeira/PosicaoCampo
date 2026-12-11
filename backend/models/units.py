@@ -10,7 +10,9 @@ import sqlite3
 import time
 from typing import Any
 
-from .constants import ALLOWED_UNIT_CODES, MAX_SECTOR_LENGTH, METRIC_DEFINITIONS, UNIT_DEFINITIONS, WEIGHING_BATCH_KEY
+from .constants import (
+    ALLOWED_UNIT_CODES, MAX_SECTOR_LENGTH, METRIC_DEFINITIONS, SECTION_POLE_UNITS, UNIT_DEFINITIONS, WEIGHING_BATCH_KEY,
+)
 from .field_statuses import custom_field_statuses
 from .storage import connection, validate_actor
 from .weighings import WeighingBatchConflictError
@@ -147,7 +149,14 @@ def _normalize_unit_payload(unit: dict[str, Any], position: int, custom_statuses
         atr = str(raw_row[4] if len(raw_row) > 4 and raw_row[4] is not None else "").strip()
         if len(atr) > 12:
             raise ValueError("ATR excede o tamanho permitido.")
-        rows.append([front, sector, status["color"], status["label"], atr])
+        if code in SECTION_POLE_UNITS:
+            # Polo MS: [frente, seção, cor, situação, ATR, setor].
+            ms_sector = str(raw_row[5] if len(raw_row) > 5 and raw_row[5] is not None else "").strip()
+            if len(ms_sector) > MAX_SECTOR_LENGTH:
+                raise ValueError("Setor excede o tamanho permitido.")
+            rows.append([front, sector, status["color"], status["label"], atr, ms_sector])
+        else:
+            rows.append([front, sector, status["color"], status["label"], atr])
 
     border = field_unit_border([row[3] for row in rows], custom_statuses)
 
@@ -437,6 +446,7 @@ def _sync_sacarose_from_position_unit(conn: sqlite3.Connection, unit: dict[str, 
     normalized_rows: list[tuple[str, str]] = []
     seen_fronts: set[str] = set()
 
+    ms_sectors: dict[str, str] = {}
     for row in rows:
         if not isinstance(row, (list, tuple)) or len(row) < 2:
             continue
@@ -449,6 +459,8 @@ def _sync_sacarose_from_position_unit(conn: sqlite3.Connection, unit: dict[str, 
             continue
         seen_fronts.add(front_key)
         normalized_rows.append((front, sector))
+        if code in SECTION_POLE_UNITS and len(row) > 5 and str(row[5] or "").strip():
+            ms_sectors[front_key] = str(row[5]).strip()
 
     normalized_rows.sort(key=lambda item: (0, int(item[0])) if item[0].isdecimal() else (1, item[0].casefold()))
     existing_rows = {
@@ -467,10 +479,11 @@ def _sync_sacarose_from_position_unit(conn: sqlite3.Connection, unit: dict[str, 
     for front, sector in normalized_rows:
         existing = existing_rows.get(position_front_key(front)) or {}
         exclude_image = 1 if existing.get("exclude_image", False) else 0
-        section = ""
+        # Polo MS: o setor preenchido na Posição de Campo é a "seção" da Sacarose/Base de Setores.
+        section = ms_sectors.get(position_front_key(front), "")
 
         # Preserva a seção escolhida anteriormente quando a frente continua no mesmo setor.
-        if str(existing.get("sector") or "").casefold() == sector.casefold():
+        if not section and str(existing.get("sector") or "").casefold() == sector.casefold():
             previous_section = str(existing.get("section") or "").strip()
             if previous_section:
                 valid = conn.execute(
@@ -498,6 +511,91 @@ def _sync_sacarose_from_position_unit(conn: sqlite3.Connection, unit: dict[str, 
         )
 
 
+def _ms_farm_entries(value: Any) -> dict[tuple[str, str], str]:
+    """Fazendas informadas no popup para pares seção/setor novos: {(seção, setor): fazenda}."""
+    if value is None:
+        return {}
+    if not isinstance(value, list) or len(value) > 100:
+        raise ValueError("Fazendas dos setores inválidas.")
+    farms: dict[tuple[str, str], str] = {}
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError("Fazendas dos setores inválidas.")
+        section = str(item.get("section") or "").strip()
+        sector = str(item.get("sector") or "").strip()
+        farm = " ".join(str(item.get("farm") or "").split())
+        if len(section) > MAX_SECTOR_LENGTH or len(sector) > MAX_SECTOR_LENGTH or len(farm) > 160:
+            raise ValueError("Fazenda do setor excede o tamanho permitido.")
+        if section and sector and farm:
+            farms[(section.casefold(), sector.casefold())] = farm
+    return farms
+
+
+def _apply_ms_sectors(conn: sqlite3.Connection, unit: dict[str, Any], sector_farms: Any, user_id: int, now: int) -> None:
+    """Polo MS: setor obrigatório na linha e par seção/setor cadastrado na Base de Setores.
+
+    - Linha sem setor: usa o setor já escolhido na Sacarose para a mesma frente e seção (migração dos
+      dados antigos); frente nova ou seção alterada sem setor é recusada.
+    - Par fora da Base de Setores: cadastrado automaticamente com a fazenda de outro setor da mesma
+      seção; seção sem nenhum cadastro usa a fazenda informada no popup (``sector_farms``).
+    """
+    code = unit["code"]
+    farms = _ms_farm_entries(sector_farms)
+    previous_row = conn.execute("SELECT data_json FROM units WHERE code = ?", (code,)).fetchone()
+    previous = (_decode_unit(previous_row) or {}) if previous_row else {}
+    previous_rows = {
+        position_front_key(row[0]): (str(row[1] or "").strip(), str(row[5] or "").strip() if len(row) > 5 else "")
+        for row in (previous.get("rows") or []) if isinstance(row, (list, tuple)) and len(row) > 1
+    }
+    sacarose = {
+        position_front_key(row["front"]): (str(row["sector"] or "").strip(), str(row["section"] or "").strip())
+        for row in conn.execute("SELECT front, sector, section FROM sacarose_positions WHERE unit_code = ?", (code,))
+    }
+    missing: list[str] = []
+    for row in unit["rows"]:
+        front, section = row[0], row[1]
+        if not front or not section:
+            continue
+        key = position_front_key(front)
+        if not row[5]:
+            chosen = sacarose.get(key)
+            if chosen and chosen[0].casefold() == section.casefold() and chosen[1]:
+                row[5] = chosen[1]
+        if not row[5]:
+            before = previous_rows.get(key)
+            # Linha antiga, sem alteração de seção: continua aceita (a Chuva pede o setor).
+            if not (before and before[0].casefold() == section.casefold() and not before[1]):
+                missing.append(f"Frente {front} (seção {section})")
+            continue
+        sector = row[5]
+        if conn.execute("SELECT 1 FROM sector_base WHERE sector = ? AND section = ?", (section, sector)).fetchone():
+            continue
+        if sector.isdecimal():
+            # "01" e "1" são o mesmo setor: usa a grafia da base em vez de cadastrar um par duplicado.
+            known = next((str(item["section"]) for item in conn.execute(
+                "SELECT section FROM sector_base WHERE sector = ?", (section,))
+                if str(item["section"] or "").strip().isdecimal() and int(item["section"]) == int(sector)), None)
+            if known is not None:
+                row[5] = known.strip()
+                continue
+        farm = farms.get((section.casefold(), sector.casefold()))
+        if not farm:
+            known = conn.execute(
+                "SELECT description FROM sector_base WHERE sector = ? AND TRIM(description) <> '' ORDER BY section",
+                (section,),
+            ).fetchone()
+            farm = str(known["description"]).strip() if known else ""
+        if not farm:
+            raise ValueError(f"Seção {section} sem cadastro na Base de Setores: informe a fazenda do setor {sector}.")
+        conn.execute(
+            """INSERT INTO sector_base (sector, section, description, source, updated_by, updated_at)
+               VALUES (?, ?, ?, 'manual', ?, ?)""",
+            (section, sector, farm, user_id, now),
+        )
+    if missing:
+        raise ValueError(f"Informe o setor de: {', '.join(missing)}. No Polo MS a seção tem vários setores.")
+
+
 def save_unit(
     unit: dict[str, Any],
     position: int,
@@ -514,6 +612,8 @@ def save_unit(
         validate_actor(conn, user_id)
         normalized_unit = _normalize_unit_payload(unit, position, custom_field_statuses(conn))
         code, name = normalized_unit["code"], normalized_unit["name"]
+        if code in SECTION_POLE_UNITS:
+            _apply_ms_sectors(conn, normalized_unit, unit.get("sector_farms"), user_id, now)
         payload = json.dumps(normalized_unit, ensure_ascii=False)
         if atr_batch_id is not None:
             override = normalized_unit.get("image_overrides") or {}

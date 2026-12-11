@@ -38,6 +38,7 @@ storage / security / constants
 | `routes/field.py` | `/api/front-notes*`, `/api/units*`, `/api/history`, pesagem (`/api/weighings/import`, `/api/weighings/summary`, `/api/weighings/report.xlsx`) e consultas SQL da entrega (`/api/delivery/queries*`) |
 | `routes/sacarose.py` | `/api/sacarose` |
 | `routes/field_rain.py` | `/api/field-rain*` (Chuva CTT: quadro, lançamento do turno e informativo) |
+| `routes/production_rain.py` | `/api/production-rain*` (Chuva da Produção Agrícola, por unidade liberada) |
 | `routes/sectors.py` | `/api/sector-base*` |
 | `routes/returns.py` | `/api/return-analysis/*` (layouts, solo úmido, análise, PPTX) |
 | `routes/reports.py` | `/api/reports/excel/analyze` |
@@ -72,7 +73,8 @@ exatamente quais exceções trata, mantendo os códigos de status anteriores.
 | `sacarose.py` | posições da Sacarose |
 | `returns.py` | layouts de mudanças de área e apontamentos de solo úmido |
 | `front_notes.py` | acompanhamentos por frente |
-| `field_rain.py` | Chuva CTT: volume por turno e acumulado de 3 dias por local de medição (ver `docs/chuva-ctt.md`) |
+| `field_rain.py` | Chuva CTT: volume por turno e acumulado de 3 dias por setor; motor comum (`RainScope`) (ver `docs/chuva-ctt.md`) |
+| `production_rain.py` | Chuva da Produção Agrícola: mesmo motor, locais dos lançamentos de Frentes e serviços |
 | `weighings.py` | pesagem da balança: importação (substitui a base inteira), resumo por unidade/hora e consultas SQL salvas |
 | `weighing_report.py` | relatório gerencial da balança em Excel (Resumo, Hora a hora, Turnos, Troca de cana, Frentes) |
 | `database.py` | fachada: `init_db()` e reexportação dos nomes acima |
@@ -139,6 +141,25 @@ Excel do SELECT ──► services/weighing_import ──► models/weighings.im
   sai do SELECT. O.S. de frota sem cadastro aparece à parte no popup "Equipamentos". Sem SELECT, a
   O.S. pode ser informada no cadastro (situação Manutenção). Permissões: consultar com "ver" e
   alterar com "editar" da Posição de Campo.
+
+## Polo MS (RBR e PST): seção e setor na Posição de Campo
+
+- No Polo MS a seção agrupa vários setores. Na linha da Posição de Campo a 2ª coluna é a **seção**
+  (ex.: 67614) e o **setor** vai na 6ª posição: `[frente, seção, cor, situação, ATR, setor]`
+  (constante `SECTION_POLE_UNITS` em `models/constants.py`). PPT e NRD continuam com 5 posições.
+- Base de Setores sem migração: o par continua gravado como `sector=<seção>`, `section=<setor>`.
+- `save_unit` (`_apply_ms_sectors`): setor obrigatório para frente nova ou seção alterada; linha
+  antiga sem setor herda o setor escolhido na Sacarose (ou segue aceita se nada mudou). Par fora da
+  Base de Setores é cadastrado automaticamente com a fazenda de outro setor da mesma seção; seção sem
+  cadastro usa a fazenda informada no popup (`sector_farms`, não gravado na unidade).
+- A Sacarose espelha o setor (`sacarose_positions.section`) e devolve o setor ao sincronizar.
+- Telas: popup de preencher com o layout de sempre, a coluna "Seção" e a coluna nova "Setor"
+  (inserida pelo JS só no Polo MS; no celular, Frente/Seção/Setor na primeira linha). Seção nova na
+  Base de Setores ganha uma linha logo abaixo da frente para a fazenda. Cartão e detalhes da frente
+  com Seção e Setor; Chuva CTT/Produção exibe "Seção / Setor" (ex.: 67614 / 1).
+- Emissões do Polo MS mostram **só a seção**; o setor não é emitido (serve apenas para comparar
+  os acumulados da chuva, já que a mesma seção pode ter várias frentes). Imagem CTT: coluna "SEÇÃO";
+  Sacarose: colunas Frente | Seção | Fazenda; Chuva CTT/Produção: coluna "SEÇÃO" (ex.: 67614).
 
 ## Compatibilidade mantida
 

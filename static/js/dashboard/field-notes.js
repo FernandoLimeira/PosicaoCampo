@@ -69,9 +69,12 @@ function fieldFrontNoteForm(editable) {
   </form>`;
 }
 
-function fieldFrontDataForm(sector, status, atr, calculated) {
+function fieldFrontDataForm(sector, status, atr, calculated, msSector = null) {
+  // Polo MS: a 2ª coluna é a seção e o setor é obrigatório (msSector !== null).
+  const sectionPole = msSector !== null;
   return `<form id="field-front-status-form" class="fd-data-form" autocomplete="off">
-    <label class="fd-field"><span>Setor</span><input name="sector" type="text" maxlength="24" value="${escapeHtml(sector)}" required /></label>
+    <label class="fd-field"><span>${sectionPole ? 'Seção' : 'Setor'}</span><input name="sector" type="text" maxlength="24" value="${escapeHtml(sector)}" required /></label>
+    ${sectionPole ? `<label class="fd-field"><span>Setor</span><input name="ms_sector" type="text" maxlength="24" value="${escapeHtml(msSector)}" placeholder="Ex.: 1" required /></label>` : ''}
     <label class="fd-field"><span>ATR</span><input name="atr" type="text" inputmode="decimal" maxlength="12" value="${escapeHtml(atr || calculated)}" placeholder="Ex.: 135,5" title="${escapeHtml(calculated ? `ATR da balança: ${calculated}` : 'ATR da frente')}" /></label>
     <label class="fd-field fd-field-wide"><span>Situação</span><select id="field-front-status" name="status">${statusOptionsHtml(status, true)}</select></label>
     <div class="fd-form-foot">
@@ -87,7 +90,7 @@ async function saveFieldFrontStatus(context, status) {
 
 // Salva uma frente da posição (situação e, pelo "Editar" do cartão, setor e ATR) pelo mesmo
 // caminho do Preencher: a unidade inteira com a versão conhecida (conflito = outro analista salvou).
-async function saveFieldFrontRow(context, { status, sector, atr } = {}) {
+async function saveFieldFrontRow(context, { status, sector, atr, msSector } = {}) {
   if (!canEditModule('dashboard')) throw new Error('Você não possui permissão para alterar a situação.');
   if (!statusOptions.some(option => option.label === status)) throw new Error('Situação inválida.');
   const index = units.findIndex(unit => unit.code === context.unit);
@@ -98,6 +101,10 @@ async function saveFieldFrontRow(context, { status, sector, atr } = {}) {
   }
   if (sector !== undefined) row[1] = String(sector).trim();
   if (atr !== undefined) row[4] = String(atr).trim();
+  if (msSector !== undefined) {
+    while (row.length < 5) row.push('');
+    row[5] = String(msSector).trim();
+  }
   row[2] = getStatusColor(status);
   row[3] = status;
   updatedUnit.border = calculateUnitBorder(updatedUnit.rows);
@@ -310,15 +317,17 @@ function openFieldFrontDetails(index, summaryOnly = false) {
   const modal = document.querySelector('#field-front-detail-modal');
   const content = document.querySelector('#field-front-detail-content');
   if (!Array.isArray(row) || !modal || !content) return;
-  const [front = '', sector = '', , status = '', atr = ''] = row;
-  const farm = fieldFarmFromSector(sector);
+  const [front = '', sector = '', , status = '', atr = '', msSector = ''] = row;
+  const sectionPole = isSectionPoleUnit(unit.code);
+  const farm = fieldFarmFromRow(unit.code, row);
   const statusClass = fieldStatusClass(status);
   const calculated = weighingFrontAtr(unit.code, front, view.summary);
   const noteEditable = !view.historical && canEditModule('dashboard');
   const editable = !summaryOnly && noteEditable;
-  const data = editable ? fieldFrontDataForm(sector, status, atr, calculated)
+  const data = editable ? fieldFrontDataForm(sector, status, atr, calculated, sectionPole ? msSector : null)
     : `<dl class="fd-data-list">
-        <div><dt>Setor</dt><dd>${escapeHtml(sector || '—')}</dd></div>
+        <div><dt>${sectionPole ? 'Seção' : 'Setor'}</dt><dd>${escapeHtml(sector || '—')}</dd></div>
+        ${sectionPole ? `<div><dt>Setor</dt><dd>${escapeHtml(msSector || '—')}</dd></div>` : ''}
         <div><dt>ATR</dt><dd>${escapeHtml(atr || calculated || '—')}</dd></div>
       </dl>`;
   const notes = `<section class="fd-section fd-notes" aria-label="Observações">
@@ -362,18 +371,27 @@ function setupFieldNotesEvents() {
       const sector = form.querySelector('[name="sector"]').value.trim();
       const atr = form.querySelector('[name="atr"]').value.trim();
       if (!context || button.disabled) return;
-      if (!sector) { state.textContent = 'Informe o setor da frente.'; return; }
+      const msInput = isSectionPoleUnit(context.unit) ? form.querySelector('[name="ms_sector"]') : null;
+      const msSector = msInput ? msInput.value.trim() : undefined;
+      if (!sector) { state.textContent = msInput ? 'Informe a seção da frente.' : 'Informe o setor da frente.'; return; }
+      if (msInput && !msSector) { state.textContent = 'Informe o setor da frente (Polo MS).'; return; }
+      if (msInput && sectionPoleNeedsFarm(sector, msSector)) {
+        state.textContent = `Seção ${sector} sem cadastro na Base de Setores: use Preencher para informar a fazenda.`;
+        return;
+      }
       button.disabled = true;
       state.textContent = 'Salvando…';
       try {
         // ATR igual ao da balança não é gravado (segue as próximas importações), como no Preencher.
-        await saveFieldFrontRow(context, { status, sector, atr: atr && atr === context.calculatedAtr ? '' : atr });
+        await saveFieldFrontRow(context, { status, sector, msSector, atr: atr && atr === context.calculatedAtr ? '' : atr });
+        if (msInput) await loadSectorBase().catch(console.error);
         if (activeFieldFrontContext !== context) return;
         const chip = document.querySelector('#field-front-current-status');
         chip.textContent = status;
         chip.className = `field-status-chip ${fieldStatusClass(status)}`;
         const farm = document.querySelector('#field-front-farm');
-        if (farm) farm.textContent = fieldFarmFromSector(sector).name;
+        if (farm) farm.textContent = msInput ? fieldFarmFromRow(context.unit, [context.front, sector, '', status, '', msSector]).name
+          : fieldFarmFromSector(sector).name;
         state.textContent = 'Salvo e atualizado para a emissão da imagem.';
         showToast(`Frente ${context.front} atualizada.`);
       } catch (error) {

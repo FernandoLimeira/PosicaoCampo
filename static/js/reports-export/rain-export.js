@@ -169,12 +169,12 @@ function rainReportDrawLogo(ctx, x, y, size, logo) {
   ctx.restore();
 }
 
-function rainReportDrawHeader(ctx, report, width, logo) {
+function rainReportDrawHeader(ctx, report, width, logo, kicker = 'GRUPO COCAL  ·  COA / CTT – COLHEITA') {
   ctx.fillStyle = RAIN_REPORT_COLORS.header;
   ctx.fillRect(0, 0, width, RAIN_REPORT_HEADER);
   ctx.fillStyle = RAIN_REPORT_COLORS.green;
   ctx.fillRect(0, RAIN_REPORT_HEADER, width, RAIN_REPORT_HEADER_LINE);
-  rainReportText(ctx, 'GRUPO COCAL  ·  COA / CTT – COLHEITA', 14, 17, { font: rainReportFont(10, '700'), color: RAIN_REPORT_COLORS.kicker });
+  rainReportText(ctx, kicker, 14, 17, { font: rainReportFont(10, '700'), color: RAIN_REPORT_COLORS.kicker });
   rainReportText(ctx, 'Informativo de Chuva', 15, 43, { font: rainReportFont(22.5, '700'), color: '#ffffff', maxWidth: width - 320 });
   rainReportText(ctx, 'Turnos do dia e acumulado dos 3 dias anteriores  ·  Volumes em mm', 14, 69.5, {
     font: rainReportFont(10, '400'), color: '#ffffff', spacing: 0.6, maxWidth: width - 320
@@ -200,27 +200,29 @@ function rainReportDrawCardFrame(ctx, unit, report, x, y, width, height) {
   rainReportText(ctx, unit.code, x + width - badgeWidth / 2 - 8, y + 25.5, {
     font: rainReportFont(8.6, '800'), color: off ? RAIN_REPORT_COLORS.badgeOffText : RAIN_REPORT_COLORS.title, align: 'center'
   });
-  rainReportText(ctx, off ? 'Safra encerrada' : rainReportUnitCaption(unit, report), x + RAIN_REPORT_PAD, y + 41, {
+  rainReportText(ctx, off ? (unit.empty_caption || 'Safra encerrada') : rainReportUnitCaption(unit, report), x + RAIN_REPORT_PAD, y + 41, {
     font: rainReportFont(8.6, '400'), color: RAIN_REPORT_COLORS.muted, spacing: 0.3, maxWidth: width - RAIN_REPORT_PAD * 2
   });
   ctx.fillStyle = RAIN_REPORT_COLORS.green;
   ctx.fillRect(x + RAIN_REPORT_BAR, y + 51, width - RAIN_REPORT_BAR, 1.5);
 }
 
-function rainReportDrawOffSeason(ctx, x, y, width, height) {
+function rainReportDrawOffSeason(ctx, x, y, width, height, unit = {}) {
   const top = y + 53;
   ctx.fillStyle = RAIN_REPORT_COLORS.offBox;
   ctx.fillRect(x + RAIN_REPORT_BAR, top, width - RAIN_REPORT_BAR, height - 53);
   const centerX = x + RAIN_REPORT_BAR + (width - RAIN_REPORT_BAR) / 2;
   const centerY = top + (height - 53) / 2;
-  rainReportText(ctx, 'ENTRESSAFRA', centerX, centerY - 25, { font: rainReportFont(20, '800'), color: RAIN_REPORT_COLORS.offTitle, align: 'center', spacing: 0.5 });
-  rainReportText(ctx, 'Frentes recolhidas.', centerX, centerY + 18, { font: rainReportFont(13, '700'), color: RAIN_REPORT_COLORS.offText, align: 'center' });
-  rainReportText(ctx, 'Chuva volta a ser informada na retomada da safra.', centerX, centerY + 37, {
+  rainReportText(ctx, unit.empty_title || 'ENTRESSAFRA', centerX, centerY - 25, { font: rainReportFont(20, '800'), color: RAIN_REPORT_COLORS.offTitle, align: 'center', spacing: 0.5 });
+  // Texto da ficha vazia em duas linhas (CTT: "Frentes recolhidas." / "Chuva volta a ser ...").
+  const [first, ...rest] = String(unit.empty_text || 'Frentes recolhidas. Chuva volta a ser informada na retomada da safra.').split(/(?<=\.)\s+/);
+  rainReportText(ctx, first, centerX, centerY + 18, { font: rainReportFont(13, '700'), color: RAIN_REPORT_COLORS.offText, align: 'center', maxWidth: width - 30 });
+  rainReportText(ctx, rest.join(' '), centerX, centerY + 37, {
     font: rainReportFont(13, '700'), color: RAIN_REPORT_COLORS.offText, align: 'center', maxWidth: width - 30
   });
 }
 
-function rainReportDrawTableHead(ctx, x, y, width, edges) {
+function rainReportDrawTableHead(ctx, x, y, width, edges, areaLabel = 'Setor') {
   const top = y + RAIN_REPORT_TABLE_TOP;
   const height = RAIN_REPORT_CARD_HEAD - RAIN_REPORT_TABLE_TOP;
   ctx.fillStyle = RAIN_REPORT_COLORS.header;
@@ -228,7 +230,10 @@ function rainReportDrawTableHead(ctx, x, y, width, edges) {
   const font = rainReportFont(8.4, '700');
   const middle = top + height / 2;
   rainReportText(ctx, 'FRENTE / LOCAL', edges[0] + 3, middle, { font, color: '#ffffff' });
-  rainReportText(ctx, 'SETOR', (edges[1] + edges[2]) / 2, middle, { font, color: '#ffffff', align: 'center' });
+  // Polo MS: a imagem mostra só a seção (o setor serve apenas para comparar os acumulados).
+  rainReportText(ctx, String(areaLabel).split(' / ')[0].toLocaleUpperCase('pt-BR'), (edges[1] + edges[2]) / 2, middle, {
+    font, color: '#ffffff', align: 'center', maxWidth: edges[2] - edges[1] - 2
+  });
   RAIN_REPORT_SHIFTS.forEach((shift, index) => rainReportText(ctx, `TURNO ${shift}`, (edges[2 + index] + edges[3 + index]) / 2, middle, {
     font, color: '#ffffff', align: 'center', maxWidth: edges[3 + index] - edges[2 + index] - 2
   }));
@@ -251,7 +256,7 @@ function rainReportDrawRow(ctx, location, report, y, edges) {
   rainReportText(ctx, rainReportTitleCase(location.farm) || '–', labelX, y + 28, {
     font: rainReportFont(9, location.is_mill ? '700' : '400'), color: RAIN_REPORT_COLORS.text, spacing: 0.3, maxWidth: edges[1] - labelX - 2
   });
-  rainReportText(ctx, location.sector || '–', (edges[1] + edges[2]) / 2, middle, {
+  rainReportText(ctx, String(location.sector || '–').split('/')[0], (edges[1] + edges[2]) / 2, middle, {
     font: rainReportFont(12, location.is_mill ? '700' : '400'), color: RAIN_REPORT_COLORS.text, align: 'center', maxWidth: edges[2] - edges[1] - 4
   });
   rainReportShiftValues(location, report).forEach((cell, index) => {
@@ -273,7 +278,7 @@ function rainReportDrawRow(ctx, location, report, y, edges) {
 function rainReportDrawCard(ctx, unit, report, x, y, width, height) {
   rainReportDrawCardFrame(ctx, unit, report, x, y, width, height);
   if (unit.off_season || !unit.locations?.length) {
-    rainReportDrawOffSeason(ctx, x, y, width, height);
+    rainReportDrawOffSeason(ctx, x, y, width, height, unit);
     return;
   }
   const edges = rainReportColumnEdges(x + RAIN_REPORT_BAR + 0.5, width - RAIN_REPORT_BAR - 0.5);
@@ -281,7 +286,7 @@ function rainReportDrawCard(ctx, unit, report, x, y, width, height) {
   // Coluna do acumulado em verde até o fim da ficha; linhas vazias completam a ficha.
   ctx.fillStyle = RAIN_REPORT_COLORS.accumulated;
   ctx.fillRect(edges[5], bodyTop, edges[6] - edges[5], y + height - bodyTop);
-  rainReportDrawTableHead(ctx, x, y, width, edges);
+  rainReportDrawTableHead(ctx, x, y, width, edges, unit.area_label);
   let rowY = bodyTop;
   unit.locations.forEach(location => {
     rainReportDrawRow(ctx, location, report, rowY, edges);
@@ -294,9 +299,10 @@ function rainReportDrawCard(ctx, unit, report, x, y, width, height) {
 }
 
 async function generateRainReportImageBlob(report, options = {}) {
-  // Quatro unidades (emissão global, grade 2 × 2) ou uma só (emissão da unidade na tela Chuva CTT).
+  // Uma a quatro unidades: grade de 2 colunas (emissão global) ou uma ficha só (emissão da unidade).
+  // Na Produção, entram só as unidades liberadas para a conta.
   const units = Array.isArray(report?.units) ? report.units : [];
-  if (![1, 4].includes(units.length) || !report.reference || !report.window) throw new Error('Informativo de chuva incompleto.');
+  if (!units.length || units.length > 4 || !report.reference || !report.window) throw new Error('Informativo de chuva incompleto.');
   const single = units.length === 1;
   const [, logo] = await Promise.all([rainReportLoadFonts(), rainReportLoadLogo()]);
 
@@ -304,13 +310,13 @@ async function generateRainReportImageBlob(report, options = {}) {
   const scale = Number.isFinite(scaleOption) && scaleOption > 0 ? scaleOption : RAIN_REPORT_SCALE;
   const width = RAIN_REPORT_WIDTH;
   const columns = single ? 1 : 2;
-  const rows = single ? 1 : 2;
+  const rows = Math.ceil(units.length / columns);
   const cardWidth = (width - RAIN_REPORT_MARGIN * 2 - RAIN_REPORT_GAP * (columns - 1)) / columns;
   const needed = Math.max(...units.map(rainReportCardHeight));
   // Grade do modelo: as duas linhas de fichas têm a mesma altura e completam a página;
   // a página cresce quando uma unidade tem mais frentes do que cabe.
   const fill = (RAIN_REPORT_MIN_HEIGHT - RAIN_REPORT_TOP - RAIN_REPORT_GAP - RAIN_REPORT_FOOTER) / 2;
-  const rowHeight = single ? needed + RAIN_REPORT_ROW * 2 : Math.max(needed, fill);
+  const rowHeight = single ? needed + RAIN_REPORT_ROW * 2 : Math.max(needed, rows === 2 ? fill : needed + RAIN_REPORT_ROW * 2);
   const height = RAIN_REPORT_TOP + rowHeight * rows + RAIN_REPORT_GAP * (rows - 1) + RAIN_REPORT_FOOTER;
 
   const canvas = document.createElement('canvas');
@@ -324,7 +330,7 @@ async function generateRainReportImageBlob(report, options = {}) {
   ctx.fillStyle = RAIN_REPORT_COLORS.page;
   ctx.fillRect(0, 0, width, height);
 
-  rainReportDrawHeader(ctx, report, width, logo);
+  rainReportDrawHeader(ctx, report, width, logo, options.kicker || undefined);
   if (typeof logo?.close === 'function') logo.close();
   units.forEach((unit, index) => {
     const x = RAIN_REPORT_MARGIN + (index % columns) * (cardWidth + RAIN_REPORT_GAP);

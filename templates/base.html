@@ -23,7 +23,7 @@
       <div class="nav-unit-selector" aria-label="Filtro de unidade">
         <span class="nav-unit-selector-label" id="report-unit-label">Unidade</span>
         <div id="report-unit" class="report-unit-buttons" role="group" aria-labelledby="report-unit-label">
-          {% set production_page = page in ('production', 'service_orders', 'production_fert', 'production_queries', 'production_catalog') %}
+          {% set production_page = page in ('production', 'production_rain', 'service_orders', 'production_fert', 'production_queries', 'production_catalog') %}
           {% for code, name in [('PPT', 'Paraguaçu Paulista'), ('NRD', 'Narandiba'), ('RBR', 'Rio Brilhante'), ('PST', 'Passa Tempo')] if (not production_page or code in user.production_access.units) and (page != 'production_fert' or code in ('PPT', 'NRD')) %}
           <button class="report-unit-button" type="button" data-report-unit="{{ code }}" aria-pressed="false" title="{{ name }}"><span>{{ code }}</span></button>
           {% endfor %}

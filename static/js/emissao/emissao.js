@@ -86,6 +86,27 @@ document.querySelector('#emit-global-rain')?.addEventListener('click', async eve
   }
 });
 
+// Chuva da Produção Agrícola: as unidades liberadas para a conta, no último turno lançado.
+document.querySelector('#emit-global-production-rain')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const status = document.querySelector('#production-rain-emission-status');
+  button.disabled = true;
+  status.textContent = 'Carregando a chuva da Produção Agrícola…';
+  try {
+    const report = await apiRequest('/api/production-rain/report');
+    status.textContent = 'Gerando imagem em alta definição…';
+    const blob = await generateRainReportImageBlob(report, { kicker: 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA' });
+    const { date, shift, label } = report.reference;
+    downloadBlobFile(blob, `Chuva-Producao-${date.split('-').reverse().join('-')}-Turno-${shift}.png`);
+    status.textContent = `Chuva da Produção (${label}) emitida com sucesso.`;
+  } catch (error) {
+    status.textContent = error.message || 'Não foi possível emitir a Chuva da Produção.';
+    showToast(status.textContent, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 document.querySelector('#emit-global-production')?.addEventListener('click', async event => {
   const button = event.currentTarget;
   const status = document.querySelector('#production-emission-status');

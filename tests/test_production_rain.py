@@ -1,0 +1,227 @@
+"""Chuva da Produção Agrícola: frentes dos lançamentos de Frentes e serviços, setor e permissões."""
+import io
+import json
+import tempfile
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from backend import config
+from backend.models import database as db, field_rain, production_rain as rain, storage
+from backend.models.module_access import MODULES
+
+BRASILIA = timezone(timedelta(hours=-3))
+NOW = int(datetime(2026, 12, 10, 12, 0, tzinfo=BRASILIA).timestamp())  # 10/12/2026, turno B
+
+
+class ProductionRainDatabase(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        for key, value in {"DATA_DIR": root, "AUTH_DB_PATH": root / "usuarios.db",
+                           "OPERATIONS_DB_PATH": root / "dados.db", "LEGACY_DB_PATH": root / "legacy.db"}.items():
+            setting = patch.object(config, key, value)
+            setting.start()
+            self.addCleanup(setting.stop)
+        db.init_db()
+        self.admin = db.create_or_update_admin("Admin", "Admin-password-42")
+        db.initialize_units([{"code": code, "name": d["name"], "rows": [], "metrics": [], "rain": []}
+                             for code, d in db.UNIT_DEFINITIONS.items()], self.admin["id"])
+        for sector, section, description in (("3002", "1", "FAZENDA MOSQUITO"), ("3001", "1", "FAZENDA MOSQUITO"), ("4", "1", "IZAURA")):
+            db.save_sector_base_item(sector, section, description, self.admin["id"])
+        now = int(time.time())
+        with storage.connection() as conn:
+            conn.execute("INSERT INTO production_groups(id,name,created_at,updated_at) VALUES (900,'Grupo Teste Chuva',?,?)", (now, now))
+            for front_id, name, units in ((901, "Preparo de solo", ("NRD", "PPT")), (902, "Cobrição", ("NRD",)),
+                                          (903, "Colheita Muda", ("NRD",)), (904, "Inativa", ("NRD",))):
+                conn.execute("INSERT INTO production_service_fronts(id,group_id,name,is_active,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                             (front_id, 900, name, 0 if name == "Inativa" else 1, now, now))
+                for unit in units:
+                    conn.execute("INSERT INTO production_service_front_units(service_front_id,unit_code) VALUES (?,?)", (front_id, unit))
+
+    def entry(self, unit, work_date, front_id, sector, section=""):
+        now = int(time.time())
+        with storage.connection() as conn:
+            name = conn.execute("SELECT name FROM production_service_fronts WHERE id=?", (front_id,)).fetchone()[0]
+            conn.execute("""INSERT INTO production_daily_entries(work_date,unit_code,service_front_id,service_name,group_name,sector,section,status,created_at,updated_at)
+                            VALUES (?,?,?,?,?,?,?,?,?,?)""", (work_date, unit, front_id, name, "Preparo e Plantio", sector, section, "EM ATIVIDADE", now, now))
+
+    def launch(self, unit, work_date, shift, volumes, now=NOW):
+        return rain.save_production_rain_shift({"unit": unit, "date": work_date, "shift": shift, "volumes": volumes},
+                                               self.admin["id"], now=now)
+
+
+class ProductionRainModelTests(ProductionRainDatabase):
+    def test_locations_come_from_the_day_entries_one_per_front_and_sector(self):
+        self.entry("NRD", "2026-12-10", 902, "3002")
+        self.entry("NRD", "2026-12-10", 902, "3001")
+        self.entry("NRD", "2026-12-10", 901, "3002")
+        self.entry("NRD", "2026-12-08", 903, "4")       # sem lançamento hoje: o mais recente em 3 dias
+        self.entry("NRD", "2026-12-06", 903, "9999")
+        self.entry("NRD", "2026-12-05", 901, "4")       # fora dos 3 dias
+        self.entry("NRD", "2026-12-10", 904, "4")       # frente inativa
+        self.entry("NRD", "2026-12-10", 901, "")        # sem setor
+        form = rain.production_rain_shift_form("NRD", now=NOW)
+        self.assertEqual([(item["label"], item["sector"], item["farm"]) for item in form["locations"]], [
+            ("Cobrição", "3001", "FAZENDA MOSQUITO"), ("Cobrição", "3002", "FAZENDA MOSQUITO"),
+            ("Colheita Muda", "4", "IZAURA"), ("Preparo de solo", "3002", "FAZENDA MOSQUITO"),
+        ])
+        self.assertFalse(any(item["is_mill"] for item in form["locations"]))  # sem Usina na Produção
+        self.assertTrue(rain.production_rain_shift_form("PST", now=NOW)["off_season"])
+        report = rain.production_rain_report(now=NOW, units=("NRD", "PST"))
+        self.assertEqual([unit["code"] for unit in report["units"]], ["NRD", "PST"])
+        self.assertEqual((report["units"][1]["off_season"], report["units"][1]["empty_title"]), (True, "SEM FRENTES"))
+
+    def test_rain_is_per_sector_and_divergent_volumes_raise_an_inconsistency(self):
+        self.entry("NRD", "2026-12-09", 902, "3002")
+        self.entry("NRD", "2026-12-09", 901, "3002")
+        self.entry("NRD", "2026-12-09", 902, "3001")
+        self.launch("NRD", "2026-12-09", "A", {"902@3002": 5, "901@3002": 5, "902@3001": 2})
+        # Volumes diferentes no mesmo setor e turno não são aceitos (a chuva é do setor).
+        with self.assertRaisesRegex(ValueError, r"Volumes diferentes no mesmo setor \(setor 3002: Cobrição 4 mm, Preparo de solo 7 mm\)"):
+            self.launch("NRD", "2026-12-09", "B", {"902@3002": 4, "901@3002": 7, "902@3001": 0})
+        self.launch("NRD", "2026-12-09", "B", {"902@3002": 7, "901@3002": 7, "902@3001": 0})
+        # Dado antigo com divergência (gravado antes da regra): continua acusado na tela até ser corrigido.
+        with storage.connection() as conn:
+            conn.execute("UPDATE production_rain_records SET volume_mm=4 WHERE location_key='902@3002' AND shift='B'")
+        # Hoje as frentes seguem nos mesmos setores: o acumulado do setor 3002 é o mesmo nas duas frentes.
+        for front, sector in ((902, "3002"), (901, "3002"), (902, "3001")):
+            self.entry("NRD", "2026-12-10", front, sector)
+        unit = rain.production_rain_board("NRD", "2026-12-10", "A", now=NOW)["unit"]
+        rows = {(item["label"], item["sector"]): item for item in unit["locations"]}
+        self.assertEqual(rows[("Cobrição", "3002")]["accumulated"], rows[("Preparo de solo", "3002")]["accumulated"])
+        self.assertEqual(rows[("Cobrição", "3002")]["accumulated"], 5 + 7)  # divergência: vale o maior no turno
+        self.assertEqual(rows[("Cobrição", "3001")]["accumulated"], 2)
+        self.assertEqual(len(unit["inconsistencies"]), 1)
+        issue = unit["inconsistencies"][0]
+        self.assertEqual((issue["sector"], issue["label"]), ("3002", "09/12 TB"))
+        self.assertEqual(issue["items"], [{"label": "Cobrição", "volume": 4.0}, {"label": "Preparo de solo", "volume": 7.0}])
+        # Relançar o turno substitui os volumes e a inconsistência some.
+        self.launch("NRD", "2026-12-09", "B", {"902@3002": 7, "901@3002": 7, "902@3001": 0})
+        self.assertEqual(rain.production_rain_board("NRD", "2026-12-10", "A", now=NOW)["unit"]["inconsistencies"], [])
+        # A Chuva CTT não enxerga os dados da Produção (tabelas separadas).
+        with storage.connection() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM field_rain_records").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_rain_records").fetchone()[0], 6)
+
+    def test_ms_units_compare_sector_and_section(self):
+        with storage.connection() as conn:
+            for front_id in (901, 902):
+                conn.execute("INSERT INTO production_service_front_units(service_front_id,unit_code) VALUES (?, 'PST')", (front_id,))
+        for section, farm in (("10", "FAZENDA CAPAO ALTO"), ("11", "FAZENDA CAPAO BAIXO")):
+            db.save_sector_base_item("67742", section, farm, self.admin["id"])
+        self.entry("PST", "2026-12-10", 901, "67742", "10")
+        self.entry("PST", "2026-12-10", 902, "67742", "10")
+        self.entry("PST", "2026-12-10", 902, "67742", "11")
+        self.entry("PST", "2026-12-10", 901, "67742", "")   # sem seção: não entra no Polo MS
+        form = rain.production_rain_shift_form("PST", now=NOW)
+        self.assertEqual(form["area_label"], "Seção / Setor")
+        self.assertEqual([(item["label"], item["sector"], item["farm"]) for item in form["locations"]], [
+            ("Cobrição", "67742/10", "FAZENDA CAPAO ALTO"), ("Cobrição", "67742/11", "FAZENDA CAPAO BAIXO"),
+            ("Preparo de solo", "67742/10", "FAZENDA CAPAO ALTO"),
+        ])
+        # Mesmo setor e mesma seção: mesmo volume; seção diferente pode ter outro volume.
+        with self.assertRaisesRegex(ValueError, r"Volumes diferentes no mesmo par seção/setor \(seção/setor 67742/10: "):
+            self.launch("PST", "2026-12-10", "A", {"902@67742/10": 4, "902@67742/11": 9, "901@67742/10": 6})
+        self.launch("PST", "2026-12-10", "A", {"902@67742/10": 4, "902@67742/11": 9, "901@67742/10": 4})
+        unit = rain.production_rain_board("PST", now=NOW)["unit"]
+        self.assertEqual(unit["area_label"], "Seção / Setor")
+        self.assertEqual([(item["sector"], item["values"]) for item in unit["locations"]],
+                         [("67742/10", [4]), ("67742/11", [9]), ("67742/10", [4])])
+        # Polo SP continua por setor.
+        self.assertEqual(rain.production_rain_shift_form("NRD", now=NOW)["area_label"], "Setor")
+
+    def test_launch_validations(self):
+        self.entry("NRD", "2026-12-10", 902, "3002")
+        self.entry("NRD", "2026-12-10", 901, "3002")
+        with self.assertRaisesRegex(ValueError, "não está nos lançamentos de Frentes e serviços de NRD"):
+            self.launch("NRD", "2026-12-10", "A", {"902@3002": 1, "999@1": 1})
+        with self.assertRaisesRegex(ValueError, "Usina não está nos lançamentos"):  # sem Usina na Produção
+            self.launch("NRD", "2026-12-10", "A", {"USINA": 1})
+        with self.assertRaisesRegex(ValueError, "Faltou o volume de: Preparo de solo"):
+            self.launch("NRD", "2026-12-10", "A", {"902@3002": 1})
+        with self.assertRaisesRegex(ValueError, "não tem frentes lançadas"):
+            self.launch("PST", "2026-12-10", "A", {"1@1": 1})
+        self.assertEqual(self.launch("NRD", "2026-12-10", "A", {"902@3002": 3, "901@3002": 3})["saved"], 2)
+
+
+class ProductionRainHttpTests(ProductionRainDatabase):
+    def setUp(self):
+        super().setUp()
+        from backend.app import application
+        self.application = application
+
+    def request(self, path, *, user, method="GET", body=None, query=""):
+        result = {}
+
+        def start_response(status, headers):
+            result["status"] = int(status.split()[0])
+
+        payload = json.dumps(body or {}).encode() if method != "GET" else b""
+        environ = {"REQUEST_METHOD": method, "PATH_INFO": path, "QUERY_STRING": query, "CONTENT_TYPE": "application/json",
+                   "CONTENT_LENGTH": str(len(payload)), "wsgi.input": io.BytesIO(payload), "wsgi.url_scheme": "https",
+                   "HTTP_HOST": "test.invalid", "REMOTE_ADDR": "127.0.0.1"}
+        if user is not None:
+            environ["HTTP_COOKIE"] = f"{config.SESSION_COOKIE}={db.create_session(user['id'])}"
+        result["body"] = b"".join(self.application(environ, start_response)).decode("utf-8")
+        return result
+
+    def production_user(self, name, rain_access, units=("NRD",)):
+        modules = {spec["key"]: {"view": False, "edit": False} for spec in MODULES}
+        modules["production_fronts"] = {"view": True, "edit": False}
+        modules["production_rain"] = rain_access
+        production = {"enabled": True, "permissions": {"fill": False, "configure": False},
+                      "unit_permissions": {unit: {"view": True, "fill": False, "summary": False} for unit in units}}
+        return db.create_user(name, "Strong-password-42", role="analyst", module_access=modules, production_access=production)
+
+    def test_menu_page_permissions_and_units(self):
+        self.entry("NRD", "2026-12-10", 902, "3002")
+        page = self.request("/producao/chuva", user=self.admin, query="unit=NRD")
+        self.assertEqual(page["status"], 200)
+        html = page["body"]
+        self.assertIn('data-rain-api="/api/production-rain"', html)
+        self.assertIn('id="rain-launch-open"', html)
+        self.assertIn('id="rain-inconsistency-alert"', html)
+        menu = html.split('id="production-flyout"', 1)[1].split("</nav>", 1)[0]
+        self.assertLess(menu.index('href="/producao"'), menu.index('href="/producao/chuva"'))  # abaixo de Frentes e serviços
+        self.assertRegex(menu, r'href="/producao/chuva"[^>]*aria-current="page"')
+        self.assertIn('id="emit-global-production-rain"', self.request("/emitir-posicao-global", user=self.admin)["body"])
+
+        # Área nova começa negada, mesmo para quem já tem a Produção Agrícola.
+        denied = self.production_user("Sem Chuva", {"view": False, "edit": False})
+        self.assertEqual(self.request("/producao/chuva", user=denied)["status"], 403)
+        self.assertEqual(self.request("/api/production-rain", user=denied, query="unit=NRD")["status"], 403)
+        self.assertNotIn('id="emit-global-production-rain"', self.request("/emitir-posicao-global", user=denied)["body"])
+
+        viewer = self.production_user("Consulta Chuva", {"view": True, "edit": False})
+        page = self.request("/producao/chuva", user=viewer)
+        self.assertEqual(page["status"], 200)
+        self.assertNotIn('id="rain-launch-open"', page["body"])
+        self.assertEqual(self.request("/api/production-rain", user=viewer, query="unit=NRD")["status"], 200)
+        self.assertEqual(self.request("/api/production-rain", user=viewer, query="unit=PPT")["status"], 403)  # unidade não liberada
+        report = json.loads(self.request("/api/production-rain/report", user=viewer)["body"])
+        self.assertEqual([unit["code"] for unit in report["units"]], ["NRD"])
+        self.assertEqual(self.request("/api/production-rain/shift", user=viewer, method="PUT", body={})["status"], 403)
+
+        editor = self.production_user("Lança Chuva", {"view": True, "edit": True})
+        current = field_rain.shift_from_index(field_rain.current_shift_index())
+        self.entry("NRD", current[0], 902, "3002")
+        saved = self.request("/api/production-rain/shift", user=editor, method="PUT",
+                             body={"unit": "NRD", "date": current[0], "shift": current[1], "volumes": {"902@3002": 6}})
+        self.assertEqual(saved["status"], 200, saved["body"])
+        blocked = self.request("/api/production-rain/shift", user=editor, method="PUT",
+                               body={"unit": "PPT", "date": current[0], "shift": current[1], "volumes": {"901@1": 1}})
+        self.assertEqual(blocked["status"], 403)
+
+    def test_users_screen_lists_rain_in_production_area(self):
+        page = self.request("/usuarios", user=self.admin)["body"]
+        self.assertEqual(page.count('data-module-view="production_rain"'), 2)
+        row = page.split('data-module-row="production_rain"', 1)[0].rsplit("<div", 1)[1]
+        self.assertIn("data-production-area", page.split('data-module-row="production_rain"', 1)[1].split(">", 1)[0] + row)
+
+
+if __name__ == "__main__":
+    unittest.main()

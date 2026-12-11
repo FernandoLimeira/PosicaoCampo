@@ -247,7 +247,54 @@ function editorFrontAtrValues(unit) {
 
 // Sem ATR digitado, o campo já vem com o ATR calculado da frente. Esse valor não é gravado
 // (a próxima importação atualiza sozinha); só um ATR diferente digitado vira correção.
-function frontRowHtml(front = '', sector = '', status = 'EM ATIVIDADE', atr = '') {
+// Polo MS (RBR e PST): a 2ª coluna é a seção e entra o setor (obrigatório). Par novo de seção sem
+// fazenda na Base de Setores: pede a fazenda, cadastrada junto ao salvar.
+let editorSectionPole = false;
+
+function msSectorCellHtml(msSector = '') {
+  if (!editorSectionPole) return '';
+  return `
+      <td class="ms-sector-cell">
+        <input class="ms-sector-input" type="text" maxlength="24" value="${escapeHtml(msSector)}" placeholder="Ex.: 1" aria-label="Setor" />
+      </td>`;
+}
+
+// Linha logo abaixo da frente, só quando a seção é nova na Base de Setores: pede a fazenda sem
+// alterar as colunas da tabela.
+function msFarmRowHtml(section = '', msSector = '', farm = '') {
+  if (!editorSectionPole || !sectionPoleNeedsFarm(section, msSector)) return '';
+  return `
+    <tr class="ms-farm-row">
+      <td colspan="6">
+        <label class="ms-farm-field"><span>Seção ${escapeHtml(section)} nova na Base de Setores · fazenda</span>
+          <input class="ms-farm-input" type="text" maxlength="160" value="${escapeHtml(farm)}" placeholder="Nome da fazenda" aria-label="Fazenda da seção ${escapeHtml(section)}" />
+        </label>
+      </td>
+    </tr>`;
+}
+
+function msFarmInputOf(row) {
+  const next = row?.nextElementSibling;
+  return next?.classList?.contains('ms-farm-row') ? next.querySelector('.ms-farm-input') : null;
+}
+
+// Mostra ou retira a linha da fazenda conforme a seção e o setor digitados.
+function refreshMsFarmInput(row) {
+  if (!row || !editorSectionPole) return;
+  const section = row.querySelector('.sector-input').value.trim();
+  const msSector = row.querySelector('.ms-sector-input')?.value.trim() || '';
+  const current = msFarmInputOf(row);
+  const needsFarm = sectionPoleNeedsFarm(section, msSector);
+  if (current && !needsFarm) current.closest('.ms-farm-row').remove();
+  if (!needsFarm) return;
+  if (current) {
+    current.closest('.ms-farm-row').querySelector('span').textContent = `Seção ${section} nova na Base de Setores · fazenda`;
+    return;
+  }
+  row.insertAdjacentHTML('afterend', msFarmRowHtml(section, msSector));
+}
+
+function frontRowHtml(front = '', sector = '', status = 'EM ATIVIDADE', atr = '', msSector = '') {
   const calculated = front ? editorFrontAtr.get(canonicalFieldFrontKey(front)) || '' : '';
   const typed = String(atr ?? '').trim();
   const value = typed || calculated;
@@ -256,12 +303,12 @@ function frontRowHtml(front = '', sector = '', status = 'EM ATIVIDADE', atr = ''
     <tr class="front-edit-row">
       <td><input class="front-input" type="text" maxlength="12" value="${escapeHtml(front)}" placeholder="Ex.: 402" /></td>
       <td class="sector-input-cell">
-        <input class="sector-input" type="text" maxlength="24" value="${escapeHtml(sector)}" placeholder="Ex.: 67620" />
-      </td>
+        <input class="sector-input" type="text" maxlength="24" value="${escapeHtml(sector)}" placeholder="Ex.: 67620" aria-label="${editorSectionPole ? 'Seção' : 'Setor'}" />
+      </td>${msSectorCellHtml(msSector)}
       <td><select class="status-input" data-original-status="${escapeHtml(normalizeStatus(status))}">${statusOptionsHtml(status)}</select></td>
       <td><input class="atr-input${!typed && calculated ? ' is-calculated' : ''}" type="text" inputmode="decimal" maxlength="12" value="${escapeHtml(value)}" data-calculated="${escapeHtml(calculated)}" placeholder="Ex.: 135,5" title="${escapeHtml(title)}" aria-label="ATR da frente" /></td>
       <td><button class="row-remove remove-front-row" type="button" aria-label="Remover frente">×</button></td>
-    </tr>
+    </tr>${msFarmRowHtml(sector, msSector)}
   `;
 }
 
@@ -273,12 +320,19 @@ function renderFrontRows(rows) {
   const tbody = document.querySelector('#front-rows');
   const sortedRows = sortFrontRows(rows);
   tbody.innerHTML = sortedRows.length
-    ? sortedRows.map(([front, sector, , status, atr]) => frontRowHtml(front, sector, status, atr)).join('')
+    ? sortedRows.map(([front, sector, , status, atr, msSector = '']) => frontRowHtml(front, sector, status, atr, msSector)).join('')
     : frontRowHtml();
 }
 
 function reorderFrontForm() {
+  // Fazendas digitadas para seções novas (Polo MS) não fazem parte da linha: preserva ao reordenar.
+  const farms = new Map(collectMsSectorFarms().map(item => [`${item.section}|${item.sector}`, item.farm]));
   renderFrontRows(collectFrontRows());
+  document.querySelectorAll('.front-edit-row').forEach(row => {
+    const farm = msFarmInputOf(row);
+    const key = `${row.querySelector('.sector-input').value.trim()}|${row.querySelector('.ms-sector-input')?.value.trim() || ''}`;
+    if (farm && farms.has(key)) farm.value = farms.get(key);
+  });
 }
 
 // Indicadores do turno (etapa Produção). Sem pesagem, os valores são digitados. Com pesagem,
@@ -412,6 +466,16 @@ function loadUnitEditor(index) {
   resizeEditorTextareas();
 
   editorFrontAtr = editorFrontAtrValues(unit);
+  editorSectionPole = isSectionPoleUnit(unit.code);
+  const sectorHead = document.querySelector('#front-sector-head');
+  if (sectorHead) {
+    sectorHead.textContent = editorSectionPole ? 'Seção' : 'Setor';
+    // Polo MS: coluna Setor logo após a Seção (fora do MS a tabela fica como sempre foi).
+    const msSectorHead = sectorHead.nextElementSibling?.id === 'front-ms-sector-head' ? sectorHead.nextElementSibling : null;
+    if (msSectorHead && !editorSectionPole) msSectorHead.remove();
+    if (editorSectionPole && !msSectorHead) sectorHead.insertAdjacentHTML('afterend', '<th id="front-ms-sector-head">Setor</th>');
+  }
+  document.querySelector('#front-edit-table')?.classList.toggle('is-section-pole', editorSectionPole);
   renderFrontRows(unit.rows);
   renderMetricsForm(unit);
 }
@@ -427,11 +491,42 @@ function collectFrontRows() {
       const value = atrInput.value.trim();
       // Igual ao calculado pela balança: não grava (segue a pesagem das próximas importações).
       const atr = value && value === atrInput.dataset.calculated ? '' : value;
-      return [front, sector, getStatusColor(status), status, atr];
+      const collected = [front, sector, getStatusColor(status), status, atr];
+      return editorSectionPole ? [...collected, row.querySelector('.ms-sector-input')?.value.trim() || ''] : collected;
     })
     .filter(([front, sector]) => front || sector);
 
   return sortFrontRows(rows);
+}
+
+// Polo MS: setor obrigatório e fazenda das seções novas. Retorna a mensagem de erro ou ''.
+function checkMsSectorRows() {
+  if (!editorSectionPole) return '';
+  const missing = [];
+  const noFarm = [];
+  document.querySelectorAll('.front-edit-row').forEach(row => {
+    const front = row.querySelector('.front-input').value.trim();
+    const section = row.querySelector('.sector-input').value.trim();
+    const msSector = row.querySelector('.ms-sector-input')?.value.trim() || '';
+    if (!section) return;
+    if (!msSector) missing.push(`Frente ${front || '?'} (seção ${section})`);
+    else if (sectionPoleNeedsFarm(section, msSector) && !msFarmInputOf(row)?.value.trim()) {
+      noFarm.push(`seção ${section} setor ${msSector}`);
+    }
+  });
+  if (missing.length) return `Informe o setor de: ${missing.join(', ')}.`;
+  if (noFarm.length) return `Seção sem cadastro na Base de Setores: informe a fazenda de ${noFarm.join(', ')}.`;
+  return '';
+}
+
+// Fazendas das seções novas informadas no popup (cadastradas na Base de Setores ao salvar).
+function collectMsSectorFarms() {
+  if (!editorSectionPole) return [];
+  return [...document.querySelectorAll('.front-edit-row')].map(row => ({
+    section: row.querySelector('.sector-input').value.trim(),
+    sector: row.querySelector('.ms-sector-input')?.value.trim() || '',
+    farm: msFarmInputOf(row)?.value.trim() || ''
+  })).filter(item => item.section && item.sector && item.farm);
 }
 
 function collectPrimaryFieldStatus(input) {
@@ -490,6 +585,8 @@ function setupEditorEvents() {
   });
 
   document.querySelector('#wizard-next')?.addEventListener('click', () => {
+    const msError = currentEditorStep === 0 ? checkMsSectorRows() : '';
+    if (msError) { showToast(msError, true); return; }
     if (currentEditorStep === 1 && !checkEditorManualAtr(editorWeighingClosing)) return;
     setEditorStep(currentEditorStep + 1);
   });
@@ -510,12 +607,15 @@ function setupEditorEvents() {
   document.querySelector('#front-rows').addEventListener('click', event => {
     const button = event.target.closest('.remove-front-row');
     if (!button) return;
-    button.closest('.front-edit-row')?.remove();
+    const row = button.closest('.front-edit-row');
+    msFarmInputOf(row)?.closest('.ms-farm-row').remove();
+    row?.remove();
     reorderFrontForm();
     refreshEditorSaveStatus();
   });
 
   document.querySelector('#front-rows').addEventListener('input', event => {
+    if (event.target.closest('.sector-input, .ms-sector-input')) refreshMsFarmInput(event.target.closest('.front-edit-row'));
     const input = event.target.closest('.atr-input');
     if (input) input.classList.toggle('is-calculated', input.value.trim() === input.dataset.calculated && input.value.trim() !== '');
   });
@@ -538,6 +638,8 @@ function setupEditorEvents() {
     event.preventDefault();
 
     if (currentEditorStep < editorSteps.length - 1) {
+      const msError = currentEditorStep === 0 ? checkMsSectorRows() : '';
+      if (msError) { showToast(msError, true); return; }
       if (currentEditorStep === 1 && !checkEditorManualAtr(editorWeighingClosing)) return;
       setEditorStep(currentEditorStep + 1);
       return;
@@ -597,9 +699,18 @@ function setupEditorEvents() {
       return;
     }
 
+    const msError = checkMsSectorRows();
+    if (msError) {
+      setEditorStep(0);
+      showToast(msError, true);
+      if (saveButton) saveButton.disabled = false;
+      return;
+    }
     const imageOverrides = collectImageOverrides(closing);
     const updatedUnit = clone(currentUnit);
     updatedUnit.rows = collectFrontRows();
+    const sectorFarms = collectMsSectorFarms();
+    if (sectorFarms.length) updatedUnit.sector_farms = sectorFarms;
     updatedUnit.border = calculateUnitBorder(updatedUnit.rows);
     updatedUnit.metrics = collectMetrics();
     updatedUnit.observation = document.querySelector('#observation-input').value.trim() || '-';
@@ -615,6 +726,8 @@ function setupEditorEvents() {
       const saved = await saveUnitToServer(index, updatedUnit, expectedVersion, atrBatchId);
       units[index] = normalizeUnitsCollection(units.map((unit, unitIndex) => unitIndex === index ? saved.unit : unit))[index];
       if (saved.meta) unitMeta[updatedUnit.code] = saved.meta;
+      // Polo MS: pares seção/setor novos foram cadastrados na Base de Setores.
+      if (isSectionPoleUnit(updatedUnit.code)) await loadSectorBase().catch(console.error);
       renderDashboard();
       editorInitialSnapshot = getEditorSnapshot();
       closeModal('data-modal');

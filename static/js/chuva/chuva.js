@@ -3,6 +3,9 @@
 // de Setores (servidor); na tela só se digita o volume.
 // Depende do núcleo (core/format.js, core/api.js, core/common.js) e de core/field-rain.js.
 const RAIN_REFRESH_MS = 60000;
+// Mesma tela para a Chuva CTT e a Chuva da Produção Agrícola: a página informa API, nome e imagem.
+const RAIN_PAGE_CONFIG = document.querySelector('#rain-page')?.dataset || {};
+const RAIN_API = RAIN_PAGE_CONFIG.rainApi || '/api/field-rain';
 let rainBoardData = null;
 let rainBoardRequest = 0;
 // Turno de referência escolhido ({ date, shift }); null = último turno lançado (padrão).
@@ -16,7 +19,7 @@ function rainBoardUrl(unit) {
     query.set('date', rainSelectedReference.date);
     query.set('shift', rainSelectedReference.shift);
   }
-  return `/api/field-rain?${query.toString()}`;
+  return `${RAIN_API}?${query.toString()}`;
 }
 
 async function loadRainBoard({ quiet = false } = {}) {
@@ -56,21 +59,100 @@ function renderRainSectorAlert(selector, locations) {
   const missing = rainMissingSectors(locations);
   alert.hidden = !missing.length;
   if (!missing.length) { alert.innerHTML = ''; return; }
-  const list = missing.map(item => `<strong>${escapeHtml(item.sector)}</strong> (${escapeHtml(item.labels.join(', '))})`).join(', ');
+  const list = missing.map(item => `<strong>${escapeHtml(rainAreaText(item.sector))}</strong> (${escapeHtml(item.labels.join(', '))})`).join(', ');
   const canOpen = currentUser?.role === 'admin' || Boolean(moduleAccess.sectors?.view);
   alert.innerHTML = `
     <span class="rain-alert-icon" aria-hidden="true">!</span>
-    <p>${missing.length === 1 ? 'Setor sem cadastro' : 'Setores sem cadastro'} na Base de Setores: ${list}. Cadastre o nome da fazenda para ele aparecer na tela e no informativo.</p>
+    <p>${missing.length === 1 ? `${rainAreaLabel()} sem cadastro` : `${rainAreaLabel()} sem cadastro (${missing.length})`} na Base de Setores: ${list}. Cadastre o nome da fazenda para ele aparecer na tela e no informativo.</p>
     ${canOpen ? '<a class="modal-button secondary" href="/setores">Cadastrar setor</a>' : ''}`;
+}
+
+// Polo MS (CTT): a chuva é por seção + setor; frente sem setor na Posição de Campo bloqueia o lançamento.
+function renderRainSectionAlert(selector, items) {
+  const alert = document.querySelector(selector);
+  if (!alert) return;
+  const list = Array.isArray(items) ? items : [];
+  alert.hidden = !list.length;
+  if (!list.length) { alert.innerHTML = ''; return; }
+  const names = list.map(item => `<strong>${escapeHtml(item.label)}</strong> (seção ${escapeHtml(item.sector)})`).join(', ');
+  const canOpen = currentUser?.role === 'admin' || Boolean(moduleAccess.dashboard?.edit);
+  alert.innerHTML = `
+    <span class="rain-alert-icon" aria-hidden="true">!</span>
+    <p>Setor não preenchido na Posição de Campo: ${names}. A chuva é por seção + setor: preencha o setor para liberar o lançamento.</p>
+    ${canOpen ? '<a class="modal-button secondary" href="/">Preencher setor</a>' : ''}`;
+}
+
+// Rótulo da área de medição da unidade: "Setor" ou, no Polo MS, "Seção / Setor".
+function rainAreaLabel() {
+  return rainLaunchData?.area_label || rainRenderedBoard?.unit?.area_label || rainBoardData?.unit?.area_label || 'Setor';
+}
+
+// Local de medição para exibição: no Polo MS "67614/1" aparece "67614 / 1".
+function rainAreaText(value) {
+  return String(value || '').replace('/', ' / ');
+}
+
+// Área no texto corrido: "setor" ou, no Polo MS, "par seção/setor".
+function rainAreaPhrase() {
+  return rainAreaLabel() === 'Setor' ? 'setor' : 'par seção/setor';
+}
+
+// Mesmo setor e turno com volumes diferentes (a chuva é do setor): alerta na tela e no popup.
+function rainInconsistencyText(item) {
+  const values = item.items.map(entry => `${entry.label} ${formatRainVolume(entry.volume)} mm`).join(', ');
+  return `${rainAreaLabel()} ${rainAreaText(item.sector)}${item.label ? ` · ${item.label}` : ''}: ${values}`;
+}
+
+function renderRainInconsistencyAlert(selector, items) {
+  const alert = document.querySelector(selector);
+  if (!alert) return;
+  alert.hidden = !items?.length;
+  alert.innerHTML = items?.length ? `
+    <span class="rain-alert-icon" aria-hidden="true">!</span>
+    <p><strong>Inconsistência:</strong> volumes diferentes no mesmo ${escapeHtml(rainAreaPhrase())} e turno. A chuva é do ${escapeHtml(rainAreaPhrase())}, os valores deveriam ser iguais.
+      ${items.map(item => `<br />${escapeHtml(rainInconsistencyText(item))}`).join('')}</p>` : '';
+}
+
+// Volumes digitados no popup agrupados por setor: setores com mais de um valor.
+function rainLaunchInconsistencies(volumes) {
+  const bySector = new Map();
+  document.querySelectorAll('[data-rain-volume]').forEach(input => {
+    const sector = input.dataset.rainSector;
+    if (!sector) return;
+    if (!bySector.has(sector)) bySector.set(sector, []);
+    bySector.get(sector).push({ label: input.dataset.rainLabel, volume: volumes[input.dataset.rainVolume] });
+  });
+  return [...bySector].filter(([, items]) => new Set(items.map(item => item.volume)).size > 1)
+    .map(([sector, items]) => ({ sector, items }));
+}
+
+// Frentes do mesmo setor ficam ligadas: o volume digitado em uma vai para as outras do setor.
+function onRainLaunchInput(event) {
+  const input = event?.target?.closest?.('[data-rain-volume]');
+  const sector = input?.dataset.rainSector;
+  if (sector) {
+    document.querySelectorAll('[data-rain-volume]').forEach(other => {
+      if (other !== input && other.dataset.rainSector === sector) other.value = input.value;
+    });
+  }
+  checkRainLaunchInconsistency();
+}
+
+function checkRainLaunchInconsistency() {
+  try {
+    renderRainInconsistencyAlert('#rain-launch-inconsistency', rainLaunchInconsistencies(collectRainLaunchVolumes()));
+  } catch (_) { /* Volume inválido: o erro aparece ao salvar. */ }
 }
 
 function renderRainPage(data) {
   const context = document.querySelector('#rain-context');
   if (context) {
-    const caption = data.unit.off_season ? 'Entressafra' : rainWindowCaption(data.window);
+    const caption = data.unit.off_season ? (data.unit.empty_caption || 'Entressafra') : rainWindowCaption(data.window);
     context.textContent = `${data.unit.title} · referência ${data.reference.label} · ${caption}`;
   }
   renderRainSectorAlert('#rain-sector-alert', data.unit.off_season ? [] : data.unit.locations);
+  renderRainSectionAlert('#rain-section-alert', data.unit.off_season ? [] : data.unit.missing_sections);
+  renderRainInconsistencyAlert('#rain-inconsistency-alert', data.unit.off_season ? [] : data.unit.inconsistencies);
   renderRainSummary(data);
   renderRainBoard(data);
   syncRainReferenceInputs(data);
@@ -142,10 +224,19 @@ function rainPill(value, scale, extraClass = '') {
   return `<span class="${classes}">${escapeHtml(formatRainVolume(value))}</span>`;
 }
 
-function rainValueCell(value, reference, extraClass = '', scale = 'shift') {
-  const classes = ['rain-value', extraClass, value > 0 ? 'has-rain' : '', reference ? 'rain-col-reference' : '']
-    .filter(Boolean).join(' ');
-  return `<td class="${classes}">${rainPill(value, scale)}</td>`;
+function rainValueCell(value, reference, extraClass = '', scale = 'shift', issues = []) {
+  const classes = ['rain-value', extraClass, value > 0 ? 'has-rain' : '', reference ? 'rain-col-reference' : '',
+    issues.length ? 'is-inconsistent' : ''].filter(Boolean).join(' ');
+  const title = issues.length ? ` title="${escapeHtml(`Volumes diferentes no ${rainAreaPhrase()}: ${issues.map(rainInconsistencyText).join(' · ')}`)}"` : '';
+  return `<td class="${classes}"${title}>${rainPill(value, scale)}</td>`;
+}
+
+// Divergências gravadas por setor e turno (rótulo "10/12 TC"), para marcar as células.
+let rainInconsistencyIndex = new Map();
+
+function rainCellIssues(sector, labels) {
+  if (!sector) return [];
+  return labels.flatMap(label => rainInconsistencyIndex.get(`${String(sector).toLowerCase()}|${label}`) || []);
 }
 
 // Bolinha com a situação da frente na Posição de Campo (mesmas cores do painel).
@@ -160,9 +251,12 @@ function rainLocationRowHtml(location, groups, referenceColumn) {
   const classes = ['rain-row', location.is_mill ? 'rain-row-mill' : '', location.in_position ? '' : 'rain-row-removed']
     .filter(Boolean).join(' ');
   const values = location.window_values || [];
+  const shifts = rainRenderedBoard?.window?.shifts || [];
   const cells = groups.map(group => (rainExpandedDays.has(group.date)
-    ? group.indexes.map(index => rainValueCell(values[index], index === referenceColumn)).join('')
-    : rainValueCell(rainDayTotal(values, group.indexes), group.indexes.includes(referenceColumn), 'rain-day-total', 'day'))).join('');
+    ? group.indexes.map(index => rainValueCell(values[index], index === referenceColumn, '', 'shift',
+      rainCellIssues(location.sector, [shifts[index]?.label]))).join('')
+    : rainValueCell(rainDayTotal(values, group.indexes), group.indexes.includes(referenceColumn), 'rain-day-total', 'day',
+      rainCellIssues(location.sector, group.indexes.map(index => shifts[index]?.label))))).join('');
   return `
     <tr class="${classes}">
       <th scope="row" class="rain-location">
@@ -170,7 +264,7 @@ function rainLocationRowHtml(location, groups, referenceColumn) {
         ${location.farm || location.is_mill || !location.sector ? `<small>${escapeHtml(location.farm || '–')}</small>` : '<small class="rain-no-farm">Sem cadastro na Base de Setores</small>'}
         ${location.in_position ? '' : '<em class="rain-tag">Fora da Posição de Campo</em>'}
       </th>
-      <td class="rain-sector">${escapeHtml(location.sector || '–')}</td>
+      <td class="rain-sector">${escapeHtml(rainAreaText(location.sector) || '–')}</td>
       ${cells}
       <td class="rain-acc">
         ${rainPill(location.accumulated, 'accumulated', 'rain-pill-acc')}
@@ -203,9 +297,8 @@ function renderRainBoard(data) {
   if (unit.off_season) {
     board.innerHTML = `
       <div class="rain-off-season">
-        <strong>Entressafra</strong>
-        <span>Frentes recolhidas: não há frentes de ${escapeHtml(unit.title)} na Posição de Campo.</span>
-        <span>A chuva volta a ser informada na retomada da safra.</span>
+        <strong>${escapeHtml(unit.empty_title || 'Entressafra')}</strong>
+        <span>${escapeHtml(unit.empty_text || 'Frentes recolhidas. Chuva volta a ser informada na retomada da safra.')}</span>
       </div>`;
     return;
   }
@@ -216,6 +309,11 @@ function renderRainBoard(data) {
     rainExpandedDays = new Set([data.reference.date]);
   }
   const launched = new Set((unit.launched || []).map(item => item.label));
+  rainInconsistencyIndex = new Map();
+  (unit.inconsistencies || []).forEach(item => {
+    const key = `${String(item.sector).toLowerCase()}|${item.label}`;
+    rainInconsistencyIndex.set(key, [...(rainInconsistencyIndex.get(key) || []), item]);
+  });
   const groups = rainDayGroups(shifts);
   const shiftHeaders = groups.filter(group => rainExpandedDays.has(group.date))
     .flatMap(group => group.indexes.map(index => rainShiftHeaderHtml(shifts[index], index === referenceColumn, launched.has(shifts[index].label))));
@@ -224,7 +322,7 @@ function renderRainBoard(data) {
       <thead>
         <tr class="rain-day-row">
           <th rowspan="2" scope="col" class="rain-col-location">Frente / local</th>
-          <th rowspan="2" scope="col" class="rain-col-sector">Setor</th>
+          <th rowspan="2" scope="col" class="rain-col-sector">${escapeHtml(unit.area_label || 'Setor')}</th>
           ${groups.map(rainDayHeaderHtml).join('')}
           <th rowspan="2" scope="col" class="rain-col-acc">Acum.<br />3 dias</th>
         </tr>
@@ -301,7 +399,7 @@ async function loadRainLaunchForm() {
   }
   rows.innerHTML = '<tr><td colspan="4" class="rain-empty">Carregando os locais de medição…</td></tr>';
   try {
-    const data = await apiRequest(`/api/field-rain/shift?${new URLSearchParams({ unit, date, shift }).toString()}`);
+    const data = await apiRequest(`${RAIN_API}/shift?${new URLSearchParams({ unit, date, shift }).toString()}`);
     if (request !== rainLaunchRequest) return;
     rainLaunchData = data;
     renderRainLaunchForm(data);
@@ -315,7 +413,7 @@ function rainLaunchRowHtml(location) {
   const volume = location.volume === null || location.volume === undefined ? '' : formatRainVolume(location.volume);
   const sector = location.is_mill
     ? `<input class="rain-sector-input" data-rain-mill-sector maxlength="24" value="${escapeHtml(location.sector)}" placeholder="Setor" aria-label="Setor da usina" />`
-    : escapeHtml(location.sector || '–');
+    : escapeHtml(rainAreaText(location.sector) || '–');
   return `
     <tr class="${location.is_mill ? 'rain-row-mill' : ''}">
       <th scope="row">
@@ -324,7 +422,7 @@ function rainLaunchRowHtml(location) {
       </th>
       <td>${sector}</td>
       <td>${location.farm || location.is_mill || !location.sector ? escapeHtml(location.farm || '–') : '<span class="rain-no-farm">Sem cadastro</span>'}</td>
-      <td><input class="rain-volume-input" data-rain-volume="${escapeHtml(location.key)}" data-rain-label="${escapeHtml(location.label)}"
+      <td><input class="rain-volume-input" data-rain-volume="${escapeHtml(location.key)}" data-rain-label="${escapeHtml(location.label)}" data-rain-sector="${escapeHtml(location.is_mill ? '' : location.sector || '')}"
         inputmode="decimal" value="${escapeHtml(volume)}" placeholder="0" aria-label="Chuva em ${escapeHtml(location.label)} (mm)" /></td>
     </tr>`;
 }
@@ -333,16 +431,22 @@ function renderRainLaunchForm(data) {
   const rows = document.querySelector('#rain-launch-rows');
   const save = document.querySelector('#rain-launch-save');
   const kicker = document.querySelector('#rain-launch-unit');
+  const areaHeader = document.querySelector('#rain-launch-area');
+  if (areaHeader) areaHeader.textContent = data.area_label || 'Setor';
   if (kicker) kicker.textContent = `Chuva CTT · ${data.unit} · ${data.label}`;
   if (data.off_season) {
     renderRainSectorAlert('#rain-launch-sector-alert', []);
-    rows.innerHTML = '<tr><td colspan="4" class="rain-empty">Unidade em entressafra: não há frentes na Posição de Campo.</td></tr>';
+    renderRainSectionAlert('#rain-launch-section-alert', []);
+    rows.innerHTML = `<tr><td colspan="4" class="rain-empty">${escapeHtml(data.empty_text || 'Unidade em entressafra: não há frentes na Posição de Campo.')}</td></tr>`;
     save.disabled = true;
     return;
   }
   rows.innerHTML = data.locations.map(rainLaunchRowHtml).join('');
+  checkRainLaunchInconsistency();
   renderRainSectorAlert('#rain-launch-sector-alert', data.locations);
-  save.disabled = false;
+  const missingSections = data.missing_sections || [];
+  renderRainSectionAlert('#rain-launch-section-alert', missingSections);
+  save.disabled = missingSections.length > 0;
   const first = rows.querySelector?.('[data-rain-volume]');
   if (first) { first.focus(); first.select?.(); }
   setRainLaunchState(data.launched
@@ -399,7 +503,12 @@ async function saveRainLaunch(event) {
   save.disabled = true;
   setRainLaunchState('Salvando o lançamento…');
   try {
-    const result = await apiRequest('/api/field-rain/shift', {
+    const inconsistent = rainLaunchInconsistencies(volumes);
+    if (inconsistent.length) {
+      setRainLaunchState(`A chuva é do ${rainAreaPhrase()}: informe o mesmo volume. ${inconsistent.map(rainInconsistencyText).join(' · ')}`, true);
+      return;
+    }
+    const result = await apiRequest(`${RAIN_API}/shift`, {
       method: 'PUT',
       body: JSON.stringify({
         unit: rainLaunchData.unit,
@@ -434,11 +543,11 @@ async function exportRainUnitImage() {
   button.disabled = true;
   try {
     const query = new URLSearchParams({ date: reference.date, shift: reference.shift });
-    const report = await apiRequest(`/api/field-rain/report?${query.toString()}`);
+    const report = await apiRequest(`${RAIN_API}/report?${query.toString()}`);
     const selected = (report.units || []).filter(item => item.code === unit);
     if (!selected.length) throw new Error('Unidade não encontrada no informativo.');
-    const blob = await generateRainReportImageBlob({ ...report, units: selected });
-    downloadBlobFile(blob, `Chuva-CTT-${unit}-${reference.date.split('-').reverse().join('-')}-Turno-${reference.shift}.png`);
+    const blob = await generateRainReportImageBlob({ ...report, units: selected }, { kicker: RAIN_PAGE_CONFIG.rainKicker });
+    downloadBlobFile(blob, `${RAIN_PAGE_CONFIG.rainFile || 'Chuva-CTT'}-${unit}-${reference.date.split('-').reverse().join('-')}-Turno-${reference.shift}.png`);
     showToast(`Imagem de ${unit} · ${reference.label} emitida.`);
   } catch (error) {
     showToast(error.message || 'Não foi possível emitir a imagem da unidade.', true);
@@ -479,6 +588,7 @@ function initializeRainPage() {
   document.querySelector('#rain-launch-shift')?.addEventListener('change', loadRainLaunchForm);
   document.querySelector('#rain-launch-form')?.addEventListener('submit', saveRainLaunch);
   document.querySelector('#rain-launch-form')?.addEventListener('keydown', onRainLaunchKeydown);
+  document.querySelector('#rain-launch-form')?.addEventListener('input', onRainLaunchInput);
   document.addEventListener('report-unit-change', () => {
     closeModal('rain-launch-modal');
     loadRainBoard();

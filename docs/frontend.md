@@ -52,7 +52,7 @@ A organização das pastas está descrita em "Organização de `static/js` e
 | `/sacarose` | `sacarose.html` | `sacarose.css` | `sacarose/` + `reports-export/` |
 | `/emitir-posicao-global` | `emissao.html` | `emissao.css` | `emissao/` + `reports-export/` + `producao/` |
 | `/entrega-ctt/consultas` | `entrega.html` | `entrega.css` | `entrega/` (só as consultas SQL; `/entrega-ctt` redireciona para `/`) |
-| `/ctt/chuva` | `chuva.html` | `chuva.css` | `chuva/` + `core/field-rain.js` |
+| `/ctt/chuva`, `/producao/chuva` | `chuva.html` | `chuva.css` | `chuva/` + `core/field-rain.js` |
 | `/producao` | `producao.html` | `producao.css` | `producao/` |
 | `/setores` | `setores.html` | `setores.css` | `setores/` |
 | `/relatorios` | `relatorios.html` | `reports-common.css`, `relatorios.css` | `relatorios/` |

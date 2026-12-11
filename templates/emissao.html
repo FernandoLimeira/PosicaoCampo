@@ -48,6 +48,19 @@
       </div>
     </article>
 
+    {% if 'production_rain' in production_areas %}
+    <article class="emission-card">
+      <div class="emission-card-copy">
+        <span class="emission-card-kicker">Produção Agrícola</span>
+        <h2>Chuva Produção</h2>
+      </div>
+      <div class="emission-card-actions">
+        <button id="emit-global-production-rain" class="modal-button save" type="button">Emitir Chuva Produção</button>
+        <p id="production-rain-emission-status" class="emission-status" role="status" aria-live="polite"></p>
+      </div>
+    </article>
+    {% endif %}
+
     {% if 'production_fronts' in production_areas %}
     <article class="emission-card">
       <div class="emission-card-copy">

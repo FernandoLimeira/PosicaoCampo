@@ -45,6 +45,15 @@ class FieldRainDatabase(unittest.TestCase):
         ], self.admin["id"])
         for sector, section, description in SECTORS:
             db.save_sector_base_item(sector, section, description, self.admin["id"])
+        self.set_section("PST", "401", "10")  # Polo MS: seção escolhida na Sacarose.
+
+    def set_section(self, unit, front, section, sector="67742"):
+        """Simula a seção escolhida na Sacarose para a frente (Polo MS: chuva por setor + seção)."""
+        with storage.connection() as conn:
+            conn.execute("""INSERT INTO sacarose_positions(unit_code,front,sector,section,exclude_image,updated_by,updated_at)
+                            VALUES (?,?,?,?,0,?,0)
+                            ON CONFLICT(unit_code, front) DO UPDATE SET section=excluded.section""",
+                         (unit, front, sector, section, self.admin["id"]))
 
     def set_position(self, unit, rows):
         """Simula a atualização da Posição de Campo (frentes e setores)."""
@@ -141,6 +150,42 @@ class FieldRainModelTests(FieldRainDatabase):
         self.assertEqual(unit["last_update"]["label"], "10/12 TB")
         self.assertEqual([item["label"] for item in unit["launched"]], ["07/12 TC", "08/12 TA", "09/12 TC", "10/12 TA", "10/12 TB"])
 
+    def test_ms_units_compare_sector_and_section(self):
+        # PST: 401 e 402 no mesmo setor e seções diferentes; 403 na mesma seção da 401; 404 sem seção.
+        self.set_position("PST", [["401", "67742", "green", "EM ATIVIDADE"], ["402", "67742", "green", "EM ATIVIDADE"],
+                                  ["403", "67742", "green", "EM ATIVIDADE"], ["404", "67742", "green", "EM ATIVIDADE"]])
+        for front, section in (("401", "10"), ("402", "1"), ("403", "10"), ("404", "")):
+            self.set_section("PST", front, section)
+        form = rain.field_rain_shift_form("PST", now=NOW)
+        self.assertEqual(form["area_label"], "Seção / Setor")
+        self.assertEqual([(item["label"], item["sector"]) for item in form["locations"][1:]],
+                         [("Frente 401", "67742/10"), ("Frente 402", "67742/1"), ("Frente 403", "67742/10"), ("Frente 404", "67742")])
+        self.assertEqual(form["missing_sections"], [{"label": "Frente 404", "sector": "67742"}])
+        # Sem seção preenchida: o lançamento é bloqueado até preencher na Sacarose.
+        volumes = {"USINA": 0, "401": 5, "402": 8, "403": 5, "404": 5}
+        with self.assertRaisesRegex(ValueError, "Setor não preenchido na Posição de Campo: Frente 404"):
+            self.launch("PST", "2026-12-10", "A", volumes)
+        self.set_section("PST", "404", "1")
+        # Mesmo setor e mesma seção: mesmo volume; seção diferente pode ter outro volume.
+        with self.assertRaisesRegex(ValueError, r"Volumes diferentes no mesmo par seção/setor \(seção/setor 67742/10: "):
+            self.launch("PST", "2026-12-10", "A", {**volumes, "403": 6, "404": 8})
+        self.launch("PST", "2026-12-10", "A", {**volumes, "404": 8})
+        unit = rain.field_rain_board("PST", now=NOW)["unit"]
+        self.assertEqual(unit["missing_sections"], [])
+        self.assertEqual([(item["sector"], item["farm"], item["values"][0]) for item in unit["locations"][1:]],
+                         [("67742/10", "FAZENDA CAPAO ALTO", 5), ("67742/1", "FAZENDA CAPAO ALTO", 8),
+                          ("67742/10", "FAZENDA CAPAO ALTO", 5), ("67742/1", "FAZENDA CAPAO ALTO", 8)])
+        # PPT continua por setor.
+        self.assertEqual(rain.field_rain_shift_form("PPT", now=NOW)["area_label"], "Setor")
+
+    def test_ms_old_records_with_sector_only_keep_accumulated(self):
+        # Lançamento anterior à regra (gravado só com o setor) continua no acumulado do par setor/seção.
+        with storage.connection() as conn:
+            conn.execute("""INSERT INTO field_rain_records(unit_code,work_date,shift,location_key,sector,volume_mm,updated_by,updated_at)
+                            VALUES ('PST','2026-12-09','B','401','67742',12,?,0)""", (self.admin["id"],))
+        location = rain.field_rain_board("PST", "2026-12-10", "B", now=NOW)["unit"]["locations"][1]
+        self.assertEqual((location["sector"], location["accumulated"], location["moved"]), ("67742/10", 12, False))
+
     def test_default_reference_is_latest_launch_within_three_days(self):
         board = rain.field_rain_board("PPT", now=NOW)
         self.assertEqual((board["reference"]["label"], board["reference"]["explicit"]), ("10/12 TB", False))
@@ -209,11 +254,21 @@ class FieldRainModelTests(FieldRainDatabase):
         # Nada foi apagado: a chuva do setor antigo continua no histórico.
         with storage.connection() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM field_rain_records WHERE sector='1535'").fetchone()[0], 3)
-        # Dois locais no mesmo setor e turno: vale o maior volume (não soma em dobro).
+        # Dois locais no mesmo setor e turno: o volume tem de ser o mesmo (caso do setor 816 no CTT).
         self.set_position("PPT", [["04", "197", "green", "EM ATIVIDADE", ""], ["05", "197", "green", "EM ATIVIDADE", ""]])
-        self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 6, "05": 9})
+        with self.assertRaisesRegex(ValueError, r"setor 197: Frente 04 6 mm, Frente 05 9 mm"):
+            self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 6, "05": 9})
+        self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 9, "05": 9})
         rows = {item["label"]: item for item in rain.field_rain_board("PPT", now=NOW)["unit"]["locations"]}
         self.assertEqual((rows["Frente 04"]["values"], rows["Frente 05"]["values"]), ([2, 9], [2, 9]))
+        # Divergência gravada antes da regra: alerta na tela; o maior volume não soma em dobro.
+        with storage.connection() as conn:
+            conn.execute("UPDATE field_rain_records SET volume_mm=6 WHERE location_key='4' AND shift='B' AND work_date='2026-12-10'")
+        unit = rain.field_rain_board("PPT", now=NOW)["unit"]
+        self.assertEqual([(item["sector"], item["label"], [entry["volume"] for entry in item["items"]]) for item in unit["inconsistencies"]],
+                         [("197", "10/12 TB", [6, 9])])
+        self.launch("PPT", "2026-12-10", "B", {"USINA": 0, "04": 9, "05": 9})  # relançar substitui
+        self.assertEqual(rain.field_rain_board("PPT", now=NOW)["unit"]["inconsistencies"], [])
 
     def test_launch_validations(self):
         base = {"USINA": 0, "04": 0, "05": 0, "35": 0}

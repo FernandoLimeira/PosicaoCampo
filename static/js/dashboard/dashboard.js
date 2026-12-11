@@ -207,7 +207,9 @@ function normalizeFrontRows(rows = []) {
         if (!Array.isArray(row)) return row;
         const [front = '', sector = '', , status = 'EM ATIVIDADE', atr = ''] = row;
         const normalizedStatus = normalizeStatus(status);
-        return [front, sector, getStatusColor(normalizedStatus), normalizedStatus, String(atr ?? '').trim()];
+        const normalized = [front, sector, getStatusColor(normalizedStatus), normalizedStatus, String(atr ?? '').trim()];
+        // Polo MS: [frente, seção, cor, situação, ATR, setor].
+        return row.length > 5 ? [...normalized, String(row[5] ?? '').trim()] : normalized;
       })
     : [];
 }
@@ -306,6 +308,16 @@ function fieldEmissionObservation(unit, view) {
 
 // A base cadastra descrições por Setor + Seção, mas a Posição de Campo
 // informa apenas Setor. Usamos o nome somente quando não há ambiguidade.
+// Fazenda da frente: no Polo MS pelo par seção/setor; sem setor, pela seção como antes.
+function fieldFarmFromRow(unitCode, row) {
+  const [, sector = '', , , , msSector = ''] = Array.isArray(row) ? row : [];
+  if (isSectionPoleUnit(unitCode) && msSector && sectorBaseLoaded) {
+    const farm = sectionPoleFarm(sector, msSector);
+    return farm ? { name: farm, note: '' } : { name: 'Não cadastrada', note: 'Seção/setor sem descrição de fazenda na base.' };
+  }
+  return fieldFarmFromSector(sector);
+}
+
 function fieldFarmFromSector(sector) {
   if (!sectorBaseLoaded) return { name: 'Base indisponível', note: 'Não foi possível consultar a base de setores.' };
   const entries = getSectorBaseItems(sector);
@@ -396,13 +408,14 @@ function unitCard(unit, view) {
   // equipamentos); a situação também muda no selo (menu). Só na posição atual.
   const statusEditable = canEditModule('dashboard') && serverStateReady && !view?.historical;
   const rows = unit.rows.length
-    ? unit.rows.map(([front, sector, color, status, atr = ''], index) => {
+    ? unit.rows.map(([front, sector, color, status, atr = '', msSector = ''], index) => {
       const statusClass = fieldDashboardStatusClass(status);
       const statusHtml = statusEditable
         ? `<button type="button" class="field-status-chip is-editable ${statusClass}" data-field-status-index="${index}" aria-haspopup="menu" aria-expanded="false" aria-label="Situação da Frente ${escapeHtml(front)}: ${escapeHtml(status)}. Clique para alterar" title="${escapeHtml(status)} · clique para alterar"><span class="field-status-text">${escapeHtml(status)}</span><i class="field-status-caret" aria-hidden="true"></i></button>`
         : `<span class="field-status-chip ${statusClass}" title="${escapeHtml(status)}"><span class="field-status-text">${escapeHtml(status)}</span></span>`;
       const group = getFieldStatus(status).group === 'active' ? 'active' : 'attention';
-      const farm = fieldFarmFromSector(sector);
+      const farm = fieldFarmFromRow(unit.code, unit.rows[index]);
+      const sectionPole = isSectionPoleUnit(unit.code);
       const weighedAtr = atr ? '' : weighingFrontAtr(unit.code, front, view ? view.summary : weighingSummary);
       const label = `Ver detalhes da Frente ${front}`;
       return `
@@ -411,8 +424,9 @@ function unitCard(unit, view) {
           <span class="front-cell"><strong>Frente ${escapeHtml(front)}</strong></span>
           ${statusHtml}
         </header>
-        <dl class="ffc-meta">
-          <div><dt>Setor</dt><dd class="field-sector-cell">${escapeHtml(sector || '—')}</dd></div>
+        <dl class="ffc-meta${sectionPole ? ' is-section-pole' : ''}">
+          <div><dt>${sectionPole ? 'Seção' : 'Setor'}</dt><dd class="field-sector-cell">${escapeHtml(sector || '—')}</dd></div>
+          ${sectionPole ? `<div><dt>Setor</dt><dd class="field-ms-sector-cell">${escapeHtml(msSector || '—')}</dd></div>` : ''}
           <div class="ffc-farm"><dt>Fazenda</dt><dd class="field-farm-cell" title="${escapeHtml(farm.note || farm.name)}">${escapeHtml(farm.name)}</dd></div>
           <div><dt>ATR</dt><dd class="field-atr-cell"${weighedAtr ? ' title="ATR da balança (Entrega CTT)"' : ''}>${escapeHtml(atr || weighedAtr || '—')}</dd></div>
         </dl>

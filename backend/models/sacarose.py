@@ -210,7 +210,8 @@ def save_sacarose_positions(
                     display_front = item["front"]
                     status = "EM ATIVIDADE"
                 atr = str(match[4] or "").strip() if match and len(match) > 4 else ""
-                synced_rows.append([display_front, item["sector"], "", status, atr])
+                # Polo MS: a seção da Sacarose é o setor da linha da Posição de Campo.
+                synced_rows.append([display_front, item["sector"], "", status, atr, item["section"]])
 
             synced_rows.sort(key=lambda row: _sacarose_front_key(row[0]))
             current_unit["code"] = code

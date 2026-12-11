@@ -6,6 +6,11 @@ function loadSacaroseHeaderIconImage() {
   return loadImageAsset('/assets/sacarose-icon.png', 'Não foi possível carregar o ícone da posição de colheita.');
 }
 
+// Polo MS: a imagem mostra só a seção; o setor serve apenas de comparação nos acumulados da chuva.
+function sacaroseSectionPole(code) {
+  return ['RBR', 'PST'].includes(String(code || '').toUpperCase());
+}
+
 function getSacaroseExportRows(unitCode, positions, sectors) {
   const source = Array.isArray(positions[unitCode]) ? positions[unitCode] : [];
 
@@ -25,6 +30,8 @@ function getSacaroseExportRows(unitCode, positions, sectors) {
       };
     })
     .filter(item => !item.exclude_image && (item.front || item.sector))
+    // Polo MS (RBR e PST): o "setor" gravado é a seção; o setor não é emitido (ver drawSacaroseExportUnit).
+    .map(item => sacaroseSectionPole(unitCode) ? { ...item, sector: '', section: item.sector } : item)
     .sort((a, b) => compareFrontLabels(a.front, b.front));
 }
 
@@ -143,10 +150,12 @@ function drawSacaroseExportUnit(ctx, code, rows, x, y, width, iconImage, headerD
   const frontStart = x;
   const frontEnd = x + 220;
   const sectionStart = x + 220;
+  const sectionPole = sacaroseSectionPole(code);
   const sectionEnd = x + 465;
   const sectorStart = x + 465;
   const sectorEnd = x + 705;
-  const farmStart = x + 705;
+  // Polo MS: sem a coluna Setor; a Fazenda começa logo após a Seção.
+  const farmStart = sectionPole ? sectionEnd : x + 705;
   const farmEnd = x + width;
   const colFront = (frontStart + frontEnd) / 2;
   const colSection = (sectionStart + sectionEnd) / 2;
@@ -156,7 +165,7 @@ function drawSacaroseExportUnit(ctx, code, rows, x, y, width, iconImage, headerD
   ctx.textAlign = 'center';
   ctx.fillText('Frente', colFront, colY + columnsH / 2);
   ctx.fillText('Seção', colSection, colY + columnsH / 2);
-  ctx.fillText('Setor', colSector, colY + columnsH / 2);
+  if (!sectionPole) ctx.fillText('Setor', colSector, colY + columnsH / 2);
   ctx.textAlign = 'left';
   ctx.fillText('Fazenda', farmTextX, colY + columnsH / 2);
   ctx.restore();
@@ -165,7 +174,7 @@ function drawSacaroseExportUnit(ctx, code, rows, x, y, width, iconImage, headerD
   ctx.save();
   ctx.strokeStyle = '#dce5df';
   ctx.lineWidth = 1;
-  [x + 220, x + 465, x + 705].forEach(separatorX => {
+  (sectionPole ? [x + 220, x + 465] : [x + 220, x + 465, x + 705]).forEach(separatorX => {
     ctx.beginPath();
     ctx.moveTo(separatorX, colY);
     ctx.lineTo(separatorX, y + height);
@@ -202,7 +211,7 @@ function drawSacaroseExportUnit(ctx, code, rows, x, y, width, iconImage, headerD
 
     drawSacaroseCenteredText(ctx, item.front || '-', colFront, rowY + rowH / 2, frontEnd - frontStart - 28, 'bold 18px Arial, sans-serif', '#0d3c28');
     drawSacaroseCenteredText(ctx, item.section || '-', colSection, rowY + rowH / 2, sectionEnd - sectionStart - 28, '17px Arial, sans-serif', '#1a2435');
-    drawSacaroseCenteredText(ctx, item.sector || '-', colSector, rowY + rowH / 2, sectorEnd - sectorStart - 28, '17px Arial, sans-serif', '#1a2435');
+    if (!sectionPole) drawSacaroseCenteredText(ctx, item.sector || '-', colSector, rowY + rowH / 2, sectorEnd - sectorStart - 28, '17px Arial, sans-serif', '#1a2435');
     drawWrappedTextFit(ctx, item.description || '-', farmTextX, rowY + 8, farmEnd - farmTextX - 16, rowH - 16, {
       maxFontSize: 15,
       minFontSize: 10,

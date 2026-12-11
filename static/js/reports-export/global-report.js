@@ -400,7 +400,9 @@ function globalDrawCardTable(ctx, layout, unit, item) {
   const headerY = y + GLOBAL_CARD.tableHeaderY;
   const titleFont = globalFont(size.title, '700');
   globalDrawText(ctx, 'FRENTE', col.front, headerY, col.sector - col.front - 4, titleFont, GLOBAL_COLORS.muted, 'left', size.spacing);
-  globalDrawText(ctx, 'SETOR', col.sector, headerY, col.status - col.sector - 4, titleFont, GLOBAL_COLORS.muted, 'left', size.spacing);
+  // Polo MS (RBR e PST): o código da 2ª coluna é a seção.
+  const sectorTitle = ['RBR', 'PST'].includes(String(unit?.code || '').toUpperCase()) ? 'SEÇÃO' : 'SETOR';
+  globalDrawText(ctx, sectorTitle, col.sector, headerY, col.status - col.sector - 4, titleFont, GLOBAL_COLORS.muted, 'left', size.spacing);
   globalDrawText(ctx, 'STATUS', col.status, headerY, 80, titleFont, GLOBAL_COLORS.muted, 'left', size.spacing);
   globalDrawText(ctx, 'ATR', col.atr, headerY - 6, 40, titleFont, GLOBAL_COLORS.muted, 'right');
   globalDrawText(ctx, 'kg/t', col.atr, headerY + 7, 40, globalFont(9.5, '500'), GLOBAL_COLORS.muted, 'right');

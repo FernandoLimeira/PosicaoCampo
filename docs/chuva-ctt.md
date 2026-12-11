@@ -33,6 +33,19 @@ na Emissão Global ("Emitir Chuva CTT").
 - Os lançamentos não são apagados: escolha a data e o turno de referência na tela para ver o
   histórico.
 
+### Polo MS (RBR e PST): seção + setor no CTT
+
+- No Polo MS a seção agrupa vários setores, então a chuva é do **par seção + setor**, exibido como
+  "Seção / Setor" (ex.: `67614 / 1`): frentes no mesmo par têm o mesmo volume; setor diferente é outro local.
+- Frente, seção e setor vêm da Posição de Campo (popup de preencher do Polo MS; ver
+  `docs/arquitetura.md`). Dados antigos sem setor usam o escolhido na Sacarose.
+- Na imagem (informativo) aparece só a seção, na coluna "SEÇÃO"; o setor fica só na tela e na comparação.
+- Setor obrigatório: frente sem setor gera alerta na tela e no popup, e o lançamento do turno fica
+  bloqueado até preencher o setor na Posição de Campo.
+- A Usina continua só pelo setor. Lançamentos anteriores à regra (gravados só com o setor) continuam
+  valendo no acumulado do par setor/seção atual.
+- PPT e NRD continuam por setor.
+
 ## Arquivos
 
 | Camada | Arquivo |
@@ -45,3 +58,29 @@ na Emissão Global ("Emitir Chuva CTT").
 | Compartilhado | `static/js/core/field-rain.js` (tela e imagem) |
 | Imagem | `static/js/reports-export/rain-export.js`, card em `templates/emissao.html`, evento em `static/js/emissao/emissao.js` |
 | Testes | `tests/test_field_rain.py`, `tests/test_field_rain.js` |
+
+## Chuva da Produção Agrícola (`/producao/chuva`)
+
+Mesmo motor e mesmas regras da Chuva CTT (`RainScope` em `backend/models/field_rain.py`), com dados
+separados (`production_rain_records`) e sem Usina.
+
+- Menu Produção Agrícola, abaixo de Frentes e serviços. Área `production_rain` (Consultar/Editar) na
+  tela de Usuários; começa negada e respeita as unidades liberadas na Produção Agrícola.
+- Locais: frentes ativas da unidade nos setores lançados em Frentes e serviços no dia de referência;
+  sem lançamento no dia, o mais recente da frente nos 3 dias anteriores. Uma frente em vários
+  setores gera uma linha por setor (chave `<id da frente>@<setor>`).
+- A chuva é do setor: frentes no mesmo setor mostram o mesmo volume e o mesmo acumulado. Volumes
+  diferentes no mesmo setor e turno geram alerta de inconsistência (popup, ao salvar e na tela) —
+  regra que vale também para a Chuva CTT.
+- Imagem: "Emitir imagem da unidade" na tela e card "Chuva Produção" na Emissão Global (unidades
+  liberadas para a conta). Unidade sem frentes lançadas: ficha "SEM FRENTES".
+- Arquivos: `backend/models/production_rain.py`, `backend/controllers/routes/production_rain.py`
+  (`/api/production-rain*`), `templates/chuva.html` (a mesma tela), `tests/test_production_rain.py`.
+
+### Polo MS (RBR e PST): seção + setor
+
+- Na Produção do Polo MS o local de medição é o **par seção + setor** do lançamento
+  (exibido "Seção / Setor", ex.: `67614 / 1`). Só dividem o mesmo volume as frentes no mesmo par.
+- Lançamentos sem seção não entram na chuva do Polo MS.
+- A fazenda vem da Base de Setores pelo par setor/seção.
+- Tela e popup exibem a coluna "Seção / Setor"; a imagem mostra só a seção. PPT e NRD continuam por setor; no CTT o Polo MS segue a mesma regra (ver acima).

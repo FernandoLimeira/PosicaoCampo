@@ -315,6 +315,18 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
 
 .editable-table input, .editable-table select { height: 35px; }
 
+/* Polo MS: coluna Setor depois da Seção, sem apertar Status e ATR. */
+.editable-table.is-section-pole th:nth-child(1) { width: 15%; }
+.editable-table.is-section-pole th:nth-child(2) { width: 18%; }
+.editable-table.is-section-pole th:nth-child(3) { width: 13%; }
+.editable-table.is-section-pole th:nth-child(4) { width: 32%; }
+.editable-table.is-section-pole th:nth-child(5) { width: 14%; }
+.editable-table.is-section-pole th:nth-child(6) { width: 8%; }
+.editable-table .ms-farm-row td { padding-top: 0; }
+.ms-farm-field { display: flex; align-items: center; gap: 10px; }
+.ms-farm-field span { flex: none; color: #8a5a12; font-size: 11px; font-weight: 800; }
+.ms-farm-field input { flex: 1; min-width: 0; }
+
 .row-remove {
   width: 30px;
   height: 30px;
@@ -480,6 +492,21 @@ body[data-page="dashboard"] { --page: #e8ecee; --data-border: #d2dade; }
   }
 
 .editable-table .front-edit-row td:nth-child(5)::before { content: none; }
+
+/* Polo MS no celular: Frente, Seção e Setor na primeira linha; a fazenda (seção nova) logo abaixo. */
+.editable-table.is-section-pole .front-edit-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .8fr) 34px; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(2)::before { content: 'Seção'; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(3) { grid-column: auto; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(3)::before { content: 'Setor'; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(4) { grid-column: 1 / 4; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(4)::before { content: 'Status'; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(5) { grid-column: 1 / 4; grid-row: auto; align-self: auto; justify-self: auto; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(5)::before { content: 'ATR'; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(6) { grid-column: 4; grid-row: 1 / 3; align-self: end; justify-self: end; }
+.editable-table.is-section-pole .front-edit-row td:nth-child(6)::before { content: none; }
+.editable-table .ms-farm-row { display: block; margin-top: -6px; }
+.editable-table .ms-farm-row td { display: block; padding: 0; border: 0; }
+.ms-farm-field { flex-direction: column; align-items: stretch; gap: 5px; }
 
 .editable-table input, .editable-table select { min-width: 0; width: 100%; }
 
@@ -1435,6 +1462,7 @@ select.eq-status { cursor: pointer; }
 .field-front-card .field-status-chip.is-waiting { color: #6e4595; background: #f3edfa; border-color: #d8c5eb; }
 .ffc-meta { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; margin: 0; }
 .ffc-meta div { min-width: 0; }
+.ffc-meta.is-section-pole { grid-template-columns: auto auto minmax(0, 1fr) auto; }
 .ffc-meta dt { color: #7a8a90; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .ffc-meta dd { margin: 2px 0 0; color: #304d55; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ffc-maintenance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -1490,6 +1518,8 @@ select.eq-status { cursor: pointer; }
   .field-front-card { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; }
   .field-front-card .ffc-head, .field-front-card .ffc-meta { flex: none; }
   .field-front-card .ffc-meta { grid-template-columns: 64px minmax(0, 1fr) 56px; }
+  /* Polo MS: seção e setor antes da fazenda. */
+  .field-front-card .ffc-meta.is-section-pole { grid-template-columns: 64px 44px minmax(0, 1fr) 56px; }
   .field-front-card .ffc-foot { grid-column: 3; grid-row: 1; }
   .field-front-card .ffc-maintenance { grid-column: 1 / -1; flex: none; }
   .field-front-card .ffc-maintenance:empty { display: none; }
