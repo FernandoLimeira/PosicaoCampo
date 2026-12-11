@@ -79,8 +79,9 @@ separados (`production_rain_records`) e sem Usina.
   ou desativar um ponto. Os pontos ativos aparecem na tabela de Chuva e no lançamento da própria
   unidade, inclusive antes da primeira medição. O popup **Atualização de Status Operacional** exibe
   os pontos da unidade e a chuva registrada no turno atual para consulta.
-- Na imagem, os pontos aparecem no topo da ficha de cada unidade. No lançamento ficam em um
-  bloco abaixo das frentes, inclusive ao filtrar por grupo. O volume é gravado pelo identificador do ponto.
+- Os pontos aparecem acima das frentes na tabela de Chuva, no lançamento e na imagem de cada
+  unidade. O filtro de grupo da tabela e do lançamento mantém os pontos visíveis. O volume é
+  gravado pelo identificador do ponto.
   Deixar o volume do ponto em branco preserva a medição existente. O ponto inativo fica disponível
   para consulta de um turno anterior com medição e para reativação no cadastro.
 - Filtro **Grupo** (ao lado do Turno, só na Produção): Todos ou um grupo de produção. Com um grupo,

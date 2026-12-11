@@ -288,11 +288,14 @@ async function main() {
   assert.deepEqual(productionRequests[0].body.volumes, { '1@12': 3, '1@14': 4, '2@13': 5 });
   const fixedPoint = { key: 'point:1', label: 'Recalque 02', point_type: 'Recalque',
     sector: 'Setor legado', farm: 'Fazenda A', in_position: true, volume: 7 };
+  const unitWithFixedPoint = { ...PPT, locations: [...PPT.locations, { ...fixedPoint, values: [7, 0], accumulated: 15 }] };
+  launchUnit.ctx.renderRainPage({ ...BOARD, unit: unitWithFixedPoint });
+  assert.match(launchUnit.elements.get('#rain-board').innerHTML, /Pontos fixos[\s\S]*Recalque 02[\s\S]*Frente 04[\s\S]*Frente 05/);
   assert.deepEqual(Array.from(launchUnit.ctx.rainGroupLocations([ctx.launchFixture.locations[0], fixedPoint], '2'),
     item => item.key), ['point:1']);
   const fixedRows = launchUnit.ctx.rainRowsWithPoints([ctx.launchFixture.locations[0], fixedPoint], 5,
     location => launchUnit.ctx.rainLaunchRowHtml(location));
-  assert.match(fixedRows, /Preparo 01[\s\S]*Pontos fixos[\s\S]*Recalque 02/);
+  assert.match(fixedRows, /Pontos fixos[\s\S]*Recalque 02[\s\S]*Preparo 01/);
   assert.match(fixedRows, /data-rain-volume="point:1"[^>]*data-rain-sector=""[\s\S]*data-rain-point-value="7"/);
   assert.doesNotMatch(fixedRows, /Setor legado/);
   const fixedInput = { dataset: { rainVolume: 'point:1', rainPointValue: '7' }, value: '' };
@@ -471,9 +474,7 @@ async function main() {
   }
   assert(!texts.includes('ENTRESSAFRA'));
   texts.length = 0;
-  const pointImage = await standalone.generateRainReportImageBlob({ ...report, units: [{
-    ...PPT, locations: [...PPT.locations, { ...fixedPoint, values: [7, 0], accumulated: 15 }]
-  }] }, { compact: true });
+  const pointImage = await standalone.generateRainReportImageBlob({ ...report, units: [unitWithFixedPoint] }, { compact: true });
   assert.deepEqual(texts.filter(label => ['Pontos fixos', 'Recalque 02', 'Frente 04'].includes(label)),
     ['Pontos fixos', 'Recalque 02', 'Frente 04']);
   assert(!texts.includes('Setor legado'));

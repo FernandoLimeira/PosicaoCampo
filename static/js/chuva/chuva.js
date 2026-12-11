@@ -437,7 +437,7 @@ function rainRowsWithPoints(locations, columns, renderRow) {
   const fronts = locations.filter(location => !location.point_type);
   const points = locations.filter(location => location.point_type);
   const divider = points.length ? `<tr class="rain-point-divider"><th colspan="${columns}">Pontos fixos</th></tr>` : '';
-  return fronts.map(renderRow).join('') + divider + points.map(renderRow).join('');
+  return divider + points.map(renderRow).join('') + fronts.map(renderRow).join('');
 }
 
 function rainDayHeaderHtml(group) {
