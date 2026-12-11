@@ -186,6 +186,21 @@ class FieldRainModelTests(FieldRainDatabase):
         location = rain.field_rain_board("PST", "2026-12-10", "B", now=NOW)["unit"]["locations"][1]
         self.assertEqual((location["sector"], location["accumulated"], location["moved"]), ("67742/10", 12, False))
 
+    def test_ms_old_records_stay_with_their_own_front(self):
+        # Antes do setor: 401 e 404 na seção 67742 com volumes diferentes (gravados só com a seção).
+        self.set_position("PST", [["401", "67742", "green", "EM ATIVIDADE"], ["404", "67742", "green", "EM ATIVIDADE"]])
+        self.set_section("PST", "401", "10")
+        self.set_section("PST", "404", "1")
+        with storage.connection() as conn:
+            for front, volume in (("401", 3), ("404", 5)):
+                conn.execute("""INSERT INTO field_rain_records(unit_code,work_date,shift,location_key,sector,volume_mm,updated_by,updated_at)
+                                VALUES ('PST','2026-12-09','B',?,'67742',?,?,0)""", (front, volume, self.admin["id"]))
+        unit = rain.field_rain_board("PST", "2026-12-10", "B", now=NOW)["unit"]
+        # Cada setor fica com a própria chuva (sem pegar o maior volume da seção) e não há inconsistência.
+        self.assertEqual([(item["sector"], item["accumulated"]) for item in unit["locations"][1:]],
+                         [("67742/10", 3), ("67742/1", 5)])
+        self.assertEqual(unit["inconsistencies"], [])
+
     def test_default_reference_is_latest_launch_within_three_days(self):
         board = rain.field_rain_board("PPT", now=NOW)
         self.assertEqual((board["reference"]["label"], board["reference"]["explicit"]), ("10/12 TB", False))

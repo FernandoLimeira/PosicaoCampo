@@ -393,6 +393,22 @@ def _location_view(unit: str, key: str, *, label: str, sector: str, entries: lis
     }
 
 
+def _legacy_pairs(own: list[dict[str, Any]], current: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Polo MS: lançamento antigo (gravado só com a seção) vale só para a própria frente.
+
+    Se a frente continua na mesma seção, o lançamento passa ao par seção/setor atual dela; não é
+    espalhado para os outros setores da seção (cada setor tem a sua chuva).
+    """
+    pairs = {item["key"]: item["sector"] for item in current if "/" in (item["sector"] or "")}
+    result = []
+    for record in own:
+        pair = pairs.get(record["key"])
+        if pair and "/" not in record["sector"] and pair.partition("/")[0].casefold() == record["sector"].casefold():
+            record = {**record, "sector": pair, "legacy": True}
+        result.append(record)
+    return result
+
+
 def _same_area(recorded: str, current: str) -> bool:
     """Mesmo local de medição; lançamento antigo só com o setor vale para o par setor/seção atual."""
     recorded, current = (recorded or "").casefold(), (current or "").casefold()
@@ -428,6 +444,9 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     current = scope.locations(conn, unit, reference)
     farms = _area_farms(conn, scope, unit, farms)
     own = [record for record in records if record["unit"] == unit and record["index"] <= reference]
+    pair_mode = scope.area(unit) == "setor/seção"
+    if pair_mode:
+        own = _legacy_pairs(own, current)
     by_key: dict[str, list[dict[str, Any]]] = {}
     # Chuva por setor e turno (o volume pertence ao setor); dois locais no mesmo setor: o maior volume.
     sector_volumes: dict[tuple[str, int], float] = {}
@@ -436,15 +455,6 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
         if record["sector"]:
             slot = (record["sector"].casefold(), record["index"])
             sector_volumes[slot] = max(sector_volumes.get(slot, 0.0), record["volume"])
-    if scope.area(unit) == "setor/seção":
-        # Lançamentos antigos (gravados só com o setor) valem para o par setor/seção atual.
-        for item in current:
-            pair = (item["sector"] or "").casefold()
-            base = pair.partition("/")[0]
-            if "/" in pair:
-                for (sector, index), volume in list(sector_volumes.items()):
-                    if sector == base:
-                        sector_volumes.setdefault((pair, index), volume)
     launched = sorted({record["index"] for record in own})
     current_keys = {item["key"] for item in current}
     labels = {item["key"]: item["label"] for item in current}
@@ -490,7 +500,10 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
         "locations": locations,
         # Polo MS: frentes sem seção preenchida na Sacarose (bloqueiam o lançamento).
         "missing_sections": [] if off_season else _missing_sections(current),
-        "inconsistencies": _inconsistencies(own, {**labels, MILL_KEY: "Usina"}),
+        # Polo MS: lançamentos antigos (só com a seção) não entram na checagem: eram de antes do setor.
+        "inconsistencies": _inconsistencies([record for record in own
+                                             if not pair_mode or ("/" in record["sector"] and not record.get("legacy"))],
+                                            {**labels, MILL_KEY: "Usina"}),
         "launched": [_shift_payload(index) for index in launched],
         "last_update": {"at": last["updated_at"], "by": last["updated_by"], **_shift_payload(last["index"])} if last else None,
         "day_update": {"at": day_last["updated_at"], "by": day_last["updated_by"], **_shift_payload(day_last["index"])} if day_last else None,
