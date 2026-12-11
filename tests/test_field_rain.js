@@ -47,20 +47,21 @@ async function main() {
   // Quadro: 9 turnos agrupados por dia, turno de referência destacado e acumulado por local.
   ctx.renderRainPage(BOARD);
   const board = elements.get('#rain-board').innerHTML;
-  assert.doesNotMatch(board, /rain-table--production|rain-day-tone-|rain-turn-[abc]/);
+  assert.match(board, /rain-day-collapsed rain-day-tone-2"><button[^>]*data-rain-day="2026-12-09"/);
+  assert.match(board, /<th scope="col" class="rain-day-reference rain-turn-a">TA<\/th>/);
   assert.equal((board.match(/class="rain-day[" ]/g) || []).length, 4);
   assert.equal((board.match(/<tr class="rain-row/g) || []).length, 4);
   assert.match(board, /rain-row rain-row-mill/);
   assert.match(board, /desde 08\/12 TA/);
   assert.match(board, /Santa Rosa &lt;script&gt;/);
   assert.doesNotMatch(board, /<script>/);
-  assert.match(board, /rain-value has-rain rain-col-reference|rain-value rain-col-reference/);
+  assert.match(board, /rain-value rain-day-reference rain-turn-b(?: has-rain)? rain-col-reference/);
   assert.match(board, /Fora da Posição de Campo/);
   // Dias anteriores: só o total do dia (07/12 TC = 12; 08/12 = 10 + 4 + 0); o dia de referência abre os turnos.
   assert.equal((board.match(/rain-day-collapsed/g) || []).length, 3);
   assert.equal((board.match(/<th scope="col"[^>]*>T[ABC]<\/th>/g) || []).length, 2);  // turno B: 10/12 TA e TB, sem o TC
-  assert.match(board, /rain-day-total has-rain"><span class="rain-pill rain-heat-2">12</);
-  assert.match(board, /rain-day-total has-rain"><span class="rain-pill rain-heat-2">14</);
+  assert.match(board, /rain-day-total rain-day-tone-0 has-rain"><span class="rain-pill rain-heat-2">12</);
+  assert.match(board, /rain-day-total rain-day-tone-1 has-rain"><span class="rain-pill rain-heat-2">14</);
   // Intensidade (cor da pílula), situação da frente e turno sem lançamento.
   assert.equal(ctx.rainHeatLevel(null), 0);
   assert.equal(ctx.rainHeatLevel(0), 0);
@@ -73,12 +74,13 @@ async function main() {
   assert.match(ctx.rainStatusDot({ status: { label: 'SOLO ÚMIDO', group: 'wet' } }), /is-wet" title="SOLO ÚMIDO"/);
   assert.doesNotMatch(board, /não lançado/);
   ctx.renderRainBoard({ ...BOARD, unit: { ...PPT, launched: WINDOW.shifts.slice(0, -1) } });
-  assert.match(elements.get('#rain-board').innerHTML, /class="rain-col-reference is-missing" title="Turno ainda não lançado">TB<small class="rain-missing">não lançado/);
+  assert.match(elements.get('#rain-board').innerHTML, /class="rain-col-reference is-missing rain-day-reference rain-turn-b" title="Turno ainda não lançado">TB<small class="rain-missing">não lançado/);
   ctx.renderRainBoard(BOARD);
   ctx.toggleRainDay('2026-12-08');
   const opened = elements.get('#rain-board').innerHTML;
   assert.equal((opened.match(/rain-day-collapsed/g) || []).length, 2);
   assert.equal((opened.match(/<th scope="col"[^>]*>T[ABC]<\/th>/g) || []).length, 5);
+  assert.match(opened, /<th scope="col" class="rain-day-tone-1 rain-turn-c">TC<\/th>/);
   ctx.toggleRainDay('2026-12-08');
   assert.equal((elements.get('#rain-board').innerHTML.match(/rain-day-collapsed/g) || []).length, 3);
   assert.equal(elements.get('#rain-context').textContent, 'Paraguaçu Paulista · referência 10/12 TB · Acumulado 07/12 a 09/12');
@@ -296,7 +298,7 @@ async function main() {
   const boardWithFixedPoint = launchUnit.elements.get('#rain-board').innerHTML;
   assert.match(boardWithFixedPoint, /Recalque 02[\s\S]*Frente 04[\s\S]*Frente 05/);
   assert.doesNotMatch(boardWithFixedPoint, /Pontos fixos/);
-  assert.match(boardWithFixedPoint, /rain-table--production/);
+  assert.equal(boardWithFixedPoint.split('</thead>')[0], board.split('</thead>')[0]);
   assert.equal((boardWithFixedPoint.match(/rain-day-total rain-day-tone-[0-2]/g) || []).length, 3 * unitWithFixedPoint.locations.length);
   assert.match(boardWithFixedPoint, /rain-day-collapsed rain-day-tone-2"><button[^>]*data-rain-day="2026-12-09"/);
   assert.match(boardWithFixedPoint, /<th scope="col" class="rain-day-reference rain-turn-a">TA<\/th>/);

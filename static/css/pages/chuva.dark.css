@@ -2,24 +2,18 @@
 .rain-tile span { color: #999999; }
 .rain-tile strong { color: #dadada; }
 .rain-tile small { color: #999999; }
-.rain-table { background: #2a2a2a; }
-.rain-table thead th { border-bottom: 1px solid #434343; background: #262626; color: #a4a4a4; }
-.rain-table thead .rain-day { border-left: 1px solid #434343; color: #b1d6dd; }
-.rain-table thead .rain-col-acc { border-left: 1px solid #454d42; background: #1e251b; color: #b3dea9; }
-.rain-table thead .rain-col-reference { background: #1e251b; color: #b3dea9; }
-.rain-table tbody th, .rain-table tbody td { border-bottom: 1px solid #414141; }
+.rain-table thead th { color: #a4a4a4; }
+.rain-table thead .rain-day { color: #b1d6dd; }
+.rain-table thead :is(.rain-col-acc, .rain-col-reference) { color: #b3dea9; }
 .rain-location strong { color: #dadada; }
 .rain-location small { color: #999999; }
 .rain-sector { color: #b9b9b9; }
 .rain-value { color: #999999; }
 .rain-value.has-rain { color: #5c90d6; }
-.rain-value.rain-col-reference { background: #242424; color: #dadada; }
+.rain-value.rain-col-reference { color: #dadada; }
 .rain-value.rain-col-reference.has-rain { color: #79a3dd; }
-.rain-acc { border-left: 1px solid #454d42; background: #242424; }
 .rain-acc strong { color: #dadada; }
 .rain-since { color: #999999; }
-.rain-row-mill :is(th, td) { background: #252525; }
-.rain-row-mill .rain-acc { background: #1e251b; }
 .rain-row-removed .rain-location strong { color: #999999; }
 .rain-tag { background: #28241d; color: #e4cc93; }
 .rain-empty { color: #999999; }
@@ -39,17 +33,10 @@
 .rain-launch-table .rain-row-mill :is(th, td) { background: #252525; }
 .rain-day-toggle:hover { background: #1e1e1e; }
 .rain-table thead .rain-day-collapsed small { color: #999999; }
-.rain-value.rain-day-total { background: #272727; color: #a4a4a4; }
+.rain-value.rain-day-total { color: #a4a4a4; }
 .rain-value.rain-day-total.has-rain { color: #5c90d6; }
-.rain-table thead th { background: #262626; border-bottom: 1px solid #424242; }
-.rain-table tbody th, .rain-table tbody td { border-bottom: 1px solid #404040; background: #2a2a2a; }
-.rain-table tbody tr:hover :is(th, td) { background: #262626; }
-.rain-table .rain-row-mill :is(th, td) { background: #252525; }
-.rain-table .rain-col-location, .rain-table tbody .rain-location { box-shadow: 1px 0 0 #414141; }
-.rain-table tbody .rain-value.rain-col-reference { background: #252525; }
-.rain-table tbody .rain-acc { background: #252525; }
-.rain-table--production .rain-day-tone-0 { --rain-accent: #4d98cb; }
-.rain-table--production .rain-day-tone-1 { --rain-accent: #855dbc; }
+.rain-table .rain-day-tone-0 { --rain-accent: #4d98cb; }
+.rain-table .rain-day-tone-1 { --rain-accent: #855dbc; }
 .rain-status { background: #3a3a3a; }
 .rain-status.is-active { background: #309273; }
 .rain-status.is-wet { background: #bf9638; }
@@ -63,7 +50,6 @@
 .rain-pill.rain-heat-5 { background: #3e73c7; }
 .rain-pill.rain-heat-0 { color: #999999; }
 .rain-pill-acc.rain-heat-0 { color: #b9b9b9; }
-.rain-table thead th.is-missing { background: #28241d; color: #e4cc93; }
 .rain-alert { border: 1px solid #565249; background: #2a261e; color: #e8d6a3; }
 .rain-alert-icon { background: #c8a043; }
 .rain-no-farm { color: #e2c88c; }

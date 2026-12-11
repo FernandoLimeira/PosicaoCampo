@@ -16,51 +16,6 @@ function sheetShowsSection(unit = productionSheetUnit) {
   return productionUnitUsesSection(unit);
 }
 
-// Lista com rolagem (datalist) dos setores cadastrados; no Polo MS filtra pela seção da linha.
-let productionSheetSectorLists = new Map();
-
-function sheetSectorListId(row) {
-  const section = sheetShowsSection() ? row.section.trim().toLocaleLowerCase('pt-BR') : '';
-  if (!productionSheetSectorLists.has(section)) {
-    const id = `sheet-sectors-${productionSheetSectorLists.size + 1}`;
-    productionSheetSectorLists.set(section, id);
-    const holder = document.querySelector('#sheet-sector-lists');
-    if (holder?.insertAdjacentHTML) holder.insertAdjacentHTML('beforeend', `<datalist id="${id}">${sheetSectorSuggestions(row)}</datalist>`);
-  }
-  return productionSheetSectorLists.get(section);
-}
-
-function resetSheetSectorLists() {
-  productionSheetSectorLists = new Map();
-  const holder = document.querySelector('#sheet-sector-lists');
-  if (holder) holder.innerHTML = '';
-}
-
-function sheetSectorSuggestions(row) {
-  const section = row.section.trim().toLocaleLowerCase('pt-BR');
-  const seen = new Set();
-  return productionSheetSectorBase
-    .filter(item => !sheetShowsSection() || !section || item.section.toLocaleLowerCase('pt-BR') === section)
-    .filter(item => {
-      const key = `${item.sector}|${sheetShowsSection() ? item.section : ''}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .map(item => `<option value="${escapeHtml(item.sector)}">${escapeHtml([sheetShowsSection() && item.section ? `Seção ${item.section}` : '', item.farm].filter(Boolean).join(' · '))}</option>`)
-    .join('');
-}
-
-// Polo MS: a seção é digitada e o setor é escolhido numa lista com os setores
-// cadastrados daquela seção.
-function sheetSectionSectors(section) {
-  return productionSectionSectors(productionSheetSectorBase, section);
-}
-
-function sheetSectorSelectOptions(row) {
-  return productionSectorSelectOptions(productionSheetSectorBase, row.section, row.sector);
-}
-
 function sheetRegisteredSections(row) {
   return productionSheetSections.get(row.sector.trim().toLocaleLowerCase('pt-BR')) || [];
 }
@@ -157,11 +112,9 @@ function sheetRowHtml(row) {
       <select data-sheet-field="frontId" aria-label="Frente" ${disabled}>${sheetFrontOptions(row)}</select></div></td>
     <td class="production-sheet-section-cell">${sheetShowsSection() ? `<input data-sheet-field="section" value="${escapeHtml(row.section)}" maxlength="32"
       autocomplete="off" placeholder="Seção" aria-label="Seção" ${disabled} />` : ''}</td>
-    <td>${sheetShowsSection()
-      ? `<select data-sheet-field="sector" aria-label="Setor" ${disabled}>${sheetSectorSelectOptions(row)}</select>`
-      : `<input data-sheet-field="sector" value="${escapeHtml(row.sector)}" maxlength="32" list="${sheetSectorListId(row)}" autocomplete="off"
-        placeholder="Setor" aria-label="Setor" ${disabled} />
-        <div data-sheet-section-choice>${sheetSectionChoice(row, disabled)}</div>`}</td>
+    <td><input data-sheet-field="sector" value="${escapeHtml(row.sector)}" maxlength="32" autocomplete="off"
+      placeholder="Setor" aria-label="Setor" ${disabled} />
+      ${sheetShowsSection() ? '' : `<div data-sheet-section-choice>${sheetSectionChoice(row, disabled)}</div>`}</td>
     <td><select data-sheet-field="status" aria-label="Status" ${disabled}>${productionStatuses.map(status =>
       `<option value="${escapeHtml(status.code)}" ${status.code === row.status ? 'selected' : ''}>${escapeHtml(status.name)}</option>`).join('')}</select></td>
     <td><div class="production-sheet-operations">
@@ -235,8 +188,7 @@ function renderSheetFilters(preferred = {}) {
   frontSelect.value = fronts.some(front => String(front.id) === frontValue) ? frontValue : '';
 }
 
-// Base de setores para a lista do campo Setor. A operação é digitada livre (sem lista);
-// o sistema confere com as O.S. ao salvar.
+// A Base de Setores confere a combinação de setor e seção informada na linha.
 async function loadProductionSheetSectorBase(unit) {
   let base = [];
   try {
@@ -255,7 +207,6 @@ async function loadProductionSheetSectorBase(unit) {
       productionSheetSections.get(code).push(item);
     }
   }
-  resetSheetSectorLists();
 }
 
 // Grupo e frente escolhidos no painel da Produção (a frente define o grupo quando só ela vem).
@@ -273,7 +224,6 @@ async function openProductionSheet() {
   if (productionSheetUnit !== unit) {
     productionSheetSectorBase = [];
     productionSheetSections = new Map();
-    resetSheetSectorLists();
   }
   productionSheetUnit = unit;
   const label = document.querySelector('#production-sheet-unit');
@@ -340,6 +290,23 @@ async function saveProductionSheet(row = null) {
     document.querySelector(`[data-sheet-row="${invalid.key}"] [data-sheet-field="${invalid.frontId ? 'sector' : 'frontId'}"]`)?.focus();
     return;
   }
+  const original = new Map(productionItems.map(item => [item.id, item.entry || {}]));
+  if (sheetShowsSection(unit)) {
+    const mismatched = pending.find(item => {
+      const previous = original.get(item.id);
+      const sector = item.sector.trim();
+      const section = item.section.trim();
+      if (previous?.sector === sector && (previous.section || '') === section) return false;
+      return !productionSectionSectors(productionSheetSectorBase, section).some(option => option.sector === sector);
+    });
+    if (mismatched) {
+      const section = mismatched.section.trim();
+      const sector = mismatched.sector.trim();
+      showToast(section ? `O setor ${sector} não está cadastrado na seção ${section}.` : `Informe a seção do setor ${sector}.`, true);
+      document.querySelector(`[data-sheet-row="${mismatched.key}"] [data-sheet-field="${section ? 'sector' : 'section'}"]`)?.focus();
+      return;
+    }
+  }
   const unconfirmed = pending.find(item => {
     const options = sheetRegisteredSections(item);
     return options.length > 1 && !options.some(option => option.section === item.section.trim());
@@ -361,7 +328,6 @@ async function saveProductionSheet(row = null) {
   if (originalRow) originalRow.outerHTML = sheetRowHtml(row);
   updateProductionSheetStatus();
   try {
-    const original = new Map(productionItems.map(item => [item.id, item.entry || {}]));
     const result = await apiRequest('/api/production/my-items/sheet', {
       method: 'POST',
       body: JSON.stringify({
@@ -469,21 +435,12 @@ productionSheetBody?.addEventListener('change', event => {
     // Linha sem operação recebe as operações padrão da frente escolhida (ex.: Fert convencional).
     if (!row.operations.some(value => value.trim())) row.operations = sheetDefaultOperations(row.frontId);
     if (tr) tr.outerHTML = sheetRowHtml(row);
-  } else if (field === 'section' && sheetShowsSection()) {
-    // Polo MS: trocar a seção limpa o setor que não pertence a ela.
-    if (row.sector.trim() && !sheetSectionSectors(row.section).some(item => item.sector === row.sector.trim())) row.sector = '';
-    const sector = tr?.querySelector('[data-sheet-field="sector"]');
-    if (sector) {
-      sector.innerHTML = sheetSectorSelectOptions(row);
-      sector.focus();
-    }
   } else if (field === 'status') {
     const front = tr?.querySelector('.production-sheet-front');
     if (front) front.className = `production-sheet-front ${statusMeta(row.status).className}`;
-  } else if (field === 'sector') {
+  } else if (field === 'sector' && !sheetShowsSection()) {
     const choice = tr?.querySelector('[data-sheet-section-choice]');
     if (choice) choice.innerHTML = sheetSectionChoice(row);
-    (choice?.querySelector('select') || tr?.querySelector('[data-sheet-field="status"]'))?.focus();
   }
   if (field !== 'frontId') tr?.classList.toggle('is-changed', sheetRowChanged(row));
   updateProductionSheetStatus();

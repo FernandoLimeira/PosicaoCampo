@@ -61,14 +61,13 @@
 .rain-table {
   width: 100%;
   min-width: 820px;
-  border-collapse: collapse;
-  background: #fff;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--data-surface);
 }
 
 .rain-table thead th {
   padding: 7px 8px;
-  border-bottom: 1px solid #e4e9eb;
-  background: #f4f7f8;
   color: #55656b;
   font-size: 9px;
   font-weight: 850;
@@ -77,19 +76,16 @@
   text-transform: uppercase;
 }
 
-.rain-table thead .rain-day { border-left: 1px solid #e4e9eb; color: #22474e; }
+.rain-table thead .rain-day { color: #22474e; }
 .rain-table thead .rain-col-location { text-align: left; }
-.rain-table thead .rain-col-acc { border-left: 1px solid #d3e4cc; background: #e8f3e2; color: #2f5d24; }
-.rain-table thead .rain-col-reference { background: #e8f3e2; color: #2f5d24; }
+.rain-table thead :is(.rain-col-acc, .rain-col-reference) { color: #2f5d24; }
 
 .rain-table tbody th,
 .rain-table tbody td {
-  padding: 9px 8px;
-  border-bottom: 1px solid #edf1f2;
+  padding: 10px 8px;
   vertical-align: middle;
+  transition: background-color .15s ease;
 }
-
-.rain-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
 
 .rain-location { min-width: 170px; text-align: left; }
 .rain-location strong { display: block; color: #1f3035; font-size: 12px; }
@@ -99,15 +95,13 @@
 
 .rain-value { color: #8a969b; font-size: 12px; font-weight: 700; text-align: center; }
 .rain-value.has-rain { color: #2463b8; }
-.rain-value.rain-col-reference { background: #f2f8ef; color: #1f3035; font-weight: 850; }
+.rain-value.rain-col-reference { color: #1f3035; font-weight: 850; }
 .rain-value.rain-col-reference.has-rain { color: #1c4f96; }
 
-.rain-acc { min-width: 86px; border-left: 1px solid #d3e4cc; background: #f2f8ef; text-align: center; }
+.rain-acc { min-width: 86px; text-align: center; }
 .rain-acc strong { display: block; color: #1f3035; font-size: 15px; }
 .rain-since { display: block; margin-top: 2px; color: #6b7a80; font-size: 9px; font-weight: 700; }
 
-.rain-row-mill :is(th, td) { background: #f3f9f0; }
-.rain-row-mill .rain-acc { background: #e8f3e2; }
 .rain-row-removed .rain-location strong { color: #6b7a80; }
 
 .rain-tag {
@@ -296,47 +290,32 @@
 .rain-day-toggle:hover { background: #e2eaed; }
 .rain-day-toggle span { font-size: 8px; }
 .rain-table thead .rain-day-collapsed small { display: block; color: #8a969b; font-size: 8px; font-weight: 750; }
-.rain-value.rain-day-total { background: #f7f9fa; color: #55656b; }
+.rain-value.rain-day-total { color: #55656b; }
 .rain-value.rain-day-total.has-rain { color: #2463b8; }
 
-/* Visual da tabela: pílulas por intensidade, linhas limpas, primeira coluna fixa ao rolar. */
-.rain-table { border-collapse: separate; border-spacing: 0; }
-.rain-table thead th { background: #f6f8f9; border-bottom: 1px solid #e6ebed; }
-.rain-table thead .rain-day,
-.rain-table thead .rain-col-acc,
-.rain-acc { border-left: 0; }
-.rain-table tbody th,
-.rain-table tbody td { padding: 10px 8px; border-bottom: 1px solid #f0f3f4; background: #fff; transition: background-color .15s ease; }
-.rain-table tbody tr:hover :is(th, td) { background: #f5f8fa; }
-.rain-table .rain-row-mill :is(th, td) { background: #f4faf1; }
 .rain-table .rain-col-location,
-.rain-table tbody .rain-location { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 #edf1f2; }
+.rain-table tbody .rain-location { position: sticky; left: 0; z-index: 1; }
 .rain-table thead .rain-col-location { z-index: 2; }
-.rain-table tbody .rain-value.rain-col-reference { background: #f3f9ef; }
-.rain-table tbody .rain-acc { background: #f3f9ef; }
 
-/* Produção: tonalidade por dia, intensidade por turno e alternância das linhas. */
-.rain-table--production thead, .rain-table--production tbody tr:nth-child(even) { --rain-row-surface: var(--data-alternate); }
-.rain-table--production tbody tr:hover { --rain-row-surface: var(--data-hover); }
-.rain-table--production .rain-day-tone-0 { --rain-accent: #57a0d2; }
-.rain-table--production .rain-day-tone-1 { --rain-accent: #9b7ac8; }
-.rain-table--production .rain-day-tone-2 { --rain-accent: #42a093; }
-.rain-table--production .rain-day-reference,
-.rain-table--production :is(.rain-col-acc, .rain-acc) { --rain-accent: #7aa363; }
-.rain-table--production .rain-day { --rain-tint: 28%; }
-.rain-table--production .rain-day-total { --rain-tint: 15%; }
-.rain-table--production .rain-turn-a { --rain-tint: 9%; }
-.rain-table--production .rain-turn-b { --rain-tint: 16%; }
-.rain-table--production .rain-turn-c { --rain-tint: 23%; }
-.rain-table--production :is(.rain-col-acc, .rain-acc) { --rain-tint: 19%; }
-.rain-table--production .rain-col-reference { --rain-tint: 34%; }
-.rain-table.rain-table--production :is(thead, tbody) :is(th, td) { border: 0; }
-.rain-table.rain-table--production :is(thead, tbody) :is(th, td):not(.is-inconsistent) {
+/* Paleta do quadro: tonalidade por dia, intensidade por turno e alternância das linhas. */
+.rain-table thead, .rain-table tbody tr:nth-child(even) { --rain-row-surface: var(--data-alternate); }
+.rain-table tbody tr.rain-row-mill { --rain-row-surface: var(--status-ok-soft); }
+.rain-table tbody tr:hover { --rain-row-surface: var(--data-hover); }
+.rain-table .rain-day-tone-0 { --rain-accent: #57a0d2; }
+.rain-table .rain-day-tone-1 { --rain-accent: #9b7ac8; }
+.rain-table .rain-day-tone-2 { --rain-accent: #42a093; }
+.rain-table :is(.rain-day-reference, .rain-col-acc, .rain-acc) { --rain-accent: #7aa363; }
+.rain-table .rain-day { --rain-tint: 28%; }
+.rain-table .rain-day-total { --rain-tint: 15%; }
+.rain-table .rain-turn-a { --rain-tint: 9%; }
+.rain-table .rain-turn-b { --rain-tint: 16%; }
+.rain-table .rain-turn-c { --rain-tint: 23%; }
+.rain-table :is(.rain-col-acc, .rain-acc) { --rain-tint: 19%; }
+.rain-table .rain-col-reference { --rain-tint: 34%; }
+.rain-table :is(th, td) {
+  background: var(--rain-row-surface, var(--data-surface));
   background: color-mix(in srgb, var(--rain-row-surface, var(--data-surface)), var(--rain-accent, transparent) var(--rain-tint, 0%));
 }
-.rain-table--production thead th.is-missing { color: var(--muted); }
-.rain-table--production thead .rain-missing { color: var(--status-wet-text); }
-.rain-table.rain-table--production :is(.rain-col-location, .rain-location) { box-shadow: none; }
 
 .rain-location-name { display: flex; align-items: center; gap: 7px; }
 .rain-location small { padding-left: 15px; }
@@ -371,8 +350,8 @@
 .rain-pill-acc { min-width: 50px; padding: 5px 10px; font-size: 15px; }
 .rain-pill-acc.rain-heat-0 { color: #3f5258; }
 
-.rain-table thead th.is-missing { background: #fff6df; color: #7f5f12; }
-.rain-missing { display: block; margin-top: 2px; font-size: 7.5px; font-weight: 800; letter-spacing: 0; text-transform: none; }
+.rain-table thead th.is-missing { color: var(--muted); }
+.rain-missing { display: block; margin-top: 2px; color: var(--status-wet-text); font-size: 7.5px; font-weight: 800; letter-spacing: 0; text-transform: none; }
 
 /* Aviso: setor da Posição de Campo sem fazenda na Base de Setores. */
 .rain-alert {

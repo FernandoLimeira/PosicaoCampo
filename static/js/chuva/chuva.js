@@ -354,12 +354,15 @@ let rainExpandedDays = new Set();
 let rainExpandedReference = '';
 let rainRenderedBoard = null;
 
-function rainDayGroups(shifts) {
+function rainDayGroups(shifts, referenceDate) {
   const groups = [];
   shifts.forEach((shift, index) => {
     const last = groups.at(-1);
     if (last && last.date === shift.date) last.indexes.push(index);
-    else groups.push({ date: shift.date, indexes: [index] });
+    else {
+      const tint = shift.date === referenceDate ? 'rain-day-reference' : `rain-day-tone-${groups.length % 3}`;
+      groups.push({ date: shift.date, indexes: [index], tint });
+    }
   });
   return groups;
 }
@@ -407,7 +410,7 @@ function rainStatusDot(location) {
 }
 
 function rainDayShiftClass(group, shift) {
-  return group.tint && `${group.tint} rain-turn-${shift.shift.toLowerCase()}`;
+  return `${group.tint} rain-turn-${shift.shift.toLowerCase()}`;
 }
 
 function rainLocationRowHtml(location, groups, referenceColumn) {
@@ -487,17 +490,12 @@ function renderRainBoard(data) {
     const key = `${String(item.sector).toLowerCase()}|${item.label}`;
     rainInconsistencyIndex.set(key, [...(rainInconsistencyIndex.get(key) || []), item]);
   });
-  const groups = rainDayGroups(shifts);
-  if (IS_PRODUCTION_RAIN) {
-    groups.forEach((group, index) => {
-      group.tint = group.date === data.reference.date ? 'rain-day-reference' : `rain-day-tone-${index % 3}`;
-    });
-  }
+  const groups = rainDayGroups(shifts, data.reference.date);
   const shiftHeaders = groups.filter(group => rainExpandedDays.has(group.date))
     .flatMap(group => group.indexes.map(index => rainShiftHeaderHtml(shifts[index],
       index === referenceColumn, launched.has(shifts[index].label), rainDayShiftClass(group, shifts[index]))));
   board.innerHTML = `
-    <table class="rain-table${IS_PRODUCTION_RAIN ? ' rain-table--production' : ''}">
+    <table class="rain-table">
       <thead>
         <tr class="rain-day-row">
           <th rowspan="2" scope="col" class="rain-col-location">Frente / local</th>

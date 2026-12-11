@@ -660,6 +660,8 @@ function sectorRow(sector, operation = '') {
 
   const [targetRow, draftRow, removedRow] = vm.runInContext(`productionSheetUnit = 'NRD';
     productionSheetRows = productionItems.map(sheetRowFromItem);`, context);
+  assert.match(context.sheetRowHtml(targetRow), /<input data-sheet-field="sector"[^>]*autocomplete="off"/);
+  assert.doesNotMatch(context.sheetRowHtml(targetRow), /<select data-sheet-field="sector"|\blist=/);
   draftRow.observation = 'Observação ainda em edição';
   removedRow.removed = true;
   assert.match(context.sheetRowHtml(targetRow), /data-sheet-action="update"[^>]*>Atualizar/);
@@ -747,6 +749,13 @@ function sectorRow(sector, operation = '') {
   await context.openProductionSheet();
   assert.equal(element('#production-sheet-group').value, '2');
   assert.equal(element('#production-sheet-front').value, '');
+  vm.runInContext("productionSheetUnit = 'RBR'; productionSheetSectorBase = [{ section: '10', sector: '44' }]", context);
+  const typedSector = { ...targetRow, id: null, section: '10', sector: '99' };
+  assert.match(context.sheetRowHtml(typedSector), /<input data-sheet-field="sector" value="99"/);
+  assert.doesNotMatch(context.sheetRowHtml(typedSector), /<select data-sheet-field="sector"|\blist=/);
+  await context.saveProductionSheet(typedSector);
+  assert.equal(toasts.at(-1), 'O setor 99 não está cadastrado na seção 10.');
+  assert.equal(typedSector.sector, '99');
   // WhatsApp do responsável: número formatado e ícone que abre a conversa, na frente do nome.
   assert.equal(context.formatWhatsapp('5518991234567'), '(18) 99123-4567');
   assert.equal(context.formatWhatsapp('551833334444'), '(18) 3333-4444');
