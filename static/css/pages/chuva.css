@@ -38,6 +38,15 @@
 .rain-reference select { width: 70px; }
 .rain-reference select#rain-group-filter { width: 180px; max-width: 100%; }
 
+@media (min-width: 761px) {
+  .rain-header--production > :first-child {
+    flex: 0 0 clamp(150px, 26%, 325px);
+    min-width: 0;
+  }
+
+  .rain-header--production .rain-header-actions { flex: 1 1 0; }
+}
+
 /* Resumo */
 .rain-summary {
   display: grid;

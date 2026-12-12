@@ -17,7 +17,7 @@
          data-rain-removed-tag="{{ 'Sem lançamento recente' if production else 'Fora da Posição de Campo' }}"
          data-rain-kicker="{{ 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA' if production else 'GRUPO COCAL  ·  COA / CTT – COLHEITA' }}"
          data-rain-file="{{ 'Chuva-Producao' if production else 'Chuva-CTT' }}">
-  <header class="module-standard-header rain-header">
+  <header class="module-standard-header rain-header{% if production %} rain-header--production{% endif %}">
     <div>
       <span class="modal-kicker">{{ rain_group }}</span>
       <h1 id="rain-title">{{ rain_title }}</h1>
