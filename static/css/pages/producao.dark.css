@@ -329,15 +329,13 @@ button.pdash-kpi.is-active { color: #e0e0e0; }
 .fert-status { background: #232323; color: #adadad; }
 .fert-status.is-waiting { background: #1c2227; color: #8fb8d7; }
 .fert-rec b { background: #232323; color: #adadad; }
-.fert-cycle, .fert-plan-modal, .fert-cv-modal, .fert-alloc-modal { --cv-loading: #bd9137; --cv-loading-soft: #25221b; --cv-loaded: #309273; --cv-loaded-soft: #1a2420; --cv-unloading: #306fa7; --cv-unloading-soft: #1c2227; --cv-empty: #31569e; --cv-empty-soft: #20283e; --cv-refueling: #8054ad; --cv-refueling-soft: #2b2037; }
+.fert-cycle, .fert-plan-modal, .fert-cv-modal, .fert-alloc-modal { --cv-loading: #bd9137; --cv-loading-soft: #25221b; --cv-loaded: #309273; --cv-loaded-soft: #1a2420; --cv-unloading: #306fa7; --cv-unloading-soft: #1c2227; --cv-empty: #2c4796; --cv-empty-soft: #1e2029; --cv-refueling-soft: #231c27; }
 .fert-cycle-count { background: #2a2a2a; }
 .fert-lane { background: #2a2a2a; }
 .fert-stop.is-base { border-color: #524e45; }
 .fert-stop.is-front { border-color: #43494e; }
 .fert-track.is-go { background: linear-gradient(90deg, var(--cv-loaded-soft), #293b32); }
-.fert-track-positions:not(.is-unmeasured)::before { border-top-color: #77817d; }
-.fert-front-lock { background: #232323; color: #adadad; }
-.fert-front-lock.is-locked { border-color: #774047; color: var(--status-stop-text); background: var(--status-stop-soft); }
+.fert-track-positions:not(.is-unmeasured)::before { border-top: 2px dashed rgba(97, 97, 97, 0.15); }
 .fert-cv { color: #ffffff; }
 .fert-fuel { background: #212121; color: #adadad; }
 .fert-fuel.is-gas { background: #1c2227; color: #609cd2; }
@@ -346,6 +344,12 @@ button.pdash-kpi.is-active { color: #e0e0e0; }
 .fert-gas.is-mid .fert-gas-bar { --gas-color: #bd9137; }
 .fert-cv.is-gas { outline: 2px solid #484f55; }
 .fert-link { color: #609cd2; }
+.fert-color-amber { --fert-stage-color: #96652c; }
+.fert-color-green { --fert-stage-color: #338f5f; }
+.fert-color-sky { --fert-stage-color: #2c6896; }
+.fert-color-blue { --fert-stage-color: #2c4796; }
+.fert-color-teal { --fert-stage-color: #2c968d; }
+.fert-color-slate { --fert-stage-color: #3d3d3d; }
 .fert-budget { color: #adadad; }
 .fert-week-table th[scope="row"] { background: #2a2a2a; }
 .fert-week-cell button, .fert-week-cell > div { background: #2a2a2a; }
@@ -362,9 +366,14 @@ button.pdash-kpi.is-active { color: #e0e0e0; }
 .fert-recipe.is-r3 { background: #231c27; color: #ab7ac8; }
 .fert-recipe.is-r4 { background: #291d1f; color: #d26871; }
 .fert-recipe.is-r5 { background: #1c2627; color: #8fdae2; }
+.fert-front-lock { background: #2a2a2a; color: #a5a5a5; }
+.fert-front-lock.is-locked { border-color: #55494a; }
 .fert-lane-need { color: #cbcbcb; }
 .fert-tractor { border: 1px solid #4d5a53; background: #242424; color: #ace2c6; }
 .fert-tractor.is-off { border-color: #564949; background: #262626; color: #c77c7c; }
+:is(.fert-tractor, .fert-team-state, .fert-status, select[data-fert-status]).is-maintenance { border-color: #544c59; background: #241e29; color: #a679cd; }
+.fert-tractor.is-maintenance:hover { border-color: #6e3b9c; }
+.fert-tractor.is-maintenance:focus-visible { outline-color: #6e3b9c; }
 .fert-math th { color: #adadad; }
 .fert-math td { color: #cbcbcb; }
 .fert-card { background: #2a2a2a; }
@@ -377,5 +386,6 @@ button.pdash-kpi.is-active { color: #e0e0e0; }
 .fert-send-tag { background: #30925d; color: #ffffff; }
 .fert-stage-pick button { background: #2a2a2a; }
 .fert-stage-pick button.is-current { color: #ffffff; }
+.fert-stage-pick button.is-current::before { background: #2a2a2a; }
 .production-primary-button.pdash-action { background: linear-gradient(135deg, #3f6f7a 0%, #1b3a41 100%); }
 .production-primary-button.pdash-action:hover:not(:disabled) { background: linear-gradient(135deg, #4a7c87 0%, #22474e 100%); }
