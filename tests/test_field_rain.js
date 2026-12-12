@@ -171,7 +171,8 @@ async function main() {
   assert.equal(elements.get('#rain-inconsistency-alert').hidden, false);
   assert.match(elements.get('#rain-inconsistency-alert').innerHTML, /Setor 3002 · 10\/12 TA: Preparo 5 mm, Cobrição 8 mm/);
   // Tabela: célula do setor com divergência gravada fica marcada, com os valores de cada frente.
-  ctx.renderRainBoard({ ...BOARD, unit: { ...PPT, inconsistencies: [{ sector: '1535', label: '10/12 TA', items: [{ label: 'Frente 04', volume: 27 }, { label: 'Frente 09', volume: 20 }] }] } });
+  ctx.renderRainBoard({ ...BOARD, unit: { ...PPT, inconsistencies: [{ sector: '1535', ...shift('2026-12-10', 'A'),
+    items: [{ label: 'Frente 04', volume: 27 }, { label: 'Frente 09', volume: 20 }] }] } });
   const marked = elements.get('#rain-board').innerHTML;
   assert.equal((marked.match(/is-inconsistent/g) || []).length, 1);
   assert.match(marked, /title="Volumes diferentes no setor: Setor 1535 · 10\/12 TA: Frente 04 27 mm, Frente 09 20 mm"/);
@@ -239,12 +240,39 @@ async function main() {
   launchUnit.ctx.localStorage = emissionStorage;
   launchUnit.ctx.document.querySelector('#rain-page').dataset.rainApi = '/api/production-rain';
   loadScripts(launchUnit.ctx, pageScripts('/ctt/chuva'), source => source.replace(/initializeRainPage\(\);\s*$/, ''));
+  const turnIssues = [
+    { sector: '12', ...shift('2026-12-09', 'B'), location_keys: ['1@12', '2@12'],
+      items: [{ label: 'Preparo 01', volume: 7 }, { label: 'Tratos 02', volume: 3 }] },
+    { sector: '12', ...shift('2026-12-10', 'A'), location_keys: ['1@12', '2@12'],
+      items: [{ label: 'Preparo 01', volume: 8 }, { label: 'Tratos 02', volume: 5 }] }
+  ];
+  const turnBoard = { ...BOARD, unit: { ...PPT, locations: [
+    { ...PPT.locations[1], key: '1@12', label: 'Preparo 01', sector: '12' },
+    { ...PPT.locations[2], key: '2@12', label: 'Tratos 02', sector: '12' },
+    { ...PPT.locations[3], key: '3@12', label: 'Frente sem medição própria', sector: '12' },
+    { ...PPT.locations[2], key: '2@13', label: 'Tratos 02 em outro setor', sector: '13' }
+  ], inconsistencies: turnIssues } };
+  launchUnit.ctx.renderRainPage(turnBoard);
+  const turnAlert = launchUnit.elements.get('#rain-inconsistency-alert');
+  assert.equal(turnAlert.hidden, true); // A referência é TB e as divergências são de outros turnos.
+  const markedTurns = () => [...launchUnit.elements.get('#rain-board').innerHTML.matchAll(
+    /class="([^"]*\bis-inconsistent\b[^"]*)" title="([^"]+)"/g)];
+  assert.deepEqual(markedTurns().map(match => /rain-turn-([abc])/.exec(match[1])[1]), ['a', 'a']);
+  launchUnit.ctx.toggleRainDay('2026-12-09');
+  assert.deepEqual(markedTurns().map(match => /rain-turn-([abc])/.exec(match[1])[1]), ['b', 'a', 'b', 'a']);
+  launchUnit.ctx.renderRainPage({ ...turnBoard, reference: { ...shift('2026-12-10', 'A'), explicit: true } });
+  assert.equal(turnAlert.hidden, false);
+  assert.match(turnAlert.innerHTML, /10\/12 TA/);
+  assert.doesNotMatch(turnAlert.innerHTML, /09\/12 TB/);
+
   let resolveLaunch;
   launchUnit.ctx.apiRequest = url => new Promise(resolve => {
     assert.equal(url, '/api/production-rain/shift?unit=NRD');
     resolveLaunch = resolve;
   });
+  launchUnit.ctx.renderRainInconsistencyAlert('#rain-launch-inconsistency', turnIssues);
   const oldLaunch = launchUnit.ctx.loadRainLaunchForm({ current: true });
+  assert.equal(launchUnit.elements.get('#rain-launch-inconsistency').hidden, true);
   launchUnit.ctx.setReportUnit('PPT');
   resolveLaunch(ctx.launchFixture);
   await oldLaunch;
@@ -364,8 +392,8 @@ async function main() {
   historical.ctx.openModal = () => {};
   vm.runInContext(`rainBoardData = {
     unit: { code: 'PST' }, current: { date: '2026-12-10' },
-    reference: { explicit: true, date: '2026-12-09', shift: 'C' }
-  }`, historical.ctx);
+    reference: { explicit: true, date: '2026-12-08', shift: 'A' }
+  }; rainSelectedReference = { date: '2026-12-09', shift: 'C' };`, historical.ctx);
   historical.ctx.apiRequest = async url => {
     assert.equal(url, '/api/production-rain/shift?unit=PST&date=2026-12-09&shift=C');
     return { ...ctx.launchFixture, unit: 'PST', date: '2026-12-09', shift: 'C', partial_entries: true,

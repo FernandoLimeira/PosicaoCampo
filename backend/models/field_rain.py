@@ -524,6 +524,7 @@ def _inconsistencies(own: list[dict[str, Any]], labels: dict[str, str],
         if len({item["volume"] for item in items}) > 1:
             result.append({
                 "sector": scope.display_area(unit, items[0]["sector"]), **_shift_payload(index),
+                "location_keys": sorted({item["key"] for item in items}),
                 "items": [{"label": labels.get(item["key"], item["key"]), "volume": item["volume"]}
                           for item in sorted(items, key=lambda item: labels.get(item["key"], item["key"]))],
             })

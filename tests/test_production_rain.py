@@ -200,6 +200,28 @@ class ProductionRainModelTests(ProductionRainDatabase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM field_rain_records").fetchone()[0], 0)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_rain_records").fetchone()[0], 7)
 
+    def test_sector_warnings_compare_only_readings_in_the_same_day_and_turn(self):
+        previous, today = "2026-12-09", "2026-12-10"
+        for day in (previous, today):
+            self.entry("NRD", day, 901, "3002")
+            self.entry("NRD", day, 902, "3002")
+        for day, letter, volume in ((previous, "A", 18), (today, "A", 8), (today, "B", 3)):
+            result = self.launch("NRD", day, letter, {"901@3002": volume, "902@3002": volume})
+            self.assertEqual(result["warnings"], [])
+        board = rain.production_rain_board("NRD", today, "B", now=NOW)["unit"]
+        self.assertEqual(board["inconsistencies"], [])
+        self.assertEqual({item["key"]: item["values"] for item in board["locations"]},
+                         {"901@3002": [8, 3], "902@3002": [8, 3]})
+
+        correction = self.launch("NRD", today, "A", {"902@3002": 10})
+        issue, = correction["warnings"]
+        self.assertEqual((issue["date"], issue["shift"], issue["sector"]), (today, "A", "3002"))
+        self.assertEqual(issue["location_keys"], ["901@3002", "902@3002"])
+        confirmed = self.launch("NRD", today, "B", {"901@3002": 3})
+        self.assertEqual(confirmed["warnings"], [])
+        board = rain.production_rain_board("NRD", today, "B", now=NOW)["unit"]
+        self.assertEqual(board["inconsistencies"], [issue])
+
     def test_ms_uses_one_reading_per_section_across_sectors_and_groups(self):
         previous, today = "2026-12-09", "2026-12-10"
         with storage.connection() as conn:
