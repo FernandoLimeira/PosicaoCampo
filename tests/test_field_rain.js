@@ -331,6 +331,36 @@ async function main() {
   assert.deepEqual({ ...launchUnit.ctx.collectRainLaunchVolumes() }, { 'point:1': 0 });
   launchUnit.ctx.document.querySelectorAll = unitQuery;
 
+  const historical = context('?unit=PST', 'PST', 'PST', '/producao/chuva');
+  historical.ctx.document.querySelector('#rain-page').dataset.rainApi = '/api/production-rain';
+  loadScripts(historical.ctx, pageScripts('/ctt/chuva'), source => source.replace(/initializeRainPage\(\);\s*$/, ''));
+  historical.ctx.openModal = () => {};
+  vm.runInContext(`rainBoardData = {
+    unit: { code: 'PST' }, current: { date: '2026-12-10' },
+    reference: { explicit: true, date: '2026-12-09', shift: 'C' }
+  }`, historical.ctx);
+  historical.ctx.apiRequest = async url => {
+    assert.equal(url, '/api/production-rain/shift?unit=PST&date=2026-12-09&shift=C');
+    return { ...ctx.launchFixture, unit: 'PST', date: '2026-12-09', shift: 'C', partial_entries: true, locations: [] };
+  };
+  await historical.ctx.openRainLaunch();
+  assert.equal(historical.elements.get('#rain-launch-date').max, '2026-12-10');
+  const sectionInputs = [
+    { dataset: { rainVolume: '1@10/67742', rainSectionLock: '67742', rainOriginalVolume: '4' }, value: '4' },
+    { dataset: { rainVolume: '2@11/67742', rainSectionLock: '67742', rainOriginalVolume: '9' }, value: '9' },
+    { dataset: { rainVolume: '2@10/67743', rainSectionLock: '67743', rainOriginalVolume: '7' }, value: '7' },
+    { dataset: { rainVolume: 'point:1', rainPointValue: '3' }, value: '3' }
+  ];
+  historical.ctx.document.querySelectorAll = selector => selector.includes('[data-rain-volume]') ? sectionInputs : [];
+  assert.deepEqual({ ...historical.ctx.collectRainLaunchVolumes() }, {});
+  sectionInputs[0].value = '0';
+  historical.ctx.onRainLaunchVolumeInput({ target: sectionInputs[0] });
+  assert.deepEqual(sectionInputs.map(input => input.value), ['0', '0', '7', '3']);
+  assert.deepEqual({ ...historical.ctx.collectRainLaunchVolumes() }, { '1@10/67742': 0, '2@11/67742': 0 });
+  assert.match(historical.ctx.rainLaunchRowHtml({
+    key: '3@12/67742', section_lock: '67742', sector: '67742/12', label: 'Frente 3', volume: 8, in_position: true
+  }), /data-rain-section-lock="67742"[^>]*value="0"/);
+
   const pointSetup = context('?unit=NRD', 'NRD', 'NRD', '/producao/cadastros');
   const pointsContext = pointSetup.ctx;
   const pointElement = pointsContext.document.querySelector;

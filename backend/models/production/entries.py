@@ -485,10 +485,10 @@ def _save_my_items(
                              [(group_id, saved_id) for saved_id in item_ids])
         _deactivate_items(conn, list(removed_ids), now)
         if rain_sources:
-            from ..production_rain import record_entry_rain  # import tardio: evita ciclo entre os módulos
-            for entry, source in zip(entries, sectors):
-                if str(source.get("rain", "")).strip():
-                    record_entry_rain(conn, unit, front_id, entry["sector"], entry["section"], source["rain"], user_id, now)
+            from ..production_rain import record_entry_rains  # import tardio: evita ciclo entre os módulos
+            readings = ((front_id, entry["sector"], entry["section"], source["rain"])
+                        for entry, source in zip(entries, sectors) if str(source.get("rain", "")).strip())
+            record_entry_rains(conn, unit, readings, user_id, now)
     result = list_my_items(user_id, unit, entries[0]["work_date"], scope="all", with_orders=False)
     by_id = {item["id"]: item for item in result["items"]}
     return [by_id[saved_id] for saved_id in item_ids]
@@ -615,9 +615,10 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
                 entry["farm"] = (base["description"] if base else "") or ""
             saved_ids.append(_save_my_item(conn, user_id, unit, front_id, front, entry, now, item_id=target_id))
         if rain_rows:
-            from ..production_rain import record_entry_rain  # import tardio: evita ciclo entre os módulos
-            for front_id, entry, source in rain_rows:
-                record_entry_rain(conn, unit, front_id, entry["sector"], entry["section"], source["rain"], user_id, now)
+            from ..production_rain import record_entry_rains  # import tardio: evita ciclo entre os módulos
+            readings = ((front_id, entry["sector"], entry["section"], source["rain"])
+                        for front_id, entry, source in rain_rows)
+            record_entry_rains(conn, unit, readings, user_id, now)
         revisions = {str(item_id): _current_item_revision(conn, unit, item_id, work_date) for item_id in saved_ids}
     return {"saved": len(saved_ids), "removed": len(removed_ids), "item_ids": saved_ids, "revisions": revisions}
 
