@@ -4,15 +4,19 @@ import json
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 from backend import config
 from backend.models import database as db, field_rain, production_rain as rain, storage
 from backend.models.module_access import MODULES
 from backend.models.production import save_items_sheet
+from backend.models.production.entries import ProductionItemConflict
 from backend.models.production_rain_points import list_rain_points, save_rain_point
+from backend.services.operational_shifts import shift_period
 
 BRASILIA = timezone(timedelta(hours=-3))
 NOW = int(datetime(2026, 12, 10, 12, 0, tzinfo=BRASILIA).timestamp())  # 10/12/2026, turno B
@@ -327,6 +331,12 @@ class ProductionRainModelTests(ProductionRainDatabase):
         # Corrigir o turno A depois da troca não inclui o setor 11 no acumulado daquele turno.
         self.launch("PST", previous, "A", {"901@10/67742": 9, "901@11/67742": 9})
 
+        historical_board = rain.production_rain_board("PST", previous, "B", now=NOW)["unit"]
+        historical_report = rain.production_rain_report(previous, "B", now=NOW, units=("PST",))["units"][0]
+        for result in (historical_board, historical_report):
+            self.assertEqual({row["sector"]: row["values"] for row in result["locations"]},
+                             {"67742/10": [9, None], "67742/11": [9, 3]})
+
         for sector, accumulated, previous_turns in (("11", 3, [None, 3, None]), ("10", 9, [9, None, None]),
                                                     ("12", 0, [None, None, None])):
             with self.subTest(sector=sector):
@@ -431,8 +441,14 @@ class ProductionRainModelTests(ProductionRainDatabase):
         from backend.models import production
         index = field_rain.current_shift_index(time.time())
         today, shift = field_rain.shift_from_index(index)
-        add = lambda front_id, sectors, work_date=today: production.save_my_items(
-            self.admin["id"], {"unit_code": "NRD", "service_front_id": front_id, "work_date": work_date, "sectors": sectors})
+        def context():
+            return rain.production_rain_shift_form("NRD")["rain_context"]
+
+        def add(front_id, sectors, work_date=today):
+            return production.save_my_items(self.admin["id"], {
+                "unit_code": "NRD", "service_front_id": front_id, "work_date": work_date,
+                "sectors": sectors, "rain_context": context(),
+            })
         # Em branco: não lança chuva; com valor: grava no turno atual, no setor da frente.
         add(901, [{"sector": "3002", "status": "EM ATIVIDADE", "rain": 6}, {"sector": "3001", "status": "EM ATIVIDADE"}])
         with storage.connection() as conn:
@@ -443,13 +459,13 @@ class ProductionRainModelTests(ProductionRainDatabase):
         self.assertEqual({item["key"]: item["volume"] for item in rain.production_rain_shift_form("NRD")["locations"]},
                          {"901@3001": None, "901@3002": 6.0, "902@3002": 9.0})
         # Planilha ("Adicionar frente"): coluna Chuva opcional por linha, mesma regra.
-        production.save_items_sheet(self.admin["id"], {"unit_code": "NRD", "work_date": today, "rows": [
+        production.save_items_sheet(self.admin["id"], {"unit_code": "NRD", "work_date": today, "rain_context": context(), "rows": [
             {"service_front_id": 903, "sector": "4", "status": "EM ATIVIDADE", "rain": 2.5},
             {"service_front_id": 903, "sector": "3001", "status": "EM ATIVIDADE"}]})
         with storage.connection() as conn:
             self.assertEqual(conn.execute("SELECT volume_mm FROM production_rain_records WHERE location_key='903@4'").fetchone()[0], 2.5)
             self.assertIsNone(conn.execute("SELECT 1 FROM production_rain_records WHERE location_key='903@3001'").fetchone())
-        production.save_items_sheet(self.admin["id"], {"unit_code": "NRD", "work_date": today, "rows": [
+        production.save_items_sheet(self.admin["id"], {"unit_code": "NRD", "work_date": today, "rain_context": context(), "rows": [
             {"service_front_id": 903, "sector": "3002", "status": "EM ATIVIDADE", "rain": 1}]})
         unit = rain.production_rain_board("NRD")["unit"]
         self.assertEqual(sorted(item["volume"] for item in unit["inconsistencies"][0]["items"]), [1, 6, 9])
@@ -464,8 +480,11 @@ class ProductionRainModelTests(ProductionRainDatabase):
         with storage.connection() as conn:
             for front in (901, 902):
                 conn.execute("INSERT INTO production_service_front_units(service_front_id,unit_code) VALUES (?, 'PST')", (front,))
-        add_rows = lambda rows: production.save_items_sheet(
-            self.admin["id"], {"unit_code": "PST", "work_date": today, "rows": rows})
+        def add_rows(rows):
+            return production.save_items_sheet(self.admin["id"], {
+                "unit_code": "PST", "work_date": today, "rows": rows,
+                "rain_context": rain.production_rain_shift_form("PST")["rain_context"],
+            })
         first = {"service_front_id": 901, "sector": "10", "section": "67742", "status": "EM ATIVIDADE", "rain": 8}
         second = {**first, "service_front_id": 902, "sector": "11", "rain": 9}
         with self.assertRaisesRegex(ValueError, "um único volume de chuva para a seção 67742"):
@@ -474,6 +493,7 @@ class ProductionRainModelTests(ProductionRainDatabase):
         add_rows([first, {**second, "rain": 8}])
         production.save_my_items(
             self.admin["id"], {"unit_code": "PST", "service_front_id": 901, "work_date": today,
+                               "rain_context": rain.production_rain_shift_form("PST")["rain_context"],
                                "sectors": [{**first, "rain": 0}]})
         form = rain.production_rain_shift_form("PST", today, shift)
         self.assertEqual({item["key"]: item["volume"] for item in form["locations"]},
@@ -481,6 +501,95 @@ class ProductionRainModelTests(ProductionRainDatabase):
         with storage.connection() as conn:
             self.assertEqual([tuple(row) for row in conn.execute(
                 "SELECT location_key,volume_mm FROM production_rain_records")], [("section:67742", 0)])
+
+    def test_stale_sheet_cannot_replace_popup_rain_or_partially_save_fronts(self):
+        day, shift = field_rain.shift_from_index(field_rain.current_shift_index(NOW))
+        actor = self.admin["id"]
+        row = {"service_front_id": 901, "sector": "3002", "status": "EM ATIVIDADE", "rain": 3}
+        unit = {"unit_code": "NRD", "work_date": day}
+        with patch("backend.models.production.entries.time.time", return_value=NOW):
+            initial = rain.production_rain_shift_form("NRD", day, shift, now=NOW)["rain_context"]
+            first = save_items_sheet(actor, {**unit, "rows": [row], "rain_context": initial})
+            item_id = first["item_ids"][0]
+            old_draft = {**unit, "rows": [{**row, "id": item_id, "observation": "rascunho antigo"},
+                                         {**row, "service_front_id": 902, "rain": 5}],
+                         "expected_revisions": first["revisions"], "rain_context": first["rain_context"]}
+            form = rain.production_rain_shift_form("NRD", day, shift, now=NOW)
+            rain.save_production_rain_shift({"unit": "NRD", "date": day, "shift": shift,
+                                             "revision": form["revision"], "volumes": {"901@3002": 10}}, actor, now=NOW)
+            with self.assertRaisesRegex(ProductionItemConflict, "A chuva ou o turno mudou"):
+                save_items_sheet(actor, old_draft)
+            with storage.connection() as conn:
+                positions = [tuple(entry) for entry in conn.execute(
+                    "SELECT service_front_id, observation FROM production_daily_entries")]
+                self.assertEqual(positions, [(901, "")])
+                self.assertEqual(conn.execute("SELECT volume_mm FROM production_rain_records").fetchone()[0], 10)
+
+            fresh = rain.production_rain_shift_form("NRD", day, shift, now=NOW)["rain_context"]
+            result = save_items_sheet(actor, {**old_draft, "rain_context": fresh})
+            current = rain.production_rain_shift_form("NRD", day, shift, now=NOW)
+            self.assertEqual(result["rain_context"], current["rain_context"])
+            self.assertEqual({item["key"]: item["volume"] for item in current["locations"]},
+                             {"901@3002": 3, "902@3002": 5})
+
+    def test_sheet_snapshot_is_bound_to_unit_date_and_turn_even_without_rain(self):
+        day, tomorrow = "2026-12-10", "2026-12-11"
+        first_a, first_b = (shift_period(day, shift)[0] for shift in ("A", "B"))
+        midnight = shift_period(tomorrow, "A")[0]
+        row = {"service_front_id": 901, "sector": "3002", "status": "EM ATIVIDADE", "rain": 0}
+        cases = (
+            ("troca de turno", "NRD", first_a, "NRD", day, first_b),
+            ("troca de dia", "NRD", midnight - 1, "NRD", tomorrow, midnight),
+            ("troca de unidade", "PPT", first_b, "NRD", day, first_b),
+            ("tela sem revisão", None, first_b, "NRD", day, first_b),
+        )
+        for label, old_unit, old_time, unit, work_date, now in cases:
+            with self.subTest(label=label), patch("backend.models.production.entries.time.time", return_value=now):
+                context = rain.production_rain_shift_form(old_unit, now=old_time)["rain_context"] if old_unit else None
+                with self.assertRaisesRegex(ProductionItemConflict, "A chuva ou o turno mudou"):
+                    save_items_sheet(self.admin["id"], {"unit_code": unit, "work_date": work_date,
+                                                       "rows": [row], "rain_context": context})
+        with storage.connection() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_rain_records").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_daily_entries").fetchone()[0], 0)
+
+    def test_rain_popup_revision_cannot_be_reused_in_another_empty_turn(self):
+        day = "2026-12-10"
+        self.entry("NRD", day, 901, "3002")
+        form_a = rain.production_rain_shift_form("NRD", day, "A", now=NOW)
+        form_b = rain.production_rain_shift_form("NRD", day, "B", now=NOW)
+        self.assertNotEqual(form_a["revision"], form_b["revision"])
+        payload = {"unit": "NRD", "date": day, "shift": "B", "volumes": {"901@3002": 12}}
+        with self.assertRaisesRegex(ValueError, "lançamentos ou setores deste turno mudaram"):
+            rain.save_production_rain_shift({**payload, "revision": form_a["revision"]}, self.admin["id"], now=NOW)
+        self.assertEqual(rain.production_rain_shift_form("NRD", day, "B", now=NOW), form_b)
+        self.assertEqual(rain.save_production_rain_shift(
+            {**payload, "revision": form_b["revision"]}, self.admin["id"], now=NOW)["saved"], 1)
+        self.assertFalse(rain.production_rain_shift_form("NRD", day, "A", now=NOW)["launched"])
+
+    def test_two_simultaneous_sheet_saves_can_use_the_same_rain_snapshot_only_once(self):
+        day, _ = field_rain.shift_from_index(field_rain.current_shift_index(NOW))
+        context = rain.production_rain_shift_form("NRD", now=NOW)["rain_context"]
+        barrier = Barrier(2)
+
+        def save(front_and_volume):
+            front, volume = front_and_volume
+            barrier.wait(timeout=10)
+            try:
+                save_items_sheet(self.admin["id"], {
+                    "unit_code": "NRD", "work_date": day, "rain_context": context,
+                    "rows": [{"service_front_id": front, "sector": "3002", "status": "EM ATIVIDADE", "rain": volume}],
+                })
+                return front, volume
+            except ProductionItemConflict:
+                return None
+
+        with patch("backend.models.production.entries.time.time", return_value=NOW), ThreadPoolExecutor(2) as pool:
+            saved = [result for result in pool.map(save, ((901, 0), (902, 7))) if result is not None]
+        self.assertEqual(len(saved), 1)
+        front, volume = saved[0]
+        form = rain.production_rain_shift_form("NRD", now=NOW)
+        self.assertEqual({item["key"]: item["volume"] for item in form["locations"]}, {f"{front}@3002": volume})
 
     def test_removing_front_filters_its_legacy_entries_only_in_the_selected_unit(self):
         from backend.models import production
@@ -552,6 +661,12 @@ class ProductionRainModelTests(ProductionRainDatabase):
         previous_form = rain.production_rain_shift_form("NRD", previous, "A", now=NOW)
         self.assertEqual({item["key"]: item["volume"] for item in previous_form["locations"]},
                          {**dict.fromkeys(today), "902@3002": 12})
+        historical = rain.production_rain_board("NRD", previous, "B", now=NOW)["unit"]
+        self.assertFalse(historical["off_season"])
+        self.assertEqual([(item["key"], item["in_position"], item["values"]) for item in historical["locations"]],
+                         [("902@3002", False, [12, None])])
+        report = rain.production_rain_report(previous, "B", units=("NRD",), now=NOW)["units"][0]
+        self.assertEqual(next(item["values"] for item in report["locations"] if item["key"] == "902@3002"), [12, None])
         today_form = rain.production_rain_shift_form("NRD", current, "A", now=NOW)
         self.assertEqual({item["key"]: item["volume"] for item in today_form["locations"]}, today)
         board = rain.production_rain_board("NRD", current, "A", now=NOW)["unit"]
@@ -574,8 +689,9 @@ class ProductionRainModelTests(ProductionRainDatabase):
 
         historical = rain.production_rain_board("NRD", previous, "A", now=NOW)["unit"]
         self.assertTrue(historical["position_date_only"])
-        self.assertEqual([(item["key"], item["label"], item["group"], item["values"]) for item in historical["locations"]],
-                         [("901@3001", "Preparo de solo", 900, [8])])
+        self.assertEqual({item["key"]: (item["label"], item["group"], item["in_position"], item["values"])
+                          for item in historical["locations"]},
+                         {"901@3001": ("Preparo de solo", 900, True, [8]), "902@3002": ("Cobrição", 900, False, [12])})
         selected_today = rain.production_rain_board("NRD", today, "A", now=NOW)["unit"]
         self.assertEqual({item["key"] for item in selected_today["locations"]}, {"901@3002", "902@3002"})
         no_position = rain.production_rain_board("NRD", "2026-12-07", "A", now=NOW)["unit"]
@@ -642,14 +758,51 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         result["body"] = b"".join(self.application(environ, start_response)).decode("utf-8")
         return result
 
-    def production_user(self, name, rain_access, units=("NRD",)):
+    def production_user(self, name, rain_access, units=("NRD",), *, fill=False):
         modules = {spec["key"]: {"view": False, "edit": False} for spec in MODULES}
         modules["production_fronts"] = {"view": True, "edit": False}
         modules["production_catalog"] = {"view": True, "edit": False}
         modules["production_rain"] = rain_access
-        production = {"enabled": True, "permissions": {"fill": False, "configure": False},
-                      "unit_permissions": {unit: {"view": True, "fill": False, "summary": False} for unit in units}}
+        production = {"enabled": True, "permissions": {"fill": fill, "configure": False},
+                      "unit_permissions": {unit: {"view": True, "fill": fill, "summary": False} for unit in units}}
         return db.create_user(name, "Strong-password-42", role="analyst", module_access=modules, production_access=production)
+
+    def test_rain_permission_applies_to_both_front_forms_and_preserves_ordinary_writes(self):
+        day, letter = field_rain.shift_from_index(field_rain.current_shift_index())
+        context = rain.production_rain_shift_form("NRD")["rain_context"]
+        row = {"service_front_id": 901, "sector": "3002", "status": "EM ATIVIDADE", "rain": 4}
+        sheet = "/api/production/my-items/sheet"
+        batch = "/api/production/my-items/batch"
+        unit = {"unit_code": "NRD", "work_date": day, "rain_context": context}
+        for can_view in (False, True):
+            with self.subTest(rain_view=can_view):
+                analyst = self.production_user(f"Analista teste {can_view}", {"view": can_view, "edit": False}, fill=True)
+                page = self.request("/producao", user=analyst, query="unit=NRD")
+                self.assertEqual(page["status"], 200)
+                self.assertNotIn("production-sheet-rain-col", page["body"])
+                self.assertNotIn('data-sector-field="rain"', page["body"])
+                self.assertEqual(self.request(sheet, user=analyst, method="POST", body={**unit, "rows": [row]})["status"], 403)
+                self.assertEqual(self.request(batch, user=analyst, method="POST",
+                                              body={**unit, "service_front_id": 901, "sectors": [row]})["status"], 403)
+                with storage.connection() as conn:
+                    self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_daily_entries").fetchone()[0], 0)
+                    self.assertEqual(conn.execute("SELECT COUNT(*) FROM production_rain_records").fetchone()[0], 0)
+
+        ordinary = self.request(sheet, user=analyst, method="POST",
+                                body={**unit, "rows": [{**row, "rain": "", "observation": "Anotação operacional"}]})
+        self.assertEqual(ordinary["status"], 200, ordinary["body"])
+        editor = self.production_user("Editor das duas áreas", {"view": True, "edit": True}, fill=True)
+        page = self.request("/producao", user=editor, query="unit=NRD")
+        self.assertIn('data-can-launch-rain="true"', page["body"])
+        self.assertIn("production-sheet-rain-col", page["body"])
+        self.assertIn('data-sector-field="rain"', page["body"])
+        saved = self.request(batch, user=editor, method="POST", body={**unit, "service_front_id": 901, "sectors": [row]})
+        self.assertEqual(saved["status"], 201, saved["body"])
+        blind = self.request("/api/production-rain/shift", user=editor, method="PUT",
+                             body={"unit": "NRD", "date": day, "shift": letter, "volumes": {"901@3002": 8}})
+        self.assertEqual(blind["status"], 400)
+        with storage.connection() as conn:
+            self.assertEqual(conn.execute("SELECT volume_mm FROM production_rain_records").fetchone()[0], 4)
 
     def test_menu_page_permissions_and_units(self):
         self.entry("NRD", "2026-12-10", 902, "3002")

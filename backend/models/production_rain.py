@@ -29,7 +29,9 @@ from .field_rain import (
     RainScope,
     SECTION_UNITS,
     _clean_sector,
+    _rain_measurement_context,
     _section_reading_key,
+    _shift_records,
     _write_rain_measurements,
     field_rain_board,
     field_rain_report,
@@ -38,6 +40,7 @@ from .field_rain import (
     shift_from_index,
     shift_index,
 )
+from .module_access import module_access_from_conn
 from ..services.front_identifiers import natural_key
 from .production_rain_points import rain_point_locations
 
@@ -65,7 +68,6 @@ class ProductionRainScope(RainScope):
     source_phrase: str = "nos lançamentos de Frentes e serviços"
     empty_error: str = "não tem frentes lançadas em Frentes e serviços nos últimos 3 dias."
     show_removed: bool = False
-    reference_uses_daily_position: bool = True
     partial_entries: bool = True
 
     def display_area(self, unit: str, area: str) -> str:
@@ -149,7 +151,8 @@ class ProductionRainScope(RainScope):
         return areas
 
     def locations(self, conn, unit: str, reference: int, *,
-                  history_before: int | None = None, exact_date: bool = False) -> list[dict[str, Any]]:
+                  history_before: int | None = None, exact_date: bool = False,
+                  include_earlier_shifts: bool = False) -> list[dict[str, Any]]:
         """Posição do dia ou a mais recente em 3 dias; em dia anterior, inclui os vínculos da época."""
         reference_date, letter = shift_from_index(reference)
         historical_day = history_before is not None and reference_date < shift_from_index(history_before)[0]
@@ -199,16 +202,16 @@ class ProductionRainScope(RainScope):
             locations.setdefault(key, {"key": key, "label": str(label or "").strip(), "sector": sector,
                                        "status": {"label": status, "group": row["style_key"] or "waiting"} if status else None,
                                        **({"reference_group": row["group_name"]} if exact_date else {})})
-        if historical_day and not exact_date:
-            # Uma correção de posição no próprio dia pode ter substituído o setor do lançamento diário.
-            # Mantém editáveis os setores que já tinham chuva naquele turno.
+        if historical_day:
+            # O quadro e a emissão mostram o dia até a referência. O popup edita só um turno.
+            operator = "<=" if include_earlier_shifts else "="
             recorded_areas = {}
             for row in conn.execute(
-                """SELECT location_key FROM production_rain_records
-                   WHERE unit_code = ? AND work_date = ? AND shift = ?
+                f"""SELECT location_key FROM production_rain_records
+                   WHERE unit_code = ? AND work_date = ? AND shift {operator} ?
                    UNION
                    SELECT location_key FROM production_rain_section_locations
-                   WHERE unit_code = ? AND work_date = ? AND shift = ?""",
+                   WHERE unit_code = ? AND work_date = ? AND shift {operator} ?""",
                 (unit, reference_date, letter) * 2,
             ):
                 key = row["location_key"]
@@ -255,10 +258,21 @@ class ProductionRainScope(RainScope):
 PRODUCTION_RAIN_SCOPE = ProductionRainScope()
 
 
-def record_entry_rains(conn, unit: str, readings, user_id: int, now: int) -> None:
-    """Chuva opcional informada ao adicionar frentes, no turno atual."""
+def record_entry_rains(conn, unit: str, readings, user_id: int, now: int, *,
+                       role: str, rain_context: Any) -> dict[str, str]:
+    """Grava chuva da planilha ou da frente na mesma transação do apontamento."""
+    from .production.entries import ProductionItemConflict
+
+    modules = module_access_from_conn(conn, user_id, role=role, schema="auth.")
+    if not modules["production_rain"]["edit"]:
+        raise PermissionError("Sua conta não tem permissão para lançar chuva na Produção Agrícola.")
     index = current_shift_index(now)
     day, letter = shift_from_index(index)
+    recorded = _shift_records(conn, PRODUCTION_RAIN_SCOPE, unit, day, letter)
+    if rain_context != _rain_measurement_context(unit, day, letter, recorded):
+        raise ProductionItemConflict("A chuva ou o turno mudou desde que a tela foi aberta. "
+                                     "Confira a medição em Lançar chuva antes de salvar.")
+
     rows = []
     for front_id, sector, section, volume in readings:
         section = str(section or "").strip() if unit in SECTION_UNITS else ""
@@ -269,6 +283,8 @@ def record_entry_rains(conn, unit: str, readings, user_id: int, now: int) -> Non
         rows.append((unit, day, letter, f"{front_id}@{area}", area, _volume(volume, f"setor {label}"), user_id, now))
     locations = PRODUCTION_RAIN_SCOPE.locations(conn, unit, index) if unit in SECTION_UNITS else ()
     PRODUCTION_RAIN_SCOPE.write_measurements(conn, unit, rows, locations)
+    saved = _shift_records(conn, PRODUCTION_RAIN_SCOPE, unit, day, letter)
+    return _rain_measurement_context(unit, day, letter, saved)
 
 
 def production_rain_board(unit: Any, work_date: Any = None, shift: Any = None, *, now=None) -> dict[str, Any]:

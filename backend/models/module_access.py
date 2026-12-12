@@ -157,11 +157,11 @@ def write_module_access(conn, user_id: int, permissions: dict, *, now: int | Non
     )
 
 
-def module_access_from_conn(conn, user_id: int, *, role: str) -> dict[str, dict[str, bool]]:
+def module_access_from_conn(conn, user_id: int, *, role: str, schema: str = "") -> dict[str, dict[str, bool]]:
     if role == "admin":
         return {key: {"view": True, "edit": spec["edit"]} for key, spec in MODULE_BY_KEY.items()}
     rows = {row["module_key"]: row for row in conn.execute(
-        "SELECT module_key,can_view,can_fill FROM user_module_permissions WHERE user_id=?", (user_id,)
+        f"SELECT module_key,can_view,can_fill FROM {schema}user_module_permissions WHERE user_id=?", (user_id,)
     )}
     result = {}
     for key, spec in MODULE_BY_KEY.items():

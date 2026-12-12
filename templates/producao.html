@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% set can_configure_points = page == 'production_catalog' and 'production_rain' in production_areas and user.module_access.production_rain.edit and (user.role == 'admin' or user.production_access.permissions.configure) %}
+{% set can_launch_rain = 'production_rain' in production_areas and user.module_access.production_rain.edit %}
+{% set can_configure_points = page == 'production_catalog' and can_launch_rain and (user.role == 'admin' or user.production_access.permissions.configure) %}
 {% block title %}{% if page == 'production_fert' %}Fertirrigação{% elif page == 'service_orders' %}Ordem de serviço{% elif page == 'production_queries' %}Consultas SQL{% elif page == 'production_catalog' %}Cadastros{% else %}Produção Agrícola{% endif %} · Posição de Campo{% endblock %}
 {% block styles %}
   <link rel="stylesheet" href="/css/pages/producao.css?v={{ asset_version }}-compact-sectors" />
@@ -7,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-<section class="production-page" aria-labelledby="production-title">
+<section class="production-page" aria-labelledby="production-title" data-can-launch-rain="{{ 'true' if can_launch_rain else 'false' }}">
   <header class="module-standard-header production-page-header">
     <div>
       <span class="production-kicker">{% if page in ('service_orders', 'production_queries', 'production_catalog', 'production_fert') %}Produção Agrícola{% else %}Atualização operacional{% endif %}</span>
@@ -562,7 +563,7 @@
                 <th scope="col" class="production-sheet-status-col">Status</th>
                 <th scope="col" class="production-sheet-operation-col">Operação</th>
                 <th scope="col">Observação</th>
-                <th scope="col" class="production-sheet-rain-col" title="Opcional: chuva do setor no turno atual (Chuva da Produção)">Chuva (mm)</th>
+                {% if can_launch_rain %}<th scope="col" class="production-sheet-rain-col" title="Opcional: chuva do setor no turno atual (Chuva da Produção)">Chuva (mm)</th>{% endif %}
                 <th scope="col" class="production-sheet-actions-col">Ações</th>
               </tr>
             </thead>
@@ -690,10 +691,12 @@
                   <input id="production-farm-input" data-sector-field="farm" type="text" maxlength="160" autocomplete="off" placeholder="Nome da fazenda" />
                 </label>
               </div>
+              {% if can_launch_rain %}
               <label class="field production-rain-field" for="production-rain-input" title="Opcional: grava a chuva do setor no turno atual (Chuva da Produção)">
                 <span>Chuva no turno atual (mm)</span>
                 <input id="production-rain-input" data-sector-field="rain" type="text" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Opcional" />
               </label>
+              {% endif %}
               <div class="field production-entry-operations-field">
                 <span>Operações do setor</span>
                 <div class="production-sheet-operations" data-entry-operation-inputs></div>

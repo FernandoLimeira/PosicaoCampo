@@ -7,6 +7,8 @@ let productionSheetRows = [];
 let productionSheetSequence = 0;
 let productionSheetUnit = '';
 let productionSheetSaving = '';
+let productionSheetRainContext = null;
+let productionSheetRainReady = false;
 let productionSheetSectorBase = []; // setores cadastrados: { sector, section, farm }
 let productionSheetSections = new Map();
 
@@ -127,8 +129,8 @@ function sheetRowHtml(row) {
         title="Adicionar outra operação neste setor" aria-label="Adicionar operação" ${saving || row.operations.length >= 10 ? 'disabled' : ''}>+</button>`}
     </div></td>
     <td><textarea data-sheet-field="observation" rows="2" maxlength="2000" aria-label="Observação" ${disabled}>${escapeHtml(row.observation)}</textarea></td>
-    <td><input data-sheet-field="rain" value="${escapeHtml(row.rain || '')}" maxlength="6" inputmode="decimal"
-      autocomplete="off" placeholder="Opcional" title="Chuva do setor no turno atual (mm). Em branco não lança." aria-label="Chuva no turno atual (mm)" ${disabled} /></td>
+    ${canLaunchProductionRain() ? `<td><input data-sheet-field="rain" value="${escapeHtml(row.rain || '')}" maxlength="6" inputmode="decimal"
+      autocomplete="off" placeholder="Opcional" title="Chuva do setor no turno atual (mm). Em branco não lança." aria-label="Chuva no turno atual (mm)" ${productionSheetRainReady ? disabled : 'disabled'} /></td>` : ''}
     <td>${row.removed
       ? '<button class="production-sheet-undo" type="button" data-sheet-action="undo">Desfazer</button>'
       : `<div class="production-sheet-row-actions">
@@ -226,6 +228,17 @@ async function openProductionSheet() {
     productionSheetSections = new Map();
   }
   productionSheetUnit = unit;
+  const rainContextRequest = loadProductionRainContext(unit);
+  productionSheetRainContext = rainContextRequest;
+  productionSheetRainReady = false;
+  rainContextRequest.then(context => {
+    if (!context || productionSheetRainContext !== rainContextRequest) return;
+    productionSheetRainReady = true;
+    for (const input of document.querySelectorAll('#production-sheet-rows [data-sheet-field="rain"]')) {
+      const row = findSheetRow(input);
+      input.disabled = !row || row.removed || productionSheetSaving === row.key;
+    }
+  });
   const label = document.querySelector('#production-sheet-unit');
   if (label) label.textContent = productionUnitLabel(unit).toLocaleUpperCase('pt-BR');
   productionSheetRows = visibleProductionItems().map(sheetRowFromItem);
@@ -329,11 +342,15 @@ async function saveProductionSheet(row = null) {
   if (originalRow) originalRow.outerHTML = sheetRowHtml(row);
   updateProductionSheetStatus();
   try {
+    const rainContextRequest = productionSheetRainContext;
+    const rainContext = pending.some(item => String(item.rain || '').trim())
+      ? await requireProductionRainContext(rainContextRequest) : null;
     const result = await apiRequest('/api/production/my-items/sheet', {
       method: 'POST',
       body: JSON.stringify({
         unit_code: unit, work_date: saoPauloIsoDate(), removed,
         expected_revisions: productionItemRevisions(productionSheetRows),
+        ...(rainContext ? { rain_context: rainContext } : {}),
         rows: pending.map(item => {
           const entry = original.get(item.id) || {};
           const sameLocation = item.id && entry.sector === item.sector.trim() && (entry.section || '') === item.section.trim();
@@ -348,6 +365,9 @@ async function saveProductionSheet(row = null) {
         })
       })
     });
+    if (result.rain_context && productionSheetRainContext === rainContextRequest) {
+      productionSheetRainContext = Promise.resolve(result.rain_context);
+    }
     if (row) {
       const id = result.item_ids[0];
       markProductionSheetRowSaved(row, id, result.revisions?.[id]);

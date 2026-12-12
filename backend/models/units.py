@@ -333,18 +333,26 @@ def list_unit_versions() -> dict[str, Any]:
     return {"meta": {row["code"]: {"version": int(row["version"] or 1)} for row in rows}}
 
 
+def _unit_position_snapshot(conn: sqlite3.Connection, unit_code: str, cutoff: int, *,
+                            since: int | None = None) -> sqlite3.Row | None:
+    """Última versão da unidade no intervalo entre o início e o corte exclusivo."""
+    return conn.execute(
+        """SELECT saved.*,users.name AS updated_by_name FROM (
+             SELECT data_json,version,updated_at,updated_by FROM units
+             WHERE code=?1 AND updated_at<?2 AND (?3 IS NULL OR updated_at>=?3)
+             UNION ALL
+             SELECT after_json,version,created_at,user_id FROM unit_history
+             WHERE unit_code=?1 AND created_at<?2 AND (?3 IS NULL OR created_at>=?3)
+           ) saved LEFT JOIN auth.users users ON users.id=saved.updated_by
+           ORDER BY saved.updated_at DESC,saved.version DESC LIMIT 1""",
+        (unit_code, cutoff, since),
+    ).fetchone()
+
+
 def unit_position_before(unit_code: str, cutoff: int, *, include_statuses: bool = False) -> dict[str, Any] | None:
     """Última posição registrada antes do início da hora seguinte ao fechamento."""
     with connection() as conn:
-        row = conn.execute(
-            """SELECT saved.*,users.name AS updated_by_name FROM (
-                 SELECT data_json,version,updated_at,updated_by FROM units WHERE code=?1 AND updated_at<?2
-                 UNION ALL
-                 SELECT after_json,version,created_at,user_id FROM unit_history WHERE unit_code=?1 AND created_at<?2
-               ) saved LEFT JOIN auth.users users ON users.id=saved.updated_by
-               ORDER BY saved.updated_at DESC,saved.version DESC LIMIT 1""",
-            (unit_code, cutoff),
-        ).fetchone()
+        row = _unit_position_snapshot(conn, unit_code, cutoff)
         statuses = list(custom_field_statuses(conn).values()) if row and include_statuses else None
     unit = _decode_unit(row) if row else None
     if not unit:

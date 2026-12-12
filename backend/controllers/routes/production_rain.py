@@ -65,6 +65,8 @@ def handle(req):
         def save():
             payload = req.body()
             _check_unit(user, payload.get("unit"))
+            if payload.get("volumes") and not payload.get("revision"):
+                raise ValueError("Reabra Lançar chuva para conferir a medição atual antes de salvar.")
             return req.json(HTTPStatus.OK, save_production_rain_shift(payload, user["id"]))
         return req.guarded(save, bad_request=ValueError)
 

@@ -41,6 +41,27 @@ function canFillProduction() {
   return Boolean(productionAccess?.unit_permissions?.[currentProductionUnit()]?.fill ?? productionAccess?.permissions?.fill);
 }
 
+function canLaunchProductionRain() {
+  return document.querySelector('.production-page')?.dataset?.canLaunchRain === 'true';
+}
+
+async function loadProductionRainContext(unit) {
+  if (!canLaunchProductionRain()) return null;
+  try {
+    const data = await apiRequest(`/api/production-rain/shift?${new URLSearchParams({ unit })}`);
+    return data.rain_context?.unit === unit ? data.rain_context : null;
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+async function requireProductionRainContext(request) {
+  const context = await request;
+  if (!context) throw new Error('Reabra a tela para conferir a chuva do turno antes de salvar.');
+  return context;
+}
+
 function canConfigureProduction() {
   return Boolean(productionAccess?.permissions?.configure && (productionAccess.areas?.includes('production_catalog') ?? true));
 }

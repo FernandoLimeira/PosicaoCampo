@@ -419,7 +419,7 @@ def _save_my_items(
         raise ValueError("A chuva só pode ser lançada na frente do dia do turno atual.")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        _require_access(conn, user_id, permission="fill", unit=unit)
+        access = _require_access(conn, user_id, permission="fill", unit=unit)
         validate_actor(conn, user_id)
         front = _catalog_front_for_unit(conn, front_id, unit, allow_inactive=item_id is not None and len(entries) == 1)
         section_options = _sector_options_by_code(conn, (entry["sector"] for entry in entries)) if unit not in MS_UNIT_CODES else {}
@@ -488,7 +488,8 @@ def _save_my_items(
             from ..production_rain import record_entry_rains  # import tardio: evita ciclo entre os módulos
             readings = ((front_id, entry["sector"], entry["section"], source["rain"])
                         for entry, source in zip(entries, sectors) if str(source.get("rain", "")).strip())
-            record_entry_rains(conn, unit, readings, user_id, now)
+            record_entry_rains(conn, unit, readings, user_id, now,
+                               role=access["role"], rain_context=payload.get("rain_context"))
     result = list_my_items(user_id, unit, entries[0]["work_date"], scope="all", with_orders=False)
     by_id = {item["id"]: item for item in result["items"]}
     return [by_id[saved_id] for saved_id in item_ids]
@@ -573,9 +574,10 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
     if rain_rows and work_date != _current_shift_date(now):
         raise ValueError("A chuva só pode ser lançada nas frentes do dia do turno atual.")
     saved_ids = []
+    rain_context = None
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        _require_access(conn, user_id, permission="fill", unit=unit)
+        access = _require_access(conn, user_id, permission="fill", unit=unit)
         validate_actor(conn, user_id)
         section_options = _sector_options_by_code(conn, (entry["sector"] for _, _, _, entry, _ in prepared)) if unit not in MS_UNIT_CODES else {}
         for item_id in removed_ids:
@@ -618,9 +620,11 @@ def save_items_sheet(user_id: int, payload: Any) -> dict[str, Any]:
             from ..production_rain import record_entry_rains  # import tardio: evita ciclo entre os módulos
             readings = ((front_id, entry["sector"], entry["section"], source["rain"])
                         for front_id, entry, source in rain_rows)
-            record_entry_rains(conn, unit, readings, user_id, now)
+            rain_context = record_entry_rains(conn, unit, readings, user_id, now,
+                                              role=access["role"], rain_context=payload.get("rain_context"))
         revisions = {str(item_id): _current_item_revision(conn, unit, item_id, work_date) for item_id in saved_ids}
-    return {"saved": len(saved_ids), "removed": len(removed_ids), "item_ids": saved_ids, "revisions": revisions}
+    return {"saved": len(saved_ids), "removed": len(removed_ids), "item_ids": saved_ids, "revisions": revisions,
+            **({"rain_context": rain_context} if rain_context is not None else {})}
 
 
 def _save_my_item(

@@ -336,10 +336,8 @@ function renderRainPage(fullData) {
   renderRainSectionAlert('#rain-section-alert', data.unit.off_season ? [] : data.unit.missing_sections);
   const warnings = data.unit.inconsistencies || [];
   const visibleKeys = new Set(data.unit.locations.map(location => location.key));
-  const referenceWarnings = IS_PRODUCTION_RAIN
-    ? warnings.filter(item => item.date === data.reference.date && item.shift === data.reference.shift
-        && (!item.location_keys || item.location_keys.some(key => visibleKeys.has(key))))
-    : warnings;
+  const referenceWarnings = warnings.filter(item => item.date === data.reference.date && item.shift === data.reference.shift
+    && (!item.location_keys || item.location_keys.some(key => visibleKeys.has(key))));
   renderRainInconsistencyAlert('#rain-inconsistency-alert', data.unit.off_season ? [] : referenceWarnings);
   renderRainSummary(data);
   renderRainBoard(data);
@@ -452,6 +450,7 @@ function rainDayShiftClass(group, shift) {
 function rainLocationRowHtml(location, groups, referenceColumn) {
   const classes = ['rain-row', location.is_mill ? 'rain-row-mill' : '', location.in_position ? '' : 'rain-row-removed']
     .filter(Boolean).join(' ');
+  const removedTag = IS_PRODUCTION_RAIN ? 'Chuva registrada fora da posição do dia' : RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo';
   const values = location.window_values || [];
   const shifts = rainRenderedBoard?.window?.shifts || [];
   const cells = groups.map(group => (rainExpandedDays.has(group.date)
@@ -464,7 +463,7 @@ function rainLocationRowHtml(location, groups, referenceColumn) {
       <th scope="row" class="rain-location">
         <div class="rain-location-name">${rainStatusDot(location)}<strong>${escapeHtml(location.label)}</strong></div>
         ${location.farm || location.is_mill || location.point_type || !location.sector ? `<small>${escapeHtml([location.point_type, location.farm].filter(Boolean).join(' · ') || '–')}</small>` : '<small class="rain-no-farm">Sem cadastro na Base de Setores</small>'}
-        ${location.in_position ? '' : `<em class="rain-tag">${escapeHtml(RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo')}</em>`}
+        ${location.in_position ? '' : `<em class="rain-tag">${escapeHtml(removedTag)}</em>`}
       </th>
       <td class="rain-sector">${escapeHtml(rainAreaText(location.sector) || '–')}</td>
       ${cells}
@@ -589,7 +588,7 @@ async function openRainLaunch() {
   rainLaunchGroup = rainSelectedGroup;
   openModal('rain-launch-modal');
   const reference = rainSelectedReference;
-  if (IS_PRODUCTION_RAIN && reference) {
+  if (reference) {
     dateInput.max = rainBoardData?.current?.date || dateInput.max || '';
     dateInput.value = reference.date;
     shiftSelect.value = reference.shift;
@@ -668,7 +667,8 @@ function rainLaunchRowHtml(location, omitted = false) {
       <th scope="row">
         <strong>${escapeHtml(location.label)}</strong>
         ${location.point_type ? `<small class="rain-tag">${escapeHtml(location.point_type)}</small>` : ''}
-        ${location.in_position ? '' : `<em class="rain-tag">${escapeHtml(RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo')}</em>`}
+        ${location.recorded_position && !IS_PRODUCTION_RAIN ? '<em class="rain-tag">Setor do lançamento</em>'
+          : location.in_position ? '' : `<em class="rain-tag">${escapeHtml(RAIN_PAGE_CONFIG.rainRemovedTag || 'Fora da Posição de Campo')}</em>`}
       </th>
       <td>${sector}</td>
       <td>${location.farm || location.is_mill || location.point_type || location.unavailable || !location.sector ? escapeHtml(location.farm || '–') : '<span class="rain-no-farm">Sem cadastro</span>'}</td>

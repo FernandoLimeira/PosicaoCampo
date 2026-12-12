@@ -762,6 +762,38 @@ function sectorRow(sector, operation = '') {
   await context.openProductionSheet();
   assert.equal(element('#production-sheet-group').value, '2');
   assert.equal(element('#production-sheet-front').value, '');
+  assert.doesNotMatch(context.sheetRowHtml(targetRow), /data-sheet-field="rain"/);
+
+  // O campo de chuva só abre para edição depois que a planilha recebe a referência do turno.
+  element('.production-page').dataset = { canLaunchRain: 'true' };
+  let loadRain;
+  let rainVersion = 0;
+  const rainRequests = [];
+  const rainfallContext = { unit: 'NRD', date: '2026-12-12', shift: 'B', revision: 'chuva-aberta' };
+  context.apiRequest = async (url, options) => {
+    if (url === '/api/production-rain/shift?unit=NRD') return new Promise(resolve => { loadRain = resolve; });
+    if (url !== '/api/production/my-items/sheet') return { items: [] };
+    const body = JSON.parse(options.body);
+    rainRequests.push(body);
+    const id = body.rows[0].id || 480;
+    return { saved: 1, item_ids: [id], rain_context: { ...rainfallContext, revision: `chuva-${++rainVersion}` } };
+  };
+  await context.openProductionSheet();
+  const rainRow = vm.runInContext('productionSheetRows[0]', context);
+  assert.match(context.sheetRowHtml(rainRow), /data-sheet-field="rain"[^>]*disabled/);
+  loadRain({ rain_context: rainfallContext });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.doesNotMatch(context.sheetRowHtml(rainRow), /data-sheet-field="rain"[^>]*disabled/);
+  rainRow.sector ||= '44';
+  rainRow.rain = '0';
+  await context.saveProductionSheet(rainRow);
+  assert.equal(rainRequests[0].rows[0].rain, 0);
+  assert.deepEqual(rainRequests[0].rain_context, rainfallContext);
+  rainRow.rain = '2,5';
+  await context.saveProductionSheet(rainRow);
+  assert.equal(rainRequests[1].rows[0].rain, 2.5);
+  assert.equal(rainRequests[1].rain_context.revision, 'chuva-1');
+  element('.production-page').dataset.canLaunchRain = 'false';
   vm.runInContext("productionSheetUnit = 'RBR'; productionSheetSectorBase = [{ section: '10', sector: '44' }]", context);
   const typedSector = { ...targetRow, id: null, section: '10', sector: '99' };
   assert.match(context.sheetRowHtml(typedSector), /data-sheet-field="section"[^>]*\brequired\b/);

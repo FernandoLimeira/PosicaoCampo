@@ -6,6 +6,7 @@ const productionSectorOptions = new WeakMap();
 let productionSectorSequence = 0;
 let productionOriginalSectorRow = null;
 let productionEntryRevisions = {};
+let productionEntryRainContext = null;
 const productionRemovedSectorIds = new Set();
 
 function renderEntryOperations(row, operations = ['']) {
@@ -439,6 +440,19 @@ function clearEntryForm(defaultUnit = selectedNavbarProductionUnit()) {
   if (itemInput) itemInput.value = '';
   document.querySelector('#production-work-date').value = saoPauloIsoDate();
   setProductionEntryUnit(defaultUnit);
+  if (canLaunchProductionRain()) {
+    const request = loadProductionRainContext(defaultUnit);
+    productionEntryRainContext = request;
+    const rainField = first && productionSectorField(first, 'rain');
+    if (rainField) rainField.disabled = true;
+    request.then(context => {
+      if (productionEntryRainContext !== request) return;
+      for (const row of productionSectorRows()) {
+        const field = productionSectorField(row, 'rain');
+        if (field) field.disabled = !context;
+      }
+    });
+  }
   applyProductionLocationMode();
   renderEntryGroups();
   setSelectedStatus(defaultStatusCode());
@@ -537,10 +551,14 @@ async function submitProductionEntry(event) {
     expected_revisions: productionEntryRevisions
   };
   let sectors;
+  const rainContextRequest = productionEntryRainContext;
   if (submit) submit.disabled = true;
   try {
     await Promise.allSettled(productionSectorRows().map(row => productionSectorOptions.get(row)?.promise));
     sectors = collectProductionSectors();
+    if (sectors.some(sector => sector.rain !== undefined)) {
+      payload.rain_context = await requireProductionRainContext(rainContextRequest);
+    }
   } catch (error) {
     if (submit) submit.disabled = false;
     showToast(error.message, true);

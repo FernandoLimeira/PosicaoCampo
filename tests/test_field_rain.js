@@ -125,6 +125,25 @@ async function main() {
   ctx.onRainReferenceChange();
   assert.equal(pending.at(-1).url, '/api/field-rain?unit=PPT&date=2026-11-21&shift=A');
 
+  // CTT mantém o turno explicitamente selecionado e avisa somente sobre essa referência.
+  ctx.openModal = () => {};
+  ctx.apiRequest = async url => {
+    assert.equal(url, '/api/field-rain/shift?unit=PPT&date=2026-11-21&shift=A');
+    return { ...shift('2026-11-21', 'A'), unit: 'PPT', locations: [
+      { ...PPT.locations[1], volume: 7, recorded_position: true }
+    ] };
+  };
+  await ctx.openRainLaunch();
+  assert.match(elements.get('#rain-launch-rows').innerHTML, /Setor do lançamento/);
+  const oldIssue = { ...shift('2026-12-10', 'A'), sector: '1535', items: [{ label: 'Frente 04', volume: 7 }] };
+  const currentIssue = { ...shift('2026-12-10', 'B'), sector: '3', items: [{ label: 'Frente 05', volume: 9 }] };
+  const cttAlert = elements.get('#rain-inconsistency-alert');
+  ctx.renderRainPage({ ...BOARD, unit: { ...PPT, inconsistencies: [oldIssue] } });
+  assert.equal(cttAlert.hidden, true);
+  ctx.renderRainPage({ ...BOARD, unit: { ...PPT, inconsistencies: [oldIssue, currentIssue] } });
+  assert.match(cttAlert.innerHTML, /10\/12 TB/);
+  assert.doesNotMatch(cttAlert.innerHTML, /10\/12 TA/);
+
   // Popup: só o volume é enviado; em branco = 0; vírgula decimal; limites conferidos antes do servidor.
   const inputs = [['USINA', '6,5'], ['4', ''], ['5', '12']].map(([key, value]) => ({
     value, dataset: { rainVolume: key, rainLabel: `Local ${key}` }, focus() {}
@@ -250,9 +269,10 @@ async function main() {
     { ...PPT.locations[1], key: '1@12', label: 'Preparo 01', sector: '12' },
     { ...PPT.locations[2], key: '2@12', label: 'Tratos 02', sector: '12' },
     { ...PPT.locations[3], key: '3@12', label: 'Frente sem medição própria', sector: '12' },
-    { ...PPT.locations[2], key: '2@13', label: 'Tratos 02 em outro setor', sector: '13' }
+    { ...PPT.locations[2], key: '2@13', label: 'Tratos 02 em outro setor', sector: '13', in_position: false }
   ], inconsistencies: turnIssues } };
   launchUnit.ctx.renderRainPage(turnBoard);
+  assert.match(launchUnit.elements.get('#rain-board').innerHTML, /Chuva registrada fora da posição do dia/);
   const turnAlert = launchUnit.elements.get('#rain-inconsistency-alert');
   assert.equal(turnAlert.hidden, true); // A referência é TB e as divergências são de outros turnos.
   const markedTurns = () => [...launchUnit.elements.get('#rain-board').innerHTML.matchAll(

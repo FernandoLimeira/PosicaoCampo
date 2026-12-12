@@ -12,8 +12,9 @@ Regras do informativo (modelo "Informativo de chuva" do CTT):
   C). O dia atual não entra: com referência em 10/12 TB, soma 07/12, 08/12 e 09/12; o dia 10
   entra no dia seguinte. As colunas do informativo são os turnos do dia atual até o turno
   de referência (A: só TA; B: TA e TB; C: TA, TB e TC), com o turno de referência destacado.
-  A tela e o informativo usam a medição própria da frente no setor atual. Na falta dela, usam a
+  A tela e o informativo usam a medição própria da frente no setor exibido. Na falta dela, usam a
   referência do setor quando as medições do turno concordam. O setor antigo fica no histórico.
+- O filtro de referência do quadro usa a posição registrada no dia escolhido.
 - Unidade sem frentes na Posição de Campo está em entressafra.
 - Volumes diferentes no mesmo setor e turno geram um aviso de conferência.
 - O mesmo motor atende a Chuva da Produção Agrícola (``models/production_rain.py``): muda só a
@@ -37,9 +38,10 @@ from .constants import ALLOWED_UNIT_CODES, SECTION_POLE_UNITS, UNIT_DEFINITIONS
 from .field_statuses import custom_field_statuses
 from .sectors import _normalize_sector_code
 from .storage import connection, validate_actor
+from .units import _decode_unit, _unit_position_snapshot
 from ..services.field_status import field_status
 from ..services.front_identifiers import natural_key, position_front_key, position_front_sort_key
-from ..services.operational_shifts import shift_at
+from ..services.operational_shifts import shift_at, shift_period
 
 SHIFTS = ("A", "B", "C")
 ACCUMULATION_DAYS = 3  # Dias completos anteriores ao dia de referência.
@@ -201,21 +203,23 @@ class RainScope:
     # Locais que saíram (CTT: frente fora da Posição de Campo) continuam no quadro e no lançamento.
     # Produção: frente removida de Frentes e serviços some da chuva; os lançamentos ficam na base.
     show_removed: bool = True
-    reference_uses_daily_position: bool = False
     partial_entries: bool = False
 
     def locations(self, conn, unit: str, reference: int, *,
-                  history_before: int | None = None, exact_date: bool = False) -> list[dict[str, Any]]:
+                  history_before: int | None = None, exact_date: bool = False,
+                  include_earlier_shifts: bool = False) -> list[dict[str, Any]]:
         """Locais atuais: frentes da Posição de Campo (``key``, ``label``, ``sector``, ``status``).
 
         Polo MS: o local é o par seção/setor ("67614/1"), com o setor preenchido na Posição de Campo
         (sem ele, o escolhido na Sacarose). Frente sem setor fica só com a seção e marcada
         ``missing_section`` (o lançamento é bloqueado).
         """
+        historical_day = exact_date and history_before is not None and reference // 3 < history_before // 3
+        position_day = shift_from_index(reference)[0] if historical_day else None
         pair = self.area(unit) == "setor/seção"
-        sections = _position_sections(conn, unit) if pair else {}
+        sections = _position_sections(conn, unit) if pair and not historical_day else {}
         result = []
-        for front in _position_fronts(conn, unit):
+        for front in _position_fronts(conn, unit, position_day):
             sector, missing = front["sector"], False
             if pair:
                 position = sections.get(front["key"])
@@ -258,7 +262,14 @@ class RainScope:
     def uses_current_launch_sectors(self, unit: str) -> bool:
         return False
 
-    def launch_locations(self, conn, unit: str, index: int, current_index: int, *, historical: bool):
+    def launch_locations(self, conn, unit: str, index: int, current_index: int, *, historical: bool, recorded):
+        if self.has_mill and index < current_index and recorded:
+            # No CTT, corrigir um turno encerrado usa os vínculos da medição original.
+            return [
+                {"key": key, "label": location_label(unit, key), "sector": recorded[key]["sector"],
+                 "recorded_position": True}
+                for key in sorted(recorded.keys() - {MILL_KEY}, key=self.sort_key)
+            ], None
         locations = self.locations(conn, unit, index, history_before=current_index if historical else None)
         if self.show_removed or not historical:
             return locations, None
@@ -331,14 +342,16 @@ def _pair_farms(conn) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 # Leitura: Posição de Campo, Base de Setores e lançamentos
 # ---------------------------------------------------------------------------
-def _position_fronts(conn, unit: str) -> list[dict[str, Any]]:
-    """Frentes atuais da Posição de Campo da unidade, com o setor e a situação de cada uma."""
-    row = conn.execute("SELECT data_json FROM units WHERE code = ?", (unit,)).fetchone()
-    try:
-        data = json.loads(row["data_json"]) if row else {}
-    except (json.JSONDecodeError, TypeError):
-        data = {}
-    rows = data.get("rows") if isinstance(data, dict) and isinstance(data.get("rows"), list) else []
+def _position_fronts(conn, unit: str, position_day: str | None = None) -> list[dict[str, Any]]:
+    """Frentes da posição atual ou da última posição registrada no dia consultado."""
+    if position_day is None:
+        row = conn.execute("SELECT data_json FROM units WHERE code = ?", (unit,)).fetchone()
+    else:
+        start, _ = shift_period(position_day, "A")
+        _, end = shift_period(position_day, "C")
+        row = _unit_position_snapshot(conn, unit, end, since=start)
+    data = _decode_unit(row) if row else None
+    rows = data["rows"] if data and isinstance(data.get("rows"), list) else []
     fronts: dict[str, dict[str, Any]] = {}
     custom = custom_field_statuses(conn)
     for raw in rows:
@@ -425,7 +438,7 @@ def _location_view(unit: str, key: str, *, label: str, sector: str, entries: lis
                    window: list[int], columns: list[int], accumulation_end: int,
                    is_mill: bool, in_position: bool, section_areas: dict[tuple[str, int], set[str]],
                    status: dict[str, str] | None = None, point_type: str = "", point_farm: str = "", section_entries=(),
-                   scope: RainScope = CTT_SCOPE) -> dict[str, Any]:
+                   recorded_position: bool = False, scope: RainScope = CTT_SCOPE) -> dict[str, Any]:
     """Volumes e acumulado: medição própria no setor atual, com referência do setor na falta dela.
 
     Usina: ponto fixo, sem setor; a chuva é sempre a dos lançamentos da própria Usina (inclusive os
@@ -442,11 +455,11 @@ def _location_view(unit: str, key: str, *, label: str, sector: str, entries: lis
                 volumes[entry["index"]] = entry["volume"]
     else:  # Local sem setor: só os próprios lançamentos.
         volumes = {entry["index"]: entry["volume"] for entry in entries if not entry["sector"]}
-    # No dia de referência, o volume do turno é compartilhado por seção.
-    # Nos dias do acumulado, aplica apenas aos pares registrados naquele turno.
+    # O volume do dia é compartilhado por seção nas posições da data. Nas posições
+    # recuperadas e nos dias do acumulado, usa os pares registrados em cada turno.
     volumes.update(
         (entry["index"], entry["volume"]) for entry in section_entries
-        if entry["index"] > accumulation_end
+        if (not recorded_position and entry["index"] > accumulation_end)
         or sector.casefold() in section_areas.get((entry["key"], entry["index"]), ())
     )
     previous = [volume for index, volume in volumes.items() if index <= accumulation_end]
@@ -537,7 +550,8 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     start, accumulation_end = window_bounds(reference)
     columns = day_columns(reference)
     window = list(range(start, columns[-1] + 1))
-    current = scope.locations(conn, unit, reference, history_before=history_before, exact_date=exact_date)
+    current = scope.locations(conn, unit, reference, history_before=history_before, exact_date=exact_date,
+                              include_earlier_shifts=True)
     farms = _area_farms(conn, scope, unit, farms)
     own = [record for record in records if record["unit"] == unit and record["index"] <= reference]
     pair_mode = scope.area(unit) == "setor/seção"
@@ -565,10 +579,10 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
     launched = sorted({record["index"] for record in own})
     labels = {item["key"]: item["label"] for item in current}
     labels.update(scope.labels(conn, unit, [key for key in by_key if key not in labels]))
-    # No quadro da tela entram também os locais que saíram (Posição de Campo ou lançamentos da
-    # Produção) e têm chuva na janela; no informativo, somente os atuais.
-    recorded_only = sorted((key for key in by_key if key != MILL_KEY and key not in current_keys),
-                           key=lambda key: scope.sort_key(key, labels.get(key, ""))) if include_recorded and scope.show_removed else []
+    recorded_only = []
+    if include_recorded and scope.show_removed and not exact_date:
+        recorded_only = sorted((key for key in by_key if key != MILL_KEY and key not in current_keys),
+                               key=lambda key: scope.sort_key(key, labels.get(key, "")))
     # Sem nenhum local atual (CTT: nenhuma frente na Posição de Campo), a unidade fica sem quadro.
     off_season = not current
     common = {"sector_volumes": sector_volumes, "section_areas": section_areas,
@@ -579,11 +593,13 @@ def _unit_view(conn, unit: str, reference: int, records: list[dict[str, Any]], f
         if scope.has_mill:
             locations.append(_location_view(unit, MILL_KEY, label=location_label(unit, MILL_KEY), sector="",
                                             entries=by_key.get(MILL_KEY, []), is_mill=True, in_position=True, **common))
-        # Frentes: o setor é sempre o atual (Posição de Campo; na Produção, o do lançamento do dia).
+        # Setores da posição, com as medições recuperadas para a referência na Produção.
         locations += [_location_view(unit, item["key"], label=item["label"], sector=item["sector"],
-                                     entries=by_key.get(item["key"], []), is_mill=False, in_position=True,
+                                     entries=by_key.get(item["key"], []), is_mill=False,
+                                     in_position=not (exact_date and item.get("recorded_position")),
                                      status=item.get("status"), point_type=item.get("point_type", ""),
                                      point_farm=item.get("farm", ""),
+                                     recorded_position=item.get("recorded_position", False),
                                      section_entries=by_key.get(_section_reading_key(scope.locked_section(unit, item["sector"])), ()),
                                      **common)
                       for item in current]
@@ -657,7 +673,7 @@ def field_rain_board(unit: Any, work_date: Any = None, shift: Any = None, *, now
         records = _records(conn, (unit,), window_bounds(reference)[0], reference, scope)
         view = _unit_view(conn, unit, reference, records, _farms(conn), include_recorded=True,
                           history_before=current if explicit else None,
-                          exact_date=explicit and scope.reference_uses_daily_position, scope=scope)
+                          exact_date=explicit, scope=scope)
     return {
         "unit": view,
         "reference": {**_shift_payload(reference), "explicit": explicit},
@@ -692,13 +708,26 @@ def field_rain_report(work_date: Any = None, shift: Any = None, *, now: int | fl
 # ---------------------------------------------------------------------------
 # Lançamento do turno (popup)
 # ---------------------------------------------------------------------------
-def _shift_revision(current, recorded) -> str:
+def _shift_revision(unit: str, day: str, letter: str, current, recorded) -> str:
     snapshot = [
+        (unit, day, letter),
         sorted((item["key"], item["sector"]) for item in current),
         sorted((key, row["sector"], row["volume_mm"], row["updated_by"], row["updated_at"])
                for key, row in recorded.items()),
     ]
     return sha256(json.dumps(snapshot).encode()).hexdigest()
+
+
+def _shift_records(conn, scope: RainScope, unit: str, day: str, letter: str) -> dict:
+    return {row["location_key"]: row for row in conn.execute(
+        f"""SELECT location_key, sector, volume_mm, updated_by, updated_at FROM {scope.table}
+           WHERE unit_code = ? AND work_date = ? AND shift = ?""",
+        (unit, day, letter),
+    )}
+
+
+def _rain_measurement_context(unit: str, day: str, letter: str, recorded) -> dict[str, str]:
+    return {"unit": unit, "date": day, "shift": letter, "revision": _shift_revision(unit, day, letter, (), recorded)}
 
 
 def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *, now: int | float | None = None,
@@ -712,7 +741,6 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
     historical = day < shift_from_index(current_index)[0]
     with connection() as conn:
         conn.execute("BEGIN")
-        current, current_roster = scope.launch_locations(conn, unit, index, current_index, historical=historical)
         farms = _area_farms(conn, scope, unit, _farms(conn))
         recorded = {row["location_key"]: row for row in conn.execute(
             f"""SELECT r.location_key, r.sector, r.volume_mm, r.updated_at, r.updated_by, users.name AS updated_by_name
@@ -721,6 +749,8 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
                WHERE r.unit_code = ? AND r.work_date = ? AND r.shift = ?""",
             (unit, day, letter),
         )}
+        current, current_roster = scope.launch_locations(conn, unit, index, current_index,
+                                                         historical=historical, recorded=recorded)
         archived_volumes = {}
         if scope.has_mill:
             archived_volumes = dict(conn.execute(
@@ -769,7 +799,7 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
         }
 
     locations = []
-    if current or set(recorded) - {MILL_KEY}:
+    if current or (scope.has_mill and index < current_index and recorded):
         current_keys = {item["key"] for item in current}
         if scope.has_mill:
             locations.append(location(MILL_KEY, "", is_mill=True, in_position=True))
@@ -780,8 +810,6 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
             locations += [location(key, recorded[key]["sector"], is_mill=False, in_position=False)
                           for key in sorted(set(recorded) - current_keys - {MILL_KEY},
                                             key=lambda key: scope.sort_key(key, labels.get(key, "")))]
-    if not current:
-        locations = []  # Sem locais atuais: sem lançamento (entressafra / sem frentes lançadas).
     last = max(recorded.values(), key=lambda row: row["updated_at"], default=None)
     return {
         "unit": unit,
@@ -801,7 +829,8 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
              "sector": scope.display_area(unit, item["sector"])}
             for item in current_roster if not item.get("point_type")
         ]} if current_roster is not None else {}),
-        "revision": _shift_revision(current, recorded),
+        "revision": _shift_revision(unit, day, letter, current, recorded),
+        **({"rain_context": _rain_measurement_context(unit, day, letter, recorded)} if not scope.has_mill else {}),
         "updated_at": int(last["updated_at"]) if last is not None else None,
         "updated_by": (last["updated_by_name"] or "-") if last is not None else None,
     }
@@ -833,17 +862,17 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
-        locations, _ = scope.launch_locations(conn, unit, index, current_index, historical=historical)
+        recorded_rows = _shift_records(conn, scope, unit, day, letter)
+        locations, _ = scope.launch_locations(conn, unit, index, current_index,
+                                               historical=historical, recorded=recorded_rows)
         current = {item["key"]: item for item in locations}
-        recorded_rows = {row["location_key"]: row for row in conn.execute(
-            f"""SELECT location_key, sector, volume_mm, updated_by, updated_at FROM {scope.table}
-               WHERE unit_code = ? AND work_date = ? AND shift = ?""",
-            (unit, day, letter),
-        )}
         recorded = {key: row["sector"] or "" for key, row in recorded_rows.items()}
-        if "revision" in payload and payload["revision"] != _shift_revision(current.values(), recorded_rows):
+        revision = payload.get("revision")
+        if not scope.partial_entries and not revision:
+            raise ValueError("Reabra Lançar chuva para conferir a medição atual antes de salvar.")
+        if "revision" in payload and revision != _shift_revision(unit, day, letter, current.values(), recorded_rows):
             raise ValueError("Os lançamentos ou setores deste turno mudaram. Reabra o popup para conferir os dados atuais.")
-        if not current:
+        if not current and not (scope.has_mill and index < current_index and recorded_rows):
             raise ValueError(f"{unit} {scope.empty_error}")
         missing_sections = _missing_sections(locations)
         if missing_sections:

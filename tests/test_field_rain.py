@@ -11,6 +11,7 @@ from unittest.mock import patch
 from backend import config
 from backend.models import database as db, field_rain as rain, storage
 from backend.models.module_access import MODULES, landing_page
+from backend.services.operational_shifts import shift_period
 
 BRASILIA = timezone(timedelta(hours=-3))
 # 10/12/2026 às 12:00 (Brasília): turno B, como no modelo do informativo.
@@ -62,8 +63,17 @@ class FieldRainDatabase(unittest.TestCase):
             data["rows"] = rows
             conn.execute("UPDATE units SET data_json=?, version=version+1 WHERE code=?", (json.dumps(data), unit))
 
+    def save_position(self, unit, rows, work_date, shift="A"):
+        definition = db.UNIT_DEFINITIONS[unit]
+        start, _ = shift_period(work_date, shift)
+        with patch("backend.models.units.time.time", return_value=start + 60):
+            db.save_unit({"code": unit, "name": definition["name"], "rows": rows, "metrics": [], "rain": []},
+                         definition["position"], self.admin["id"])
+
     def launch(self, unit, work_date, shift, volumes, *, actor=None, now=NOW):
-        return rain.save_field_rain_shift({"unit": unit, "date": work_date, "shift": shift, "volumes": volumes},
+        form = rain.field_rain_shift_form(unit, work_date, shift, now=now)
+        return rain.save_field_rain_shift({"unit": unit, "date": work_date, "shift": shift, "volumes": volumes,
+                                          "revision": form["revision"]},
                                           (actor or self.admin)["id"], now=now)
 
 
@@ -246,6 +256,7 @@ class FieldRainModelTests(FieldRainDatabase):
 
     def test_history_can_be_read_by_reference_and_future_shifts_are_rejected(self):
         self.launch("PPT", "2026-11-20", "C", {"USINA": 7, "04": 1, "05": 0, "35": 2})
+        self.save_position("PPT", POSITION["PPT"], "2026-11-21")
         board = rain.field_rain_board("PPT", "2026-11-21", "A", now=NOW)
         self.assertEqual((board["reference"]["label"], board["reference"]["explicit"]), ("21/11 TA", True))
         usina = board["unit"]["locations"][0]
@@ -257,14 +268,51 @@ class FieldRainModelTests(FieldRainDatabase):
             with self.subTest(date=work_date, shift=shift), self.assertRaises(ValueError):
                 rain.field_rain_board("PPT", work_date, shift, now=NOW)
 
-    def test_relaunch_writes_the_current_sector_of_the_position(self):
-        self.launch("PPT", "2026-12-10", "A", {"USINA": 1, "04": 4, "05": 0, "35": 0})
+    def test_reference_filter_uses_the_latest_position_on_the_selected_day(self):
+        previous, today = "2026-12-09", "2026-12-10"
+        self.launch("PPT", "2026-12-08", "C", {"USINA": 0, "04": 8, "05": 0, "35": 0})
+        self.save_position("PPT", [["04", "812", "", "EM ATIVIDADE"]], previous)
+        self.save_position("PPT", [["04", "1535", "", "SOLO ÚMIDO"]], previous, "B")
+        self.launch("PPT", previous, "B", {"USINA": 0, "04": 7})
+        self.save_position("PPT", [["04", "3", "", "EM ATIVIDADE"]], today)
+
+        past = rain.field_rain_board("PPT", previous, "B", now=NOW)["unit"]
+        self.assertTrue(past["position_date_only"])
+        self.assertEqual([item["key"] for item in past["locations"]], ["USINA", "4"])
+        front = past["locations"][1]
+        self.assertEqual((front["sector"], front["farm"], front["status"]["label"], front["values"], front["accumulated"]),
+                         ("1535", "SANTA ROSA", "SOLO ÚMIDO", [None, 7], 8))
+
+        current = rain.field_rain_board("PPT", today, "A", now=NOW)["unit"]["locations"][1]
+        self.assertEqual((current["sector"], current["farm"]), ("3", "IZAURA"))
+        no_position = rain.field_rain_board("PPT", "2026-12-08", "C", now=NOW)["unit"]
+        self.assertEqual((no_position["empty_title"], no_position["locations"]), ("SEM POSIÇÃO NO DIA", []))
+
+        form = rain.field_rain_shift_form("PPT", previous, "C", now=NOW)
+        self.assertEqual(form["locations"][1]["sector"], "3")  # Primeiro lançamento usa a posição atual.
+        report = rain.field_rain_report(previous, "B", now=NOW, units=("PPT",))["units"][0]
+        self.assertEqual(report["locations"][1]["sector"], "3")
+
+    def test_reference_filter_preserves_the_historical_section_and_sector_in_ms(self):
+        previous, today = "2026-12-09", "2026-12-10"
+        self.save_position("PST", [["401", "67742", "", "EM ATIVIDADE", "", "10"]], previous)
+        self.launch("PST", previous, "C", {"USINA": 0, "401": 6})
+        self.save_position("PST", [["401", "67742", "", "EM ATIVIDADE", "", "1"]], today)
+
+        past = rain.field_rain_board("PST", previous, "C", now=NOW)["unit"]["locations"][1]
+        current = rain.field_rain_board("PST", today, "A", now=NOW)["unit"]["locations"][1]
+        self.assertEqual((past["sector"], past["values"]), ("67742/10", [None, None, 6]))
+        self.assertEqual((current["sector"], current["accumulated"]), ("67742/1", 0))
+
+    def test_relaunch_during_the_open_shift_writes_the_current_sector(self):
+        during_shift_a = NOW - 6 * 3600
+        self.launch("PPT", "2026-12-10", "A", {"USINA": 1, "04": 4, "05": 0, "35": 0}, now=during_shift_a)
         self.set_position("PPT", [["04", "9999", "green", "EM ATIVIDADE", ""], ["05", "197", "green", "EM ATIVIDADE", ""],
                                   ["35", "812", "green", "EM ATIVIDADE", ""]])
         # O popup mostra o setor novo e não traz o volume lançado no setor antigo.
-        form = {item["label"]: item for item in rain.field_rain_shift_form("PPT", "2026-12-10", "A", now=NOW)["locations"]}
+        form = {item["label"]: item for item in rain.field_rain_shift_form("PPT", "2026-12-10", "A", now=during_shift_a)["locations"]}
         self.assertEqual((form["Frente 04"]["sector"], form["Frente 04"]["volume"]), ("9999", None))
-        self.launch("PPT", "2026-12-10", "A", {"USINA": 1, "04": 6.25, "05": 0, "35": 0})
+        self.launch("PPT", "2026-12-10", "A", {"USINA": 1, "04": 6.25, "05": 0, "35": 0}, now=during_shift_a)
         with storage.connection() as conn:
             rows = conn.execute("SELECT sector, volume_mm FROM field_rain_records WHERE unit_code='PPT' AND work_date='2026-12-10' AND shift='A' AND location_key='4'").fetchall()
         self.assertEqual([tuple(row) for row in rows], [("9999", 6.2)])
@@ -279,7 +327,7 @@ class FieldRainModelTests(FieldRainDatabase):
         self.assertEqual((front["sector"], front["values"], front["accumulated"]), ("9999", [6.2, 3], None))
 
     def test_stale_popup_cannot_replace_newer_rain_or_use_old_sector(self):
-        work_date, shift = "2026-12-10", "A"
+        work_date, shift = "2026-12-10", "B"
         form = rain.field_rain_shift_form("PPT", work_date, shift, now=NOW)
         volumes = {"USINA": 4, "04": 2, "05": 0, "35": 0}
         self.launch("PPT", work_date, shift, volumes)
@@ -294,6 +342,29 @@ class FieldRainModelTests(FieldRainDatabase):
                                   ["35", "812", "green", "EM ATIVIDADE", ""]])
         with self.assertRaisesRegex(ValueError, "mudaram"):
             rain.save_field_rain_shift({**payload, "revision": latest["revision"]}, self.admin["id"], now=NOW)
+
+    def test_closed_shift_correction_keeps_its_original_locations(self):
+        previous = "2026-12-09"
+        self.launch("PPT", previous, "C", {"USINA": 2, "04": 10, "05": 5, "35": 0})
+        self.launch("PST", "2026-12-10", "A", {"USINA": 1, "401": 8})
+        self.set_position("PPT", [["04", "3", "green", "EM ATIVIDADE"], ["09", "197", "green", "EM ATIVIDADE"]])
+        self.set_position("PST", [["401", "67742", "green", "EM ATIVIDADE"]])
+        self.set_section("PST", "401", "1")
+
+        before = rain.field_rain_shift_form("PPT", previous, "C", now=NOW)
+        self.assertEqual([(row["key"], row["sector"], row["volume"]) for row in before["locations"]],
+                         [("USINA", "", 2), ("4", "1535", 10), ("5", "197", 5), ("35", "812", 0)])
+        self.assertTrue(before["locations"][1]["recorded_position"])
+        self.set_position("PPT", [])
+        self.launch("PPT", previous, "C", {"USINA": 2, "04": 7, "05": 5, "35": 0})
+        self.launch("PST", "2026-12-10", "A", {"USINA": 1, "401": 6})
+
+        with storage.connection() as conn:
+            self.assertEqual([tuple(row) for row in conn.execute(
+                "SELECT unit_code, sector, volume_mm FROM field_rain_records WHERE location_key IN ('4', '401') ORDER BY unit_code"
+            )], [("PPT", "1535", 7), ("PST", "67742/10", 6)])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM field_rain_sector_history").fetchone()[0], 0)
+        self.assertEqual(rain.field_rain_shift_form("PST", now=NOW)["locations"][1]["sector"], "67742/1")
 
     def test_rain_belongs_to_the_sector_and_a_sector_change_resets_the_accumulated(self):
         for work_date, shift, volumes in (("2026-12-08", "A", {"USINA": 1, "04": 10, "05": 7, "35": 2}),
@@ -336,6 +407,8 @@ class FieldRainModelTests(FieldRainDatabase):
 
     def test_launch_validations(self):
         base = {"USINA": 0, "04": 0, "05": 0, "35": 0}
+        revision = rain.field_rain_shift_form("PPT", "2026-12-10", "A", now=NOW)["revision"]
+        rbr_revision = rain.field_rain_shift_form("RBR", "2026-12-10", "A", now=NOW)["revision"]
         cases = (
             ({"unit": "PPT", "date": "2026-12-10", "shift": "C", "volumes": base}, "ainda não começou"),
             ({"unit": "PPT", "date": "2026-12-10", "shift": "A", "volumes": {"USINA": 1}}, "Faltou o volume de: Frente 04, Frente 05, Frente 35"),
@@ -352,7 +425,8 @@ class FieldRainModelTests(FieldRainDatabase):
         )
         for payload, message in cases:
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
-                rain.save_field_rain_shift(payload, self.admin["id"], now=NOW)
+                rain.save_field_rain_shift({**payload, "revision": rbr_revision if payload["unit"] == "RBR" else revision},
+                                           self.admin["id"], now=NOW)
         with self.assertRaisesRegex(ValueError, "Usuário responsável"):
             rain.save_field_rain_shift({"unit": "PPT", "date": "2026-12-10", "shift": "A", "volumes": base}, 999, now=NOW)
         with storage.connection() as conn:
@@ -390,7 +464,8 @@ class FieldRainModelTests(FieldRainDatabase):
         self.assertEqual(board[3]["sector"], "812")
         self.assertNotIn("Frente 35", [item["label"] for item in rain.field_rain_report(now=NOW)["units"][0]["locations"]])
         launched = rain.field_rain_shift_form("PPT", "2026-12-10", "A", now=NOW)["locations"]
-        self.assertEqual((launched[-1]["label"], launched[-1]["in_position"], launched[-1]["volume"]), ("Frente 35", False, 3))
+        self.assertEqual((launched[-1]["label"], launched[-1]["recorded_position"], launched[-1]["volume"]),
+                         ("Frente 35", True, 3))
         self.assertEqual(len(rain.field_rain_shift_form("PPT", now=NOW)["locations"]), 3)
         # Sem frentes na posição, a unidade entra em entressafra no informativo.
         self.set_position("PPT", [])
@@ -483,6 +558,13 @@ class FieldRainHttpTests(FieldRainDatabase):
         board = json.loads(self.request("/api/field-rain", user=self.admin, query="unit=PPT")["body"])
         self.assertEqual(board["reference"]["label"], form["label"])
         self.assertEqual({item["key"]: item["values"][-1] for item in board["unit"]["locations"]}, volumes)
+        unversioned = self.request("/api/field-rain/shift", user=self.admin, method="PUT", body={
+            "unit": "PPT", "date": form["date"], "shift": form["shift"], "volumes": {**volumes, "5": 3},
+        })
+        self.assertEqual(unversioned["status"], 400)
+        self.assertIn("Reabra Lançar chuva", json.loads(unversioned["body"])["error"])
+        persisted = json.loads(self.request("/api/field-rain/shift", user=self.admin, query="unit=PPT")["body"])
+        self.assertEqual({item["key"]: item["volume"] for item in persisted["locations"]}, volumes)
         future = self.request("/api/field-rain/shift", user=self.admin, method="PUT", body={
             "unit": "PPT", "date": "2999-01-01", "shift": "A", "volumes": volumes})
         self.assertEqual(future["status"], 400)
@@ -514,9 +596,10 @@ class FieldRainHttpTests(FieldRainDatabase):
 
         editor = self.user_with("Lança Chuva", {"view": True, "edit": True})
         self.assertIn('id="rain-launch-open"', self.request("/ctt/chuva", user=editor)["body"])
-        current = rain.shift_from_index(rain.current_shift_index())
+        current = json.loads(self.request("/api/field-rain/shift", user=editor, query="unit=PST")["body"])
         saved = self.request("/api/field-rain/shift", user=editor, method="PUT", body={
-            "unit": "PST", "date": current[0], "shift": current[1], "volumes": {"USINA": 20, "401": 9},
+            "unit": "PST", "date": current["date"], "shift": current["shift"], "revision": current["revision"],
+            "volumes": {"USINA": 20, "401": 9},
         })
         self.assertEqual(saved["status"], 200, saved["body"])
 
