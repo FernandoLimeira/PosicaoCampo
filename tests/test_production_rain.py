@@ -434,7 +434,9 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         menu = html.split('id="production-flyout"', 1)[1].split("</nav>", 1)[0]
         self.assertLess(menu.index('href="/producao"'), menu.index('href="/producao/chuva"'))  # abaixo de Frentes e serviços
         self.assertRegex(menu, r'href="/producao/chuva"[^>]*aria-current="page"')
-        self.assertIn('id="emit-global-production-rain"', self.request("/emitir-posicao-global", user=self.admin)["body"])
+        emission = self.request("/emitir-posicao-global", user=self.admin)["body"]
+        rain_card = emission.split('aria-labelledby="emission-rain-title"', 1)[1].split('</article>', 1)[0]
+        self.assertLess(rain_card.index('id="emit-global-production-rain"'), rain_card.index('id="emit-global-rain"'))
         production = self.request("/producao", user=self.admin)["body"]
         sheet = production.split('id="production-sheet-modal"', 1)[1].split('</section>', 1)[0]
         self.assertIn('id="production-sheet-rows"', sheet)
@@ -447,7 +449,9 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         denied = self.production_user("Sem Chuva", {"view": False, "edit": False})
         self.assertEqual(self.request("/producao/chuva", user=denied)["status"], 403)
         self.assertEqual(self.request("/api/production-rain", user=denied, query="unit=NRD")["status"], 403)
-        self.assertNotIn('id="emit-global-production-rain"', self.request("/emitir-posicao-global", user=denied)["body"])
+        denied_emission = self.request("/emitir-posicao-global", user=denied)["body"]
+        self.assertNotIn('id="emit-global-production-rain"', denied_emission)
+        self.assertIn('id="emit-global-rain"', denied_emission)
 
         viewer = self.production_user("Consulta Chuva", {"view": True, "edit": False})
         page = self.request("/producao/chuva", user=viewer)

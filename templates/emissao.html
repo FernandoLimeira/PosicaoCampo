@@ -37,30 +37,6 @@
       </div>
     </article>
 
-    <article class="emission-card">
-      <div class="emission-card-copy">
-        <span class="emission-card-kicker">Chuva CTT</span>
-        <h2>Informativo de chuva</h2>
-      </div>
-      <div class="emission-card-actions">
-        <button id="emit-global-rain" class="modal-button save" type="button">Emitir Chuva CTT</button>
-        <p id="rain-emission-status" class="emission-status" role="status" aria-live="polite"></p>
-      </div>
-    </article>
-
-    {% if 'production_rain' in production_areas %}
-    <article class="emission-card">
-      <div class="emission-card-copy">
-        <span class="emission-card-kicker">Produção Agrícola</span>
-        <h2>Chuva Produção</h2>
-      </div>
-      <div class="emission-card-actions">
-        <button id="emit-global-production-rain" class="modal-button save" type="button">Emitir Chuva Produção</button>
-        <p id="production-rain-emission-status" class="emission-status" role="status" aria-live="polite"></p>
-      </div>
-    </article>
-    {% endif %}
-
     {% if 'production_fronts' in production_areas %}
     <article class="emission-card">
       <div class="emission-card-copy">
@@ -74,6 +50,22 @@
     </article>
     {% endif %}
   </div>
+
+  <article class="emission-card emission-rain-card" aria-labelledby="emission-rain-title">
+    <h2 id="emission-rain-title">Informativos de chuva</h2>
+    <div class="emission-rain-actions">
+      {% if 'production_rain' in production_areas %}
+      <div class="emission-card-actions">
+        <button id="emit-global-production-rain" class="modal-button save" type="button">Emitir Chuva Produção</button>
+        <p id="production-rain-emission-status" class="emission-status" role="status" aria-live="polite"></p>
+      </div>
+      {% endif %}
+      <div class="emission-card-actions">
+        <button id="emit-global-rain" class="modal-button save" type="button">Emitir Chuva CTT</button>
+        <p id="rain-emission-status" class="emission-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </article>
 </section>
 {% endblock %}
 {% block scripts %}
