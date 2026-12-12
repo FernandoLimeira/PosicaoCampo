@@ -6,8 +6,8 @@
   setores no mesmo dia gera um local por setor (chave ``<id da frente>@<setor>``). Sem Usina.
 - Turnos A, B e C e acumulado dos 3 dias anteriores. Polo SP: volume por frente e setor,
   com aviso para volumes diferentes no mesmo setor e turno.
-- Polo MS (RBR e PST): volume único por unidade, seção e turno. O setor de cada frente
-  continua visível, com a fazenda correspondente na Base de Setores.
+- Polo MS (RBR e PST): volume único por unidade, seção e turno. O acumulado usa o
+  par setor/seção registrado no lançamento, com a fazenda correspondente na Base de Setores.
 - Filtro por grupo de produção: cada local traz o grupo da frente; com um grupo escolhido, a tela e o
   lançamento mostram só as frentes dele e o salvamento grava só elas (os outros grupos continuam).
 - Situação da frente (bolinha na tela): a do lançamento de Frentes e serviços do dia usado.
@@ -29,12 +29,14 @@ from .field_rain import (
     RainScope,
     SECTION_UNITS,
     _clean_sector,
+    _section_reading_key,
     _write_rain_measurements,
     field_rain_board,
     field_rain_report,
     field_rain_shift_form,
     save_field_rain_shift,
     shift_from_index,
+    shift_index,
 )
 from ..services.front_identifiers import natural_key
 from .production_rain_points import rain_point_locations
@@ -43,6 +45,14 @@ from .production_rain_points import rain_point_locations
 def _key_parts(key: str) -> tuple[int | None, str]:
     front, _, sector = str(key or "").partition("@")
     return (int(front) if front.isdecimal() else None), sector
+
+
+def _production_area(sector: str, section: str = "") -> str:
+    try:
+        area = _clean_sector(sector)
+    except ValueError:
+        area = str(sector or "").strip()
+    return f"{area}/{section}" if section else area
 
 
 @dataclass(frozen=True)
@@ -69,6 +79,72 @@ class ProductionRainScope(RainScope):
 
     def allows_partial_entries(self, unit: str, *, historical: bool) -> bool:
         return historical or unit in SECTION_UNITS
+
+    def write_measurements(self, conn, unit: str, rows, locations) -> None:
+        rows = list(rows)
+        section_slots = _write_rain_measurements(conn, self, unit, rows)
+        if not section_slots:
+            return
+
+        locations_by_section = {}
+        positions = {(item["key"], item["sector"]) for item in locations}
+        positions.update((row[3], row[4]) for row in rows)
+        for key, area in positions:
+            if section := self.locked_section(unit, area):
+                locations_by_section.setdefault(_section_reading_key(section), set()).add(key)
+
+        # A primeira medição fixa os locais do turno. Corrigir o volume não move a chuva
+        # antiga se a posição das frentes já mudou.
+        day, letter = rows[0][1:3]
+        saved_sections = {row["section_key"] for row in conn.execute(
+            """SELECT DISTINCT section_key FROM production_rain_section_locations
+               WHERE unit_code = ? AND work_date = ? AND shift = ?""", (unit, day, letter)
+        )}
+        conn.executemany(
+            """INSERT INTO production_rain_section_locations(unit_code, work_date, shift, section_key, location_key)
+               VALUES (?, ?, ?, ?, ?)""",
+            ((unit, day, letter, key, location)
+             for day, letter, key in section_slots if key not in saved_sections
+             for location in locations_by_section[key]),
+        )
+
+    def section_areas(self, conn, unit: str, section_readings, records) -> dict[tuple[str, int], set[str]]:
+        dates = [shift_from_index(index)[0] for _, index in section_readings]
+        start, end = min(dates), max(dates)
+        areas = {}
+        for row in conn.execute(
+            """SELECT work_date, shift, section_key, location_key FROM production_rain_section_locations
+               WHERE unit_code = ? AND work_date BETWEEN ? AND ?""", (unit, start, end)
+        ):
+            slot = (row["section_key"], shift_index(row["work_date"], row["shift"]))
+            areas.setdefault(slot, set()).add(_key_parts(row["location_key"])[1].casefold())
+
+        # Os primeiros lançamentos por seção ainda não tinham vínculo com as posições.
+        # Usa o par registrado na chuva antiga ou a posição do próprio dia, se ela
+        # já existia quando a chuva foi gravada.
+        missing = section_readings.keys() - areas.keys()
+        if not missing:
+            return areas
+        for record in records:
+            slot = (_section_reading_key(self.locked_section(unit, record["sector"])), record["index"])
+            if slot in missing:
+                areas.setdefault(slot, set()).add(record["sector"].casefold())
+        by_day = {}
+        for slot in missing:
+            key, index = slot
+            by_day.setdefault((shift_from_index(index)[0], key), []).append(slot)
+        for row in conn.execute(
+            """SELECT work_date, sector, section, updated_at FROM production_daily_entries
+               WHERE unit_code = ? AND work_date BETWEEN ? AND ? AND sector <> '' AND section <> ''""",
+            (unit, start, end),
+        ):
+            section = row["section"].strip()
+            slots = by_day.get((row["work_date"], _section_reading_key(section)), ())
+            for slot in slots:
+                if row["updated_at"] <= section_readings[slot]["updated_at"]:
+                    area = _production_area(row["sector"], section)
+                    areas.setdefault(slot, set()).add(area.casefold())
+        return areas
 
     def locations(self, conn, unit: str, reference: int, *,
                   history_before: int | None = None) -> list[dict[str, Any]]:
@@ -111,12 +187,7 @@ class ProductionRainScope(RainScope):
             item = (row["service_front_id"], row["user_item_id"] if pair else None)
             if row["work_date"] != latest.setdefault(item, row["work_date"]):
                 continue
-            try:
-                sector = _clean_sector(row["sector"])
-            except ValueError:
-                sector = str(row["sector"] or "").strip()
-            if pair:  # O par identifica a posição da frente. A seção identifica a medição.
-                sector = f"{sector}/{str(row['section'] or '').strip()}"
+            sector = _production_area(row["sector"], str(row["section"] or "").strip() if pair else "")
             key = f"{row['service_front_id']}@{sector}"
             status = str(row["status_name"] or row["status"] or "").strip()
             locations.setdefault(key, {"key": key, "label": str(row["name"] or "").strip(), "sector": sector,
@@ -127,14 +198,19 @@ class ProductionRainScope(RainScope):
             recorded_areas = {}
             for row in conn.execute(
                 """SELECT location_key FROM production_rain_records
-                   WHERE unit_code = ? AND work_date = ? AND shift = ?""", (unit, reference_date, letter),
+                   WHERE unit_code = ? AND work_date = ? AND shift = ?
+                   UNION
+                   SELECT location_key FROM production_rain_section_locations
+                   WHERE unit_code = ? AND work_date = ? AND shift = ?""",
+                (unit, reference_date, letter) * 2,
             ):
                 key = row["location_key"]
                 front_id, area = _key_parts(key)
                 if key not in locations and front_id is not None and area and (not pair or self.locked_section(unit, area)):
                     recorded_areas[key] = area
             for key, label in self.labels(conn, unit, recorded_areas).items():
-                locations[key] = {"key": key, "label": label, "sector": recorded_areas[key], "status": None}
+                locations[key] = {"key": key, "label": label, "sector": recorded_areas[key], "status": None,
+                                  "recorded_position": True}
         fronts = sorted(locations.values(), key=lambda item: self.sort_key(item["key"], item["label"]))
         return fronts + rain_point_locations(conn, unit, reference,
                                             historical=history_before is not None and reference < history_before)
@@ -174,20 +250,18 @@ PRODUCTION_RAIN_SCOPE = ProductionRainScope()
 
 def record_entry_rains(conn, unit: str, readings, user_id: int, now: int) -> None:
     """Chuva opcional informada ao adicionar frentes, no turno atual."""
-    day, letter = shift_from_index(current_shift_index(now))
+    index = current_shift_index(now)
+    day, letter = shift_from_index(index)
     rows = []
     for front_id, sector, section, volume in readings:
-        try:
-            area = _clean_sector(sector)
-        except ValueError:
-            area = str(sector or "").strip()
-        if unit in SECTION_UNITS:
-            if not str(section or "").strip():
-                raise ValueError(f"Informe a seção do setor {area} para lançar a chuva.")
-            area = f"{area}/{str(section).strip()}"
+        section = str(section or "").strip() if unit in SECTION_UNITS else ""
+        if unit in SECTION_UNITS and not section:
+            raise ValueError(f"Informe a seção do setor {_production_area(sector)} para lançar a chuva.")
+        area = _production_area(sector, section)
         label = PRODUCTION_RAIN_SCOPE.display_area(unit, area).replace("/", " / ")
         rows.append((unit, day, letter, f"{front_id}@{area}", area, _volume(volume, f"setor {label}"), user_id, now))
-    _write_rain_measurements(conn, PRODUCTION_RAIN_SCOPE, unit, rows)
+    locations = PRODUCTION_RAIN_SCOPE.locations(conn, unit, index) if unit in SECTION_UNITS else ()
+    PRODUCTION_RAIN_SCOPE.write_measurements(conn, unit, rows, locations)
 
 
 def production_rain_board(unit: Any, work_date: Any = None, shift: Any = None, *, now=None) -> dict[str, Any]:

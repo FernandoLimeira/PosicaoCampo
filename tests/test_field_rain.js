@@ -341,10 +341,30 @@ async function main() {
   }`, historical.ctx);
   historical.ctx.apiRequest = async url => {
     assert.equal(url, '/api/production-rain/shift?unit=PST&date=2026-12-09&shift=C');
-    return { ...ctx.launchFixture, unit: 'PST', date: '2026-12-09', shift: 'C', partial_entries: true, locations: [] };
+    return { ...ctx.launchFixture, unit: 'PST', date: '2026-12-09', shift: 'C', partial_entries: true,
+      current_fronts: [
+        { key: '1@12/67742', sector: '67742/12', label: 'Frente atual' },
+        { key: '3@10/67743', sector: '67743/10', label: 'Frente nova' }
+      ],
+      locations: [
+        { key: '1@10/67742', sector: '67742/10', label: 'Frente atual', volume: 8, recorded_position: true },
+        { key: '1@11/67742', sector: '67742/11', label: 'Frente atual', volume: 3 },
+        { key: '2@10/67743', sector: '67743/10', label: 'Frente encerrada', volume: 7 }
+      ] };
   };
   await historical.ctx.openRainLaunch();
   assert.equal(historical.elements.get('#rain-launch-date').max, '2026-12-10');
+  const primaryRows = historical.elements.get('#rain-launch-rows');
+  const previousRows = historical.elements.get('#rain-launch-history-rows');
+  assert.match(primaryRows.innerHTML, /data-rain-volume="1@11\/67742"/);
+  assert.match(primaryRows.innerHTML, /Frente nova[\s\S]*Sem posição no dia/);
+  assert.doesNotMatch(primaryRows.innerHTML, /Frente encerrada|data-rain-volume="1@10\/67742"|data-rain-volume="3@10\/67743"/);
+  assert.match(previousRows.innerHTML, /data-rain-volume="1@10\/67742"/);
+  assert.doesNotMatch(previousRows.innerHTML, /Frente encerrada/);
+  assert.equal(previousRows.hidden, true);
+  historical.ctx.toggleRainLaunchHistory();
+  assert.equal(previousRows.hidden, false);
+  assert.equal(historical.elements.get('#rain-launch-history-toggle').attributes['aria-expanded'], 'true');
   const sectionInputs = [
     { dataset: { rainVolume: '1@10/67742', rainSectionLock: '67742', rainOriginalVolume: '4' }, value: '4' },
     { dataset: { rainVolume: '2@11/67742', rainSectionLock: '67742', rainOriginalVolume: '9' }, value: '9' },

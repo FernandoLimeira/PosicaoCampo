@@ -215,6 +215,7 @@
 .rain-launch-period .field + .field { margin-top: 0; }
 .rain-launch-period--groups .rain-launch-state { grid-column: 1 / -1; padding-bottom: 0; }
 .rain-launch-group { min-width: 0; }
+#rain-launch-history-toggle { align-self: flex-start; }
 
 .rain-launch-state {
   margin: 0;

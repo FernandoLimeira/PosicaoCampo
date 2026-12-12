@@ -120,6 +120,10 @@
         <div id="rain-launch-sector-alert" class="rain-alert" role="status" hidden></div>
         <div id="rain-launch-section-alert" class="rain-alert is-danger" role="alert" hidden></div>
         <div id="rain-launch-inconsistency" class="rain-alert" role="status" hidden></div>
+        {% if production %}
+        <button id="rain-launch-history-toggle" class="modal-button secondary" type="button"
+                aria-expanded="false" aria-controls="rain-launch-history-rows" hidden>Outros setores deste dia</button>
+        {% endif %}
         <div class="rain-launch-table-wrap"{% if production %} tabindex="0" role="region" aria-label="Lista de frentes para lançar chuva"{% endif %}>
           <table class="rain-launch-table">
             <thead>
@@ -130,6 +134,7 @@
               </tr>
             </thead>
             <tbody id="rain-launch-rows"></tbody>
+            {% if production %}<tbody id="rain-launch-history-rows" hidden></tbody>{% endif %}
           </table>
         </div>
       </div>
