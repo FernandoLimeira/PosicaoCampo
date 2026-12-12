@@ -50,6 +50,7 @@ function rainBoardForGroup(data) {
   if (!rainSelectedGroup || data.unit.off_season) return data;
   const locations = rainGroupLocations(data.unit.locations);
   const name = rainGroupName(data.unit.groups);
+  const searched = data.unit.position_date_only ? 'com posição registrada na data selecionada' : 'nos lançamentos dos últimos 3 dias';
   return {
     ...data,
     unit: {
@@ -57,7 +58,7 @@ function rainBoardForGroup(data) {
       locations,
       ...(locations.length ? {} : {
         off_season: true, empty_title: 'SEM FRENTES DO GRUPO',
-        empty_text: `Nenhuma frente de ${name || 'este grupo'} nos lançamentos dos últimos 3 dias.`, empty_caption: name || 'Grupo'
+        empty_text: `Nenhuma frente de ${name || 'este grupo'} ${searched}.`, empty_caption: name || 'Grupo'
       })
     }
   };
@@ -787,8 +788,9 @@ function renderRainLaunchForm(fullData, { focus = true } = {}) {
   save.disabled = missingSections.length > 0 || locations.every(location => location.unavailable);
   const first = rows.querySelector?.('[data-rain-volume]');
   if (first && focus) { first.focus(); first.select?.(); }
+  const saveHint = data.partial_entries ? 'Salvar atualiza apenas os volumes alterados.' : 'Salvar substitui o lançamento.';
   setRainLaunchState(data.launched
-    ? `Turno lançado por ${data.updated_by} em ${formatServerTimestamp(data.updated_at, 'America/Sao_Paulo')}. Salvar substitui o lançamento.`
+    ? `Turno lançado por ${data.updated_by} em ${formatServerTimestamp(data.updated_at, 'America/Sao_Paulo')}. ${saveHint}`
     : data.is_current ? 'Turno atual, ainda sem lançamento.' : 'Turno sem lançamento.');
 }
 
@@ -842,7 +844,7 @@ async function saveRainLaunch(event) {
   let volumes;
   try {
     volumes = collectRainLaunchVolumes();
-    if (!Object.keys(volumes).length) {
+    if (!launch.partial_entries && !Object.keys(volumes).length) {
       setRainLaunchState('Informe um volume de chuva para salvar.', true);
       return;
     }
@@ -867,8 +869,12 @@ async function saveRainLaunch(event) {
       })
     });
     if (rainLaunchData === launch) closeModal('rain-launch-modal');
-    showToast(`Chuva de ${result.unit} · ${result.label} salva (${result.saved} ${result.saved === 1 ? "local" : "locais"}).`);
-    if (getReportUnit() === launch.unit) await showSavedRainShift(result);
+    if (result.saved) {
+      showToast(`Chuva de ${result.unit} · ${result.label} salva (${result.saved} ${result.saved === 1 ? "local" : "locais"}).`);
+      if (getReportUnit() === launch.unit) await showSavedRainShift(result);
+    } else {
+      showToast('Nenhuma alteração no lançamento de chuva.');
+    }
   } catch (error) {
     if (rainLaunchData === launch) setRainLaunchState(error.message || 'Não foi possível salvar a chuva.', true);
   } finally {

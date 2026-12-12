@@ -57,6 +57,26 @@ class ProductionRainDatabase(unittest.TestCase):
 
 
 class ProductionRainModelTests(ProductionRainDatabase):
+    def test_blank_production_launch_preserves_measurements_and_accepts_explicit_zero(self):
+        day = "2026-12-10"
+        self.entry("NRD", day, 901, "3002")
+        self.entry("NRD", day, 902, "3001")
+        form = rain.production_rain_shift_form("NRD", day, "A", now=NOW)
+        self.assertTrue(form["partial_entries"])
+        self.assertEqual(self.launch("NRD", day, "A", {})["saved"], 0)
+        self.assertEqual(rain.production_rain_shift_form("NRD", day, "A", now=NOW), form)
+
+        self.assertEqual(self.launch("NRD", day, "A", {"901@3002": 0})["saved"], 1)
+        updated = rain.production_rain_shift_form("NRD", day, "A", now=NOW)
+        self.assertEqual({item["key"]: item["volume"] for item in updated["locations"]},
+                         {"901@3002": 0, "902@3001": None})
+        self.assertEqual(self.launch("NRD", day, "A", {"902@3001": 5})["saved"], 1)
+        updated = rain.production_rain_shift_form("NRD", day, "A", now=NOW)
+        self.assertEqual({item["key"]: item["volume"] for item in updated["locations"]},
+                         {"901@3002": 0, "902@3001": 5})
+        self.assertEqual(self.launch("NRD", day, "A", {}, now=NOW + 60)["saved"], 0)
+        self.assertEqual(rain.production_rain_shift_form("NRD", day, "A", now=NOW + 60), updated)
+
     def test_correction_replaces_only_the_measurements_in_the_selected_unit_and_shift(self):
         previous, today = "2026-12-09", "2026-12-10"
         front = "901@3002"
@@ -515,6 +535,40 @@ class ProductionRainModelTests(ProductionRainDatabase):
         board = rain.production_rain_board("NRD", current, "A", now=NOW)["unit"]
         self.assertEqual(next(item for item in board["locations"] if item["key"] == "902@3002")["accumulated"], 12)
 
+    def test_reference_filters_use_the_position_recorded_on_the_selected_day(self):
+        earlier, previous, today = "2026-12-08", "2026-12-09", "2026-12-10"
+        self.entry("NRD", earlier, 903, "4")
+        self.entry("NRD", previous, 901, "3001")
+        self.entry("NRD", today, 901, "3002")
+        self.entry("NRD", today, 902, "3002")
+        with storage.connection() as conn:
+            conn.execute("UPDATE production_daily_entries SET group_name='Grupo Teste Chuva' WHERE work_date=?",
+                         (previous,))
+            conn.execute("INSERT INTO production_groups(id,name,created_at,updated_at) VALUES (901,'Outro Grupo',?,?)",
+                         (NOW, NOW))
+            conn.execute("UPDATE production_service_fronts SET name='Preparo atual',group_id=901 WHERE id=901")
+        # Um volume retroativo pode existir fora da posição daquela data.
+        self.launch("NRD", previous, "A", {"901@3001": 8, "902@3002": 12})
+
+        historical = rain.production_rain_board("NRD", previous, "A", now=NOW)["unit"]
+        self.assertTrue(historical["position_date_only"])
+        self.assertEqual([(item["key"], item["label"], item["group"], item["values"]) for item in historical["locations"]],
+                         [("901@3001", "Preparo de solo", 900, [8])])
+        selected_today = rain.production_rain_board("NRD", today, "A", now=NOW)["unit"]
+        self.assertEqual({item["key"] for item in selected_today["locations"]}, {"901@3002", "902@3002"})
+        no_position = rain.production_rain_board("NRD", "2026-12-07", "A", now=NOW)["unit"]
+        self.assertEqual(no_position["locations"], [])
+        self.assertEqual(no_position["empty_title"], "SEM POSIÇÃO NO DIA")
+
+        automatic = rain.production_rain_board("NRD", now=NOW)["unit"]
+        self.assertNotIn("position_date_only", automatic)
+        self.assertIn("903@4", {item["key"] for item in automatic["locations"]})
+        report = rain.production_rain_report(previous, "A", units=("NRD",), now=NOW)["units"][0]
+        self.assertEqual({item["key"] for item in report["locations"]}, {"901@3001", "902@3002", "903@4"})
+        popup = rain.production_rain_shift_form("NRD", previous, "A", now=NOW)
+        self.assertIn("901@3002", {item["key"] for item in popup["current_fronts"]})
+        self.assertEqual(next(item["volume"] for item in popup["locations"] if item["key"] == "902@3002"), 12)
+
     def test_hidden_locations_in_launch_keep_existing_values(self):
         self.entry("NRD", "2026-12-10", 901, "3001")
         self.entry("NRD", "2026-12-10", 901, "4")
@@ -540,8 +594,6 @@ class ProductionRainModelTests(ProductionRainDatabase):
             self.launch("NRD", "2026-12-10", "A", {"902@3002": 1, "999@1": 1})
         with self.assertRaisesRegex(ValueError, "Usina não está nos lançamentos"):  # sem Usina na Produção
             self.launch("NRD", "2026-12-10", "A", {"USINA": 1})
-        with self.assertRaisesRegex(ValueError, "Faltou o volume de: Preparo de solo"):
-            self.launch("NRD", "2026-12-10", "A", {"902@3002": 1})
         with self.assertRaisesRegex(ValueError, "não tem frentes lançadas"):
             self.launch("PST", "2026-12-10", "A", {"1@1": 1})
         self.assertEqual(self.launch("NRD", "2026-12-10", "A", {"902@3002": 3, "901@3002": 3})["saved"], 2)
@@ -685,6 +737,12 @@ class ProductionRainHttpTests(ProductionRainDatabase):
                          [("3002", [6, 2.5])])
         updated = json.loads(self.request("/api/production-rain/shift", user=editor, query="unit=NRD")["body"])
         self.assertEqual({item["key"]: item["volume"] for item in updated["locations"]}, volumes)
+        empty_save = self.request("/api/production-rain/shift", user=editor, method="PUT",
+                                  body={"unit": "NRD", "date": current[0], "shift": current[1],
+                                        "revision": updated["revision"], "volumes": {}})
+        self.assertEqual((empty_save["status"], json.loads(empty_save["body"])["saved"]), (200, 0))
+        self.assertEqual(json.loads(self.request("/api/production-rain/shift", user=editor, query="unit=NRD")["body"]),
+                         updated)
         blocked = self.request("/api/production-rain/shift", user=editor, method="PUT",
                                body={"unit": "PPT", "date": current[0], "shift": current[1], "volumes": {"901@1": 1}})
         self.assertEqual(blocked["status"], 403)

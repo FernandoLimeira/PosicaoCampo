@@ -329,6 +329,33 @@ async function main() {
   assert.deepEqual({ ...launchUnit.ctx.collectRainLaunchVolumes() }, {});
   fixedInput.value = '0';
   assert.deepEqual({ ...launchUnit.ctx.collectRainLaunchVolumes() }, { 'point:1': 0 });
+
+  vm.runInContext('rainLaunchData = { ...rainLaunchData, partial_entries: true }', launchUnit.ctx);
+  const blankField = { dataset: { rainVolume: '1@12', rainOriginalVolume: '3' }, value: '' };
+  const zeroField = { dataset: { rainVolume: '2@12', rainOriginalVolume: '' }, value: '' };
+  launchUnit.ctx.document.querySelectorAll = selector => selector === '[data-rain-volume]' ? [blankField, zeroField] : [];
+  launchUnit.ctx.onRainLaunchVolumeInput({ target: blankField });
+  const closedLaunches = [];
+  const launchToasts = [];
+  let refreshedLaunches = 0;
+  launchUnit.ctx.closeModal = id => closedLaunches.push(id);
+  launchUnit.ctx.showToast = message => launchToasts.push(message);
+  launchUnit.ctx.showSavedRainShift = async () => { refreshedLaunches++; };
+  launchUnit.ctx.apiRequest = async (path, options) => {
+    const body = JSON.parse(options.body);
+    productionRequests.push({ path, body });
+    return { unit: 'PPT', label: '10/12 TB', saved: Object.keys(body.volumes).length };
+  };
+  await launchUnit.ctx.saveRainLaunch({ preventDefault() {} });
+  assert.deepEqual(productionRequests.at(-1).body.volumes, {});
+  assert.equal(closedLaunches.at(-1), 'rain-launch-modal');
+  assert.equal(launchToasts.at(-1), 'Nenhuma alteração no lançamento de chuva.');
+  assert.equal(refreshedLaunches, 0);
+  zeroField.value = '0';
+  launchUnit.ctx.onRainLaunchVolumeInput({ target: zeroField });
+  await launchUnit.ctx.saveRainLaunch({ preventDefault() {} });
+  assert.deepEqual(productionRequests.at(-1).body.volumes, { '2@12': 0 });
+  assert.equal(refreshedLaunches, 1);
   launchUnit.ctx.document.querySelectorAll = unitQuery;
 
   const historical = context('?unit=PST', 'PST', 'PST', '/producao/chuva');

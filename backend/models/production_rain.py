@@ -65,6 +65,8 @@ class ProductionRainScope(RainScope):
     source_phrase: str = "nos lançamentos de Frentes e serviços"
     empty_error: str = "não tem frentes lançadas em Frentes e serviços nos últimos 3 dias."
     show_removed: bool = False
+    reference_uses_daily_position: bool = True
+    partial_entries: bool = True
 
     def display_area(self, unit: str, area: str) -> str:
         if unit in SECTION_UNITS:
@@ -76,9 +78,6 @@ class ProductionRainScope(RainScope):
 
     def locked_section(self, unit: str, area: str) -> str:
         return area.partition("/")[2].strip() if unit in SECTION_UNITS else ""
-
-    def allows_partial_entries(self, unit: str, *, historical: bool) -> bool:
-        return historical or unit in SECTION_UNITS
 
     def uses_current_launch_sectors(self, unit: str) -> bool:
         return unit == "NRD"
@@ -150,14 +149,17 @@ class ProductionRainScope(RainScope):
         return areas
 
     def locations(self, conn, unit: str, reference: int, *,
-                  history_before: int | None = None) -> list[dict[str, Any]]:
+                  history_before: int | None = None, exact_date: bool = False) -> list[dict[str, Any]]:
         """Posição do dia ou a mais recente em 3 dias; em dia anterior, inclui os vínculos da época."""
         reference_date, letter = shift_from_index(reference)
         historical_day = history_before is not None and reference_date < shift_from_index(history_before)[0]
-        start = (date.fromisoformat(reference_date) - timedelta(days=ACCUMULATION_DAYS)).isoformat()
+        start = reference_date if exact_date else (
+            date.fromisoformat(reference_date) - timedelta(days=ACCUMULATION_DAYS)
+        ).isoformat()
         rows = conn.execute(
             """
-            SELECT e.service_front_id, e.user_item_id, f.name, e.work_date, e.sector, e.section, e.status,
+            SELECT e.service_front_id, e.user_item_id, f.name, e.service_name, e.group_name,
+                   e.work_date, e.sector, e.section, e.status,
                    s.name AS status_name, s.style_key
             FROM production_daily_entries e
             JOIN production_service_fronts f ON f.id = e.service_front_id
@@ -193,9 +195,11 @@ class ProductionRainScope(RainScope):
             sector = _production_area(row["sector"], str(row["section"] or "").strip() if pair else "")
             key = f"{row['service_front_id']}@{sector}"
             status = str(row["status_name"] or row["status"] or "").strip()
-            locations.setdefault(key, {"key": key, "label": str(row["name"] or "").strip(), "sector": sector,
-                                       "status": {"label": status, "group": row["style_key"] or "waiting"} if status else None})
-        if historical_day:
+            label = (row["service_name"] or row["name"]) if exact_date else row["name"]
+            locations.setdefault(key, {"key": key, "label": str(label or "").strip(), "sector": sector,
+                                       "status": {"label": status, "group": row["style_key"] or "waiting"} if status else None,
+                                       **({"reference_group": row["group_name"]} if exact_date else {})})
+        if historical_day and not exact_date:
             # Uma correção de posição no próprio dia pode ter substituído o setor do lançamento diário.
             # Mantém editáveis os setores que já tinham chuva naquele turno.
             recorded_areas = {}
