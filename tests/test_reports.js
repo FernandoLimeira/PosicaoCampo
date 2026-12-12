@@ -317,12 +317,12 @@ async function main() {
   standalone.drawSacaroseExportUnit = (ctx, code) => { drawn.push({ code }); return 200; };
   const unit = { code: 'NRD', name: 'Narandiba', rows: [['1', '10', 'green', 'EM ATIVIDADE']], rain: [] };
   const global = ['PPT', 'NRD', 'RBR', 'PST'].map(code => ({ ...unit, code }));
-  // A emissão global usa o layout aprovado (720 px de referência, escala 2,5x)
+  // A emissão global usa o layout da referência (780 px, escala 2,5x)
   // e desenha cada unidade em globalDrawCard.
   const drawGlobalCard = standalone.globalDrawCard;
   standalone.globalDrawCard = (ctx, layout, unit) => drawn.push({ code: unit.code, layout });
   const globalImage = await standalone.generateReportImageBlob(global);
-  assert.equal(globalImage.width, 1800);
+  assert.equal(globalImage.width, 1950);
   assert.deepEqual(drawn.map(item => item.code).sort(), ['NRD', 'PPT', 'PST', 'RBR']);
   standalone.globalDrawCard = drawGlobalCard;
   await assert.rejects(standalone.generateReportImageBlob([unit]), /quatro unidades/);
@@ -344,6 +344,9 @@ async function main() {
   await standalone.generateReportImageBlob([ppt, ...global.filter(unit => unit.code !== 'PPT')], {
     ...summary, units: [{ ...summary.units[0], received: [{ front: '19', home_unit: 'NRD', atr: 127.91 }] }]
   });
+  assert(labels.includes('Troca de Turno'));
+  assert(labels.includes('DATA DE REFERÊNCIA'));
+  assert(labels.includes('PROCESSADO DIA'));
   assert(labels.includes('ATR GERAL'));
   assert(!labels.includes('ATR RECEBIDO'));
   assert.deepEqual([data.industry, data.millingShift, data.deliveryShift, data.stock, data.milling3h, data.delivery3h,

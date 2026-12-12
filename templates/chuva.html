@@ -38,12 +38,14 @@
           <select id="rain-group-filter" aria-label="Grupo de produção"><option value="">Todos</option></select>
         </label>
         {% endif %}
-        <button id="rain-reference-latest" class="modal-button secondary" type="button">Último lançado</button>
       </form>
-      <button id="rain-export-unit" class="modal-button secondary" type="button" title="Informativo só desta unidade, no turno de referência escolhido">Emitir imagem da unidade</button>
-      {% if can_launch %}
-      <button id="rain-launch-open" class="modal-button save" type="button">Lançar chuva</button>
-      {% endif %}
+      <div class="rain-header-buttons">
+        <button id="rain-reference-latest" class="modal-button secondary" type="button">Último lançado</button>
+        <button id="rain-export-unit" class="modal-button secondary" type="button" title="Informativo só desta unidade, no turno de referência escolhido">Emitir imagem da unidade</button>
+        {% if can_launch %}
+        <button id="rain-launch-open" class="modal-button save" type="button">Lançar chuva</button>
+        {% endif %}
+      </div>
     </div>
   </header>
 

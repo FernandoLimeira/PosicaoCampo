@@ -11,12 +11,26 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 10px;
+  min-width: 0;
+}
+
+.rain-header-buttons {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.rain-header-buttons .modal-button {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .rain-reference {
   display: flex;
   align-items: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
 }
 
 .rain-reference .field + .field { margin-top: 0; }
@@ -262,9 +276,12 @@
 
 @media (max-width: 760px) {
   .rain-summary { grid-template-columns: 1fr; }
-  .rain-reference { flex-wrap: wrap; }
   .rain-reference input { width: 140px; }
-  .rain-header-actions .modal-button { min-height: 38px; }
+  .rain-header-buttons { width: 100%; }
+  .rain-header-buttons .modal-button {
+    flex: 1 1 0;
+    padding: 4px 8px;
+  }
   .rain-launch-body { padding: 14px; }
   .rain-launch-period { grid-template-columns: 1fr 90px; }
   .rain-launch-group { grid-column: 1 / -1; }
