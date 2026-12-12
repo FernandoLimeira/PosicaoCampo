@@ -77,18 +77,15 @@ async function main() {
   assert(drawn.some(item => item.text === 'SOLO ÚMIDO'), 'Solo úmido aparece em destaque (pílula amarela)');
   assert(drawn.some(item => item.text === 'Parada'));
   assert(!drawn.some(item => /situação crítica/i.test(item.text)));
-  const legend = drawn.filter(item => item.y === vm.runInContext('GLOBAL_LEGEND_Y', ctx));
-  assert.deepEqual(legend.map(item => item.text), ['Em atividade', 'Solo úmido / mudança / teste', 'Parado / oficina / crítico']);
-  assert(legend.every((item, index) => index === legend.length - 1
-    || item.x + item.maxWidth < legend[index + 1].x), 'A legenda deve ficar alinhada sem sobreposição');
-  assert(drawn.some(item => item.text === 'CTT' && item.color === '#77b82a'));
+  assert(!drawn.some(item => /solo úmido \/ mudança|parado \/ oficina/i.test(item.text)));
+  assert(drawn.some(item => item.text === 'CTT' && item.color === '#8dc63f'));
 
-  // A legenda mostra só os status usados em alguma frente (sem solo úmido, ele não aparece).
+  // A imagem usa os status das próprias frentes do fechamento.
   const onlyActive = { ...source, rows: source.rows.filter(row => ctx.getFieldStatus(row[3]).image_status === 'EM ATIVIDADE') };
   drawn.length = 0;
   await ctx.generateReportImageBlob(['PPT', 'NRD', 'RBR', 'PST'].map(code => ({ ...onlyActive, code })));
-  assert.deepEqual(drawn.filter(item => item.y === vm.runInContext('GLOBAL_LEGEND_Y', ctx)).map(item => item.text), ['Em atividade']);
-  assert(!drawn.some(item => /mudança ou teste/i.test(item.text)));
+  assert(drawn.some(item => /^em atividade$/i.test(item.text)));
+  assert(!drawn.some(item => /^(solo úmido|parada)$/i.test(item.text)));
 
   const config = ctx.document.querySelector('#field-status-config-form');
   const custom = { label: 'MUDANÇA PARA OFICINA', status_group: 'stopped', group: 'stopped', color: 'red',
@@ -112,7 +109,6 @@ async function main() {
   await ctx.generateReportImageBlob(['PPT', 'NRD', 'RBR', 'PST'].map(code => ({ ...source, code,
     rows: [['01', '101', '', custom.label, '145']] })));
   assert(drawn.some(item => item.text === 'Mudança para oficina' && item.color === '#d78225'));
-  assert.deepEqual(drawn.filter(item => item.y === vm.runInContext('GLOBAL_LEGEND_Y', ctx)).map(item => item.text), ['Parado / oficina / crítico']);
 
   // Salvar em Ver usa a versão aberta e mantém observações, chuva, ATR e demais frentes/unidades.
   vm.runInContext('unitMeta.PPT = { version: 7 };', ctx);
@@ -127,8 +123,10 @@ async function main() {
   const detailContext = { unit: 'PPT', front: opened.rows[0][0], sector: opened.rows[0][1], index: 0,
     unitSnapshot: JSON.parse(JSON.stringify(opened)), version: 7 };
   let sent;
+  const unitsResponse = () => vm.runInContext('({ units: clone(units), meta: clone(unitMeta) })', ctx);
   ctx.renderDashboard = () => {};
   ctx.apiRequest = async (path, options) => {
+    if (path === '/api/units') return unitsResponse();
     sent = { path, ...JSON.parse(options.body) };
     return { unit: sent.unit, meta: { version: 8 } };
   };
@@ -153,7 +151,8 @@ async function main() {
   vm.runInContext('moduleAccess.dashboard.edit = true;', ctx);
   ctx.detailContext = detailContext;
   vm.runInContext('activeFieldFrontContext = detailContext;', ctx);
-  ctx.apiRequest = async (_path, options) => ({ unit: JSON.parse(options.body).unit, meta: { version: 9 } });
+  ctx.apiRequest = async (path, options) => path === '/api/units'
+    ? unitsResponse() : { unit: JSON.parse(options.body).unit, meta: { version: 9 } };
   ctx.showToast = () => {};
   ctx.setupEvents();
   const button = { disabled: false };
