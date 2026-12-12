@@ -80,6 +80,9 @@ class ProductionRainScope(RainScope):
     def allows_partial_entries(self, unit: str, *, historical: bool) -> bool:
         return historical or unit in SECTION_UNITS
 
+    def uses_current_launch_sectors(self, unit: str) -> bool:
+        return unit == "NRD"
+
     def write_measurements(self, conn, unit: str, rows, locations) -> None:
         rows = list(rows)
         section_slots = _write_rain_measurements(conn, self, unit, rows)

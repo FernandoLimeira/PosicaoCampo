@@ -256,6 +256,19 @@ class RainScope:
     def allows_partial_entries(self, unit: str, *, historical: bool) -> bool:
         return False
 
+    def uses_current_launch_sectors(self, unit: str) -> bool:
+        return False
+
+    def launch_locations(self, conn, unit: str, index: int, current_index: int, *, historical: bool):
+        locations = self.locations(conn, unit, index, history_before=current_index if historical else None)
+        if self.show_removed or not historical:
+            return locations, None
+        roster = self.locations(conn, unit, current_index)
+        if self.uses_current_launch_sectors(unit):
+            historical_keys = {item["key"] for item in locations}
+            locations += [item for item in roster if not item.get("point_type") and item["key"] not in historical_keys]
+        return locations, roster
+
     def write_measurements(self, conn, unit: str, rows, locations) -> None:
         _write_rain_measurements(conn, self, unit, rows)
 
@@ -691,9 +704,7 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
     historical = day < shift_from_index(current_index)[0]
     with connection() as conn:
         conn.execute("BEGIN")
-        current = scope.locations(conn, unit, index, history_before=current_index if historical else None)
-        current_roster = (scope.locations(conn, unit, current_index)
-                          if historical and not scope.show_removed else None)
+        current, current_roster = scope.launch_locations(conn, unit, index, current_index, historical=historical)
         farms = _area_farms(conn, scope, unit, _farms(conn))
         recorded = {row["location_key"]: row for row in conn.execute(
             f"""SELECT r.location_key, r.sector, r.volume_mm, r.updated_at, r.updated_by, users.name AS updated_by_name
@@ -777,7 +788,7 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
         "missing_sections": _missing_sections(current) if locations else [],
         "groups": group_options,
         "locations": locations,
-        **({"current_fronts": [
+        **({"use_current_sectors": scope.uses_current_launch_sectors(unit), "current_fronts": [
             {"key": item["key"], "label": item["label"], "group": group_of.get(item["key"]),
              "sector": scope.display_area(unit, item["sector"])}
             for item in current_roster if not item.get("point_type")
@@ -814,7 +825,7 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
-        locations = scope.locations(conn, unit, index, history_before=current_index if historical else None)
+        locations, _ = scope.launch_locations(conn, unit, index, current_index, historical=historical)
         current = {item["key"]: item for item in locations}
         recorded_rows = {row["location_key"]: row for row in conn.execute(
             f"""SELECT location_key, sector, volume_mm, updated_by, updated_at FROM {scope.table}

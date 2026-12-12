@@ -482,14 +482,38 @@ class ProductionRainModelTests(ProductionRainDatabase):
         form = rain.production_rain_shift_form("NRD", "2026-12-10", "A", now=NOW)
         self.assertEqual([item["key"] for item in form["locations"]], ["902@3002"])
         previous = rain.production_rain_shift_form("NRD", "2026-12-09", "A", now=NOW)
-        self.assertEqual([item["key"] for item in previous["locations"]], ["901@3001"])
+        self.assertEqual({item["key"] for item in previous["locations"]}, {"901@3001", "902@3002"})
         self.assertEqual([item["key"] for item in previous["current_fronts"]], ["902@3002"])
         self.launch("NRD", "2026-12-09", "A", {"901@3001": 12})
         # Mesmo que o lançamento operacional daquele dia seja corrigido, a chuva original é editável.
         with storage.connection() as conn:
             conn.execute("UPDATE production_daily_entries SET sector='4' WHERE work_date='2026-12-09' AND unit_code='NRD'")
         previous = rain.production_rain_shift_form("NRD", "2026-12-09", "A", now=NOW)
-        self.assertEqual({item["key"]: item["volume"] for item in previous["locations"]}, {"901@3001": 12, "901@4": None})
+        self.assertEqual({item["key"]: item["volume"] for item in previous["locations"]},
+                         {"901@3001": 12, "901@4": None, "902@3002": None})
+
+    def test_nrd_can_enter_rain_for_current_sectors_on_a_day_without_positions(self):
+        current, previous = "2026-12-10", "2026-12-09"
+        self.entry("NRD", current, 902, "3001")
+        self.entry("NRD", current, 902, "3002")
+        self.entry("NRD", current, 901, "3002")
+        today = {"902@3001": 5, "902@3002": 4, "901@3002": 7}
+        self.launch("NRD", current, "A", today)
+        form = rain.production_rain_shift_form("NRD", previous, "A", now=NOW)
+        self.assertTrue(form["use_current_sectors"])
+        self.assertEqual({item["key"]: item["volume"] for item in form["locations"]}, dict.fromkeys(today))
+
+        rain.save_production_rain_shift({
+            "unit": "NRD", "date": previous, "shift": "A", "volumes": {"902@3002": 12},
+            "revision": form["revision"],
+        }, self.admin["id"], now=NOW)
+        previous_form = rain.production_rain_shift_form("NRD", previous, "A", now=NOW)
+        self.assertEqual({item["key"]: item["volume"] for item in previous_form["locations"]},
+                         {**dict.fromkeys(today), "902@3002": 12})
+        today_form = rain.production_rain_shift_form("NRD", current, "A", now=NOW)
+        self.assertEqual({item["key"]: item["volume"] for item in today_form["locations"]}, today)
+        board = rain.production_rain_board("NRD", current, "A", now=NOW)["unit"]
+        self.assertEqual(next(item for item in board["locations"] if item["key"] == "902@3002")["accumulated"], 12)
 
     def test_hidden_locations_in_launch_keep_existing_values(self):
         self.entry("NRD", "2026-12-10", 901, "3001")

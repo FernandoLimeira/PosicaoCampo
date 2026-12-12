@@ -700,6 +700,15 @@ function rainLaunchPositions(data) {
   }
   for (const [frontId, positions] of today) {
     const options = byFront.get(frontId) || [];
+    if (data.use_current_sectors) {
+      const currentKeys = new Set(positions.map(position => position.key));
+      for (const position of positions) {
+        primary.push(options.find(option => option.key === position.key)
+          || { ...position, unavailable: true, in_position: true });
+      }
+      additional.push(...options.filter(option => !currentKeys.has(option.key)));
+      continue;
+    }
     const dayPosition = options.find(option => positions.some(position => position.key === option.key))
       || options.find(option => !option.recorded_position) || options[0];
     primary.push(dayPosition || { ...positions[0], unavailable: true, in_position: true });

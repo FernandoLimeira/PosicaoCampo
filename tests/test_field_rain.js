@@ -365,6 +365,21 @@ async function main() {
   historical.ctx.toggleRainLaunchHistory();
   assert.equal(previousRows.hidden, false);
   assert.equal(historical.elements.get('#rain-launch-history-toggle').attributes['aria-expanded'], 'true');
+  const nrdLocations = {
+    unit: 'NRD', use_current_sectors: true,
+    current_fronts: [
+      { key: '1@3000', sector: '3000', label: 'Cobrição' },
+      { key: '1@3001', sector: '3001', label: 'Cobrição' },
+      { key: '1@3002', sector: '3002', label: 'Cobrição' },
+      { key: '2@3000', sector: '3000', label: 'Colheita Muda' }
+    ]
+  };
+  nrdLocations.locations = [...nrdLocations.current_fronts,
+    { key: '2@4', sector: '4', label: 'Colheita Muda', volume: 12 },
+    { key: '3@100', sector: '100', label: 'Frente encerrada' }];
+  const nrdPositions = historical.ctx.rainLaunchPositions(nrdLocations);
+  assert.deepEqual(Array.from(nrdPositions.primary, position => position.key), ['1@3000', '1@3001', '1@3002', '2@3000']);
+  assert.deepEqual(Array.from(nrdPositions.additional, position => position.key), ['2@4']);
   const sectionInputs = [
     { dataset: { rainVolume: '1@10/67742', rainSectionLock: '67742', rainOriginalVolume: '4' }, value: '4' },
     { dataset: { rainVolume: '2@11/67742', rainSectionLock: '67742', rainOriginalVolume: '9' }, value: '9' },
