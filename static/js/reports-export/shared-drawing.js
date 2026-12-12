@@ -33,6 +33,57 @@ async function loadImageAsset(path, errorMessage) {
   });
 }
 
+const SHIFT_REPORT_HEADER_WIDTH = 780;
+const SHIFT_REPORT_HEADER_HEIGHT = 70;
+const SHIFT_REPORT_FONT = 'Inter, Arial, sans-serif';
+
+async function loadShiftReportHeaderAssets() {
+  const fonts = typeof document !== 'undefined' ? document.fonts : null;
+  const fontLoads = fonts?.load ? [400, 500, 600, 700, 800]
+    .map(weight => fonts.load(`${weight} 16px Inter`).catch(() => null)) : [];
+  const [logo] = await Promise.all([
+    loadImageAsset('/assets/rain-report-logo.png', 'Logo do cabeçalho indisponível.').catch(() => null),
+    ...fontLoads
+  ]);
+  return logo;
+}
+
+function drawShiftReportHeader(ctx, width, { kicker, moduleName, subtitle, date, shift, pageLabel = '', logo }) {
+  const designWidth = SHIFT_REPORT_HEADER_WIDTH;
+  const scale = width / designWidth;
+  const stripeTop = SHIFT_REPORT_HEADER_HEIGHT - 3.5;
+  const accent = '#8dc63f';
+  const text = (value, x, y, maxWidth, size, weight = '700', color = '#ffffff', align = 'left', spacing = 0) => {
+    ctx.font = `${weight} ${size}px ${SHIFT_REPORT_FONT}`;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
+    ctx.fillText(value, x, y, maxWidth);
+  };
+
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#305160';
+  ctx.fillRect(0, 0, designWidth, stripeTop);
+  ctx.fillStyle = '#7cb82f';
+  ctx.fillRect(0, stripeTop, designWidth, 3.5);
+
+  text(kicker, 12, 14.5, 400, 8.3, '700', accent, 'left', .18);
+  const title = 'Troca de Turno';
+  text(title, 13, 35.5, 220, 18.8);
+  text(moduleName, 15.3 + ctx.measureText(title).width, 35.5, 390, 18.8, '700', accent);
+  text(subtitle, 12, 58.7, 425, 8.5, '400', '#ffffff', 'left', .25);
+
+  const right = designWidth - 94;
+  text('DATA DE REFERÊNCIA', right, 14, 180, 7.2, '700', '#ffffff', 'right');
+  text(date, right, 35.8, 180, 16, '800', '#f7c21b', 'right');
+  const shiftCaption = `Turno ${shift}${pageLabel ? ` · ${pageLabel}` : ''}`;
+  text(shiftCaption, right, 58.7, 180, 8.5, '400', '#ffffff', 'right', .4);
+  if (logo) ctx.drawImage(logo, designWidth - 68, 10.5, 44.5, 44.5);
+  ctx.restore();
+}
+
 function roundedRectPath(ctx, x, y, width, height, radius) {
   const r = Math.min(radius, width / 2, height / 2);
   ctx.beginPath();

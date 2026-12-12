@@ -1,5 +1,6 @@
 // Relatório visual da Produção Agrícola, no formato da troca de turno.
 const PRODUCTION_EXPORT_WIDTH = 1080;
+const PRODUCTION_EXPORT_HEADER_HEIGHT = SHIFT_REPORT_HEADER_HEIGHT * PRODUCTION_EXPORT_WIDTH / SHIFT_REPORT_HEADER_WIDTH;
 const PRODUCTION_EXPORT_PIXEL_WIDTH = 4096;
 const PRODUCTION_EXPORT_SCALE = PRODUCTION_EXPORT_PIXEL_WIDTH / PRODUCTION_EXPORT_WIDTH;
 const PRODUCTION_EXPORT_MAX_PIXEL_HEIGHT = 12000;
@@ -150,21 +151,6 @@ function productionExportGroupIcon(ctx, x, y, name) {
     ctx.setLineDash([]);
   }
 }
-
-function productionExportCalendar(ctx, x, y) {
-  ctx.strokeStyle = PRODUCTION_EXPORT_COLORS.wet;
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(x, y + 4, 24, 23);
-  productionExportRule(ctx, x, y + 11, x + 24, PRODUCTION_EXPORT_COLORS.wet);
-  [x + 6, x + 17].forEach(day => {
-    ctx.beginPath(); ctx.moveTo(day, y); ctx.lineTo(day, y + 8); ctx.stroke();
-  });
-  ctx.fillStyle = PRODUCTION_EXPORT_COLORS.wet;
-  [[x + 6, y + 16], [x + 15, y + 16], [x + 6, y + 22], [x + 15, y + 22]].forEach(([dotX, dotY]) => {
-    ctx.fillRect(dotX, dotY, 3, 3);
-  });
-}
-
 
 // Turnos de campo (horário de Brasília): A até 07:20, B até 15:40, C no restante.
 function productionExportShift(parts = saoPauloDateParts()) {
@@ -381,64 +367,25 @@ function productionExportLegendLayout(page, statusByCode) {
   const entries = groups.map((group, index) => ({
     state: group.key,
     label: group.name,
-    x: 40 + index * columnWidth, y: 334, width: Math.max(1, columnWidth - 35)
+    x: 40 + index * columnWidth, y: PRODUCTION_EXPORT_HEADER_HEIGHT + 26, width: Math.max(1, columnWidth - 35)
   }));
   return { entries, font };
 }
 
-function drawProductionExportHeader(ctx, workDate, pageNumber, totalPages, height, legend) {
+function drawProductionExportHeader(ctx, workDate, pageNumber, totalPages, height, legend, logo) {
   ctx.fillStyle = PRODUCTION_EXPORT_BODY;
   ctx.fillRect(0, 0, PRODUCTION_EXPORT_WIDTH, height);
-  ctx.fillStyle = PRODUCTION_EXPORT_HEADER;
-  ctx.fillRect(0, 0, PRODUCTION_EXPORT_WIDTH, 352);
-  ctx.fillStyle = '#5a6e7b';
-  ctx.fillRect(0, 89, PRODUCTION_EXPORT_WIDTH, 3);
-  // Faixa com as cores dos status logo abaixo do cabeçalho.
-  const stripeWidth = PRODUCTION_EXPORT_WIDTH / PRODUCTION_STATUS_GROUPS.length;
-  PRODUCTION_STATUS_GROUPS.forEach((group, index) => {
-    ctx.fillStyle = group.color;
-    ctx.fillRect(index * stripeWidth, 352, stripeWidth, 7);
+  drawShiftReportHeader(ctx, PRODUCTION_EXPORT_WIDTH, {
+    kicker: 'GRUPO COCAL  ·  COA / PRODUÇÃO AGRÍCOLA', moduleName: 'Produção Agrícola',
+    subtitle: 'Preparo, plantio, tratos culturais e fertirrigação', date: formatIsoDateBr(workDate),
+    shift: productionExportShift(), pageLabel: totalPages > 1 ? `${pageNumber}/${totalPages}` : '', logo
   });
-
-  const parts = saoPauloDateParts();
-  const topFont = `bold 32px ${PRODUCTION_EXPORT_TITLE_FONT}`;
-  const greeting = greetingForHour(parts.hour).toUpperCase();
-  const greetingWidth = Math.min(200, productionExportMeasure(ctx, greeting, topFont));
-  productionExportText(ctx, greeting, 40, 62, 200, topFont, '#ffffff');
-  let x = 40 + greetingWidth + 22;
-  ctx.fillStyle = '#8ea2ad';
-  ctx.fillRect(x, 30, 2, 38);
-  x += 22;
-  productionExportCalendar(ctx, x, 34);
-  x += 39;
-  const dateText = formatIsoDateBr(workDate);
-  const dateWidth = Math.min(220, productionExportMeasure(ctx, dateText, topFont));
-  productionExportText(ctx, dateText, x, 62, 220, topFont, '#ffffff');
-  x += dateWidth + 22;
-  ctx.fillStyle = '#8ea2ad';
-  ctx.fillRect(x, 30, 2, 38);
-  productionExportText(ctx, `TURNO ${productionExportShift(parts)}`, x + 22, 62, 200, topFont,
-    PRODUCTION_EXPORT_COLORS.wet);
-  if (totalPages > 1) {
-    ctx.save();
-    ctx.textAlign = 'right';
-    productionExportText(ctx, `${pageNumber}/${totalPages}`, 1040, 62, 80,
-      `bold 22px ${PRODUCTION_EXPORT_TITLE_FONT}`, '#c5d2d8');
-    ctx.restore();
-  }
-
-  productionExportText(ctx, 'TROCA DE TURNO', 40, 181, 640,
-    `bold 74px Impact, ${PRODUCTION_EXPORT_FONT}`, '#ffffff');
-  productionExportText(ctx, 'PRODUÇÃO AGRÍCOLA', 40, 250, 640,
-    `bold 70px Impact, ${PRODUCTION_EXPORT_FONT}`, PRODUCTION_EXPORT_COLORS.active);
-  productionExportText(ctx, 'Preparo, plantio, tratos culturais e fertirrigação', 40, 293, 930,
-    `24px ${PRODUCTION_EXPORT_FONT}`, '#ffffff');
   legend.entries.forEach(({ state, label, x: entryX, y, width }) => {
     ctx.beginPath();
     ctx.arc(entryX + 9, y - 7, 8, 0, Math.PI * 2);
     ctx.fillStyle = PRODUCTION_EXPORT_COLORS[state];
     ctx.fill();
-    productionExportText(ctx, label, entryX + 25, y, width, legend.font, '#ffffff');
+    productionExportText(ctx, label, entryX + 25, y, width, legend.font);
   });
 }
 
@@ -608,7 +555,7 @@ function drawProductionExportFooter(ctx, y, workDate, height) {
 
 function productionExportPageLayout(ctx, page, statusByCode) {
   const legend = productionExportLegendLayout(page, statusByCode);
-  const firstY = 370;
+  const firstY = PRODUCTION_EXPORT_HEADER_HEIGHT + (legend.entries.length ? 44 : 16);
   const plans = page.map((report, index) => {
     const items = report.items?.length || 0;
     const isContinuation = Boolean(report.continuation);
@@ -701,6 +648,7 @@ async function generateProductionReportImages(reports, statuses, workDate) {
   const measureCtx = measureCanvas.getContext('2d');
   if (!measureCtx) throw new Error('Não foi possível preparar a imagem da Produção Agrícola.');
   const pages = prepareProductionExportPages(measureCtx, reports, statusByCode);
+  const logo = await loadShiftReportHeaderAssets();
   const images = [];
   for (const [index, layout] of pages.entries()) {
     const canvas = document.createElement('canvas');
@@ -711,7 +659,7 @@ async function generateProductionReportImages(reports, statuses, workDate) {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.scale(PRODUCTION_EXPORT_SCALE, PRODUCTION_EXPORT_SCALE);
-    drawProductionExportHeader(ctx, workDate, index + 1, pages.length, layout.height, layout.legend);
+    drawProductionExportHeader(ctx, workDate, index + 1, pages.length, layout.height, layout.legend, logo);
     layout.page.forEach((report, cardIndex) => drawProductionExportCard(ctx, report,
       layout.plans[cardIndex], cardIndex % 2 ? 548 : 26,
       cardIndex < 2 ? layout.firstY : layout.secondY));
@@ -722,5 +670,6 @@ async function generateProductionReportImages(reports, statuses, workDate) {
     ));
     images.push(blob);
   }
+  logo?.close?.();
   return images;
 }

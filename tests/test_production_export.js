@@ -9,6 +9,7 @@ const downloads = [];
 const requests = [];
 const strokes = [];
 const fills = [];
+const logos = [];
 const button = { disabled: false, addEventListener(type, listener) { this.click = listener; } };
 const status = { textContent: '' };
 const document = {
@@ -27,6 +28,7 @@ const document = {
           fillRect() {}, strokeRect() {}, beginPath() {}, roundRect() {},
           fill() { fills.push(this.fillStyle); },
           save() {}, restore() {},
+          drawImage(logo) { logos.push(logo); },
           stroke() { strokes.push({ color: this.strokeStyle, dash: this.dash || [] }); },
           setLineDash(pattern) { this.dash = [...pattern]; },
           scale() {},
@@ -44,7 +46,6 @@ const document = {
 const context = vm.createContext({
   document, Date, console,
   getReportUnit: () => 'PPT',
-  loadImageAsset: async () => null,
   showToast(message) { throw new Error(message); },
   downloadBlobFile(blob, name) { downloads.push({ blob, name }); },
   async apiRequest(url) {
@@ -83,8 +84,10 @@ const context = vm.createContext({
 });
 
 // Helpers puros de data/número (core/format.js) e os scripts de produção da página de emissão.
-loadScripts(context, ['core/format.js', 'producao/production-status-groups.js', 'producao/production-consolidation.js', 'producao/production-export.js',
-  'emissao/emissao.js']);
+loadScripts(context, ['core/format.js', 'reports-export/shared-drawing.js', 'producao/production-status-groups.js',
+  'producao/production-consolidation.js', 'producao/production-export.js', 'emissao/emissao.js']);
+const headerLogo = {};
+context.loadImageAsset = async path => path === '/assets/rain-report-logo.png' ? headerLogo : null;
 
 (async () => {
   assert.equal(context.saoPauloIsoDate(new Date('2026-10-16T12:00:00-03:00')), '2026-10-16');
@@ -293,7 +296,8 @@ loadScripts(context, ['core/format.js', 'producao/production-status-groups.js', 
     .map(status => ({ entry: { status } })) }], mixedStatuses);
   assert.deepEqual(Array.from(allGroups.entries, entry => entry.label), ['Em atividade',
     'Solo úmido / mudança / teste', 'Aguardando atividade', 'Parado / oficina / crítico']);
-  assert.ok(allGroups.entries.every((entry, index, entries) => entry.y === 334
+  const headerBottom = 70 * 1080 / 780;
+  assert.ok(allGroups.entries.every((entry, index, entries) => entry.y === headerBottom + 26
     && entry.width > 0 && entry.x + 25 + entry.width <= 1040
     && (index === entries.length - 1 || entry.x + 25 + entry.width < entries[index + 1].x)),
   'Todos os grupos devem ficar alinhados dentro da imagem e sem sobreposição');
@@ -305,7 +309,7 @@ loadScripts(context, ['core/format.js', 'producao/production-status-groups.js', 
       (_, index) => ({ group_name: 'G', service_name: `F${index}`, is_current_day: true, entry: { sector: '1', status: String(index) } })) })),
     manyStatuses);
   assert.equal(expandedGrid.legend.entries.length, 1, 'Vários status do mesmo grupo viram uma entrada');
-  assert.equal(expandedGrid.firstY, 370);
+  assert.equal(expandedGrid.firstY, headerBottom + 44);
 
   // Polo MS (RBR e PST): a etiqueta mostra só a seção; Polo SP só o setor.
   const sectionItems = [
@@ -367,20 +371,22 @@ loadScripts(context, ['core/format.js', 'producao/production-status-groups.js', 
   assert.equal(downloads.length, 1);
   assert.ok(downloads.every(item => item.blob.type === 'image/png'));
   assert.equal(downloads[0].blob.width, 4096);
-  assert.ok(downloads[0].blob.height >= 1920 * 4096 / 1080);
+  assert.ok(downloads[0].blob.height >= (1920 - 370 + expandedGrid.firstY) * 4096 / 1080);
   assert.match(downloads[0].name, /^Producao-Agricola-Global-\d{2}-\d{2}-\d{4}\.png$/);
   assert.ok(requests.some(url => url.includes('unit=PPT') && url.includes('scope=all')));
   assert.ok(requests.some(url => url.includes('unit=NRD') && url.includes('scope=all')));
   assert.ok(requests.some(url => url.includes('daily-summary?unit=PPT')));
   assert.ok(!requests.some(url => url.includes('unit=RBR')));
-  assert.ok(labels.includes('TROCA DE TURNO'));
-  assert.ok(labels.some(value => /^TURNO [ABC]$/.test(value)));
+  assert.ok(labels.includes('Troca de Turno'));
+  assert.ok(labels.includes('DATA DE REFERÊNCIA'));
+  assert.ok(labels.some(value => /^Turno [ABC]$/.test(value)));
+  assert.deepEqual(logos, [headerLogo]);
   assert.ok(labels.some(value => value.startsWith('· Status')), 'Etiqueta fora de atividade mostra o status');
   assert.ok(labels.includes('em atividade'));
   // A imagem de produção não exibe mais informações de chuva, mesmo com volume lançado.
   assert.ok(!labels.some(value => /chuva/i.test(value)));
   assert.ok(!labels.some(value => value.includes('dados não enviados')));
-  assert.ok(labels.includes('PRODUÇÃO AGRÍCOLA'));
+  assert.ok(labels.includes('Produção Agrícola'));
   assert.ok(labels.includes('Solo úmido / mudança / teste'));
   assert.ok(!labels.includes('Status excluído sem uso nesta imagem'));
   // Legenda só com os grupos usados nas frentes (aqui: Em atividade e o grupo do status antigo).

@@ -6,18 +6,11 @@
 // Depende de core/format.js, core/common.js, core/field-fronts.js, core/field-indicators.js,
 // reports-export/shared-drawing.js e reports-export/field-report-data.js.
 const GLOBAL_REPORT_SCALE = 2.5;
-const GLOBAL_REFERENCE_WIDTH = 780;
-const GLOBAL_HEADER_HEIGHT = 70;
+const GLOBAL_REFERENCE_WIDTH = SHIFT_REPORT_HEADER_WIDTH;
 const GLOBAL_CARD_TOP = 288;
-const GLOBAL_FONT = 'Inter, Arial, sans-serif';
-const GLOBAL_FONT_FACES = [400, 500, 600, 700, 800].map(weight => `${weight} 16px Inter`);
-const GLOBAL_REPORT_LOGO = '/assets/rain-report-logo.png';
 
 // Cores extraídas do modelo aprovado (print da "Troca de Turno CTT").
 const GLOBAL_COLORS = Object.freeze({
-  header: '#305160',
-  headerRule: '#7cb82f',
-  headerAccent: '#8dc63f',
   page: '#edf1f2',
   card: '#ffffff',
   cardBorder: '#e3e8ea',
@@ -31,7 +24,6 @@ const GLOBAL_COLORS = Object.freeze({
   greenText: '#6b9a34',
   greenBright: '#77b82a',
   yellow: '#fdcc05',
-  yellowHeader: '#f7c21b',
   yellowText: '#b48c06',
   yellowSoft: '#fff7d6',
   pill: '#ffd302',
@@ -56,14 +48,7 @@ function globalStatusStyle(color) {
 }
 
 function globalFont(size, weight = '700') {
-  return `${weight} ${size}px ${GLOBAL_FONT}`;
-}
-
-// O canvas não espera a fonte: carrega as do modelo antes de medir e desenhar.
-async function globalLoadFonts() {
-  const fonts = typeof document !== 'undefined' ? document.fonts : null;
-  if (!fonts?.load) return;
-  await Promise.all(GLOBAL_FONT_FACES.map(face => fonts.load(face).catch(() => null)));
+  return `${weight} ${size}px ${SHIFT_REPORT_FONT}`;
 }
 
 // Rótulos do modelo (MOAGEM TURNO, FRENTE, OBSERVAÇÃO...): maiúsculas com letras espaçadas.
@@ -107,32 +92,19 @@ function globalShiftAt(date = new Date()) {
 // Cabeçalho
 // ---------------------------------------------------------------------------
 function globalDrawReportHeader(ctx, generatedAt, logo) {
-  const W = GLOBAL_REFERENCE_WIDTH;
-  ctx.fillStyle = GLOBAL_COLORS.header;
-  ctx.fillRect(0, 0, W, GLOBAL_HEADER_HEIGHT - 3.5);
-  ctx.fillStyle = GLOBAL_COLORS.headerRule;
-  ctx.fillRect(0, GLOBAL_HEADER_HEIGHT - 3.5, W, 3.5);
-
-  globalDrawText(ctx, 'GRUPO COCAL  ·  COA / CTT – COLHEITA', 12, 14.5, 400, globalFont(8.3), GLOBAL_COLORS.headerAccent, 'left', .18);
-  const title = 'Troca de Turno';
-  const titleFont = globalFont(18.8);
-  globalDrawText(ctx, title, 13, 35.5, 220, titleFont, GLOBAL_COLORS.white);
-  globalDrawText(ctx, 'CTT', 13 + globalTextWidth(ctx, title, titleFont) + 2.3, 35.5, 60, titleFont, GLOBAL_COLORS.headerAccent);
-  globalDrawText(ctx, 'Frentes, indústria, moagem, entrega, estoque e ATR', 12, 58.7, 425, globalFont(8.5, '400'), GLOBAL_COLORS.white, 'left', .25);
-
   const { date } = getHeaderDataForExport(generatedAt);
-  const right = W - 94;
-  globalDrawText(ctx, 'DATA DE REFERÊNCIA', right, 14, 180, globalFont(7.2), GLOBAL_COLORS.white, 'right');
-  globalDrawText(ctx, date, right, 35.8, 180, globalFont(16, '800'), GLOBAL_COLORS.yellowHeader, 'right');
-  globalDrawText(ctx, `Turno ${globalShiftAt(generatedAt)}`, right, 58.7, 180, globalFont(8.5, '400'), GLOBAL_COLORS.white, 'right', .4);
-  if (logo) ctx.drawImage(logo, W - 68, 10.5, 44.5, 44.5);
+  drawShiftReportHeader(ctx, GLOBAL_REFERENCE_WIDTH, {
+    kicker: 'GRUPO COCAL  ·  COA / CTT – COLHEITA', moduleName: 'CTT',
+    subtitle: 'Frentes, indústria, moagem, entrega, estoque e ATR', date,
+    shift: globalShiftAt(generatedAt), logo
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Resumo geral e moagem do dia consolidada
 // ---------------------------------------------------------------------------
 function globalDrawSummary(ctx, units, data) {
-  const top = GLOBAL_HEADER_HEIGHT + 12;
+  const top = SHIFT_REPORT_HEADER_HEIGHT + 12;
   const gap = 10;
   const width = (GLOBAL_REFERENCE_WIDTH - 28 - gap * 3) / 4;
   const height = 104;
@@ -436,10 +408,7 @@ async function globalGenerateApprovedImage(sourceUnits, weighingSummary = null, 
   const ordered = ['PPT', 'NRD', 'RBR', 'PST'].map((code, index) => unitByCode.get(code) || normalized[index]);
   const data = ordered.map(unit => fieldUnitIndicators(unit, weighingSummary));
 
-  const [, logo] = await Promise.all([
-    globalLoadFonts(),
-    loadImageAsset(GLOBAL_REPORT_LOGO, 'Logo do CTT indisponível.').catch(() => null)
-  ]);
+  const logo = await loadShiftReportHeaderAssets();
   const measure = document.createElement('canvas').getContext('2d');
   const cardWidth = (GLOBAL_REFERENCE_WIDTH - 28 - 12) / 2;
   const placements = ordered.map((unit, index) => globalUnitPlacement(measure, unit, data[index], cardWidth));
