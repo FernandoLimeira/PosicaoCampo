@@ -150,6 +150,7 @@ async function main() {
   enter(fields[2]);
   assert.deepEqual(focused, ['4', '5', 'salvar']);
   assert.equal(prevented, 3);
+  enter(ctx.document.querySelector('#rain-launch-save'));
   ctx.onRainLaunchKeydown({ key: 'Tab', target: fields[0], preventDefault: () => { prevented += 1; } });
   assert.equal(prevented, 3);
   // Mesmo setor com volumes diferentes: aviso antes de salvar.
@@ -164,6 +165,7 @@ async function main() {
   Object.assign(sectorInputs[0], { value: '12' }); Object.assign(sectorInputs[1], { value: '3' }); Object.assign(sectorInputs[2], { value: '4' });
   ctx.checkRainLaunchInconsistency();
   assert.deepEqual(sectorInputs.map(input => input.value), ['12', '3', '4']);
+  assert.match(elements.get('#rain-launch-inconsistency').innerHTML, /Você pode salvar os volumes informados/);
   assert.match(elements.get('#rain-launch-inconsistency').innerHTML, /Preparo 12 mm, Cobrição 3 mm/);
   ctx.renderRainInconsistencyAlert('#rain-inconsistency-alert', [{ sector: '3002', label: '10/12 TA', items: [{ label: 'Preparo', volume: 5 }, { label: 'Cobrição', volume: 8 }] }]);
   assert.equal(elements.get('#rain-inconsistency-alert').hidden, false);

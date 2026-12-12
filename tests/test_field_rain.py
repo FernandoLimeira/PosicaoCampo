@@ -468,16 +468,21 @@ class FieldRainHttpTests(FieldRainDatabase):
         self.assertIn("</svg><span>Chuva CTT</span>", menu)
         self.assertRegex(html, r'id="ctt-toggle" class="nav-link nav-reports-toggle is-active"')
 
+        self.set_position("PPT", [POSITION["PPT"][0], ["05", "1535", "green", "EM ATIVIDADE", ""], POSITION["PPT"][2]])
         form = json.loads(self.request("/api/field-rain/shift", user=self.admin, query="unit=PPT")["body"])
         volumes = {item["key"]: 2.5 for item in form["locations"]}
+        volumes["5"] = 6
         saved = self.request("/api/field-rain/shift", user=self.admin, method="PUT", body={
-            "unit": "PPT", "date": form["date"], "shift": form["shift"], "volumes": volumes,
+            "unit": "PPT", "date": form["date"], "shift": form["shift"], "revision": form["revision"], "volumes": volumes,
         })
         self.assertEqual(saved["status"], 200, saved["body"])
-        self.assertEqual(json.loads(saved["body"])["saved"], 4)
+        result = json.loads(saved["body"])
+        self.assertEqual(result["saved"], 4)
+        self.assertEqual([(item["sector"], [entry["volume"] for entry in item["items"]]) for item in result["warnings"]],
+                         [("1535", [2.5, 6])])
         board = json.loads(self.request("/api/field-rain", user=self.admin, query="unit=PPT")["body"])
         self.assertEqual(board["reference"]["label"], form["label"])
-        self.assertEqual(board["unit"]["locations"][0]["values"][-1], 2.5)
+        self.assertEqual({item["key"]: item["values"][-1] for item in board["unit"]["locations"]}, volumes)
         future = self.request("/api/field-rain/shift", user=self.admin, method="PUT", body={
             "unit": "PPT", "date": "2999-01-01", "shift": "A", "volumes": volumes})
         self.assertEqual(future["status"], 400)

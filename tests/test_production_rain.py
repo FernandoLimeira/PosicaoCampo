@@ -506,10 +506,20 @@ class ProductionRainHttpTests(ProductionRainDatabase):
         self.assertEqual((edited["name"], edited["kind"], edited["farm"], edited["is_active"]),
                          ("Base Central", "Base", "Fazenda A", False))
         current = field_rain.shift_from_index(field_rain.current_shift_index())
+        self.entry("NRD", current[0], 901, "3002")
         self.entry("NRD", current[0], 902, "3002")
+        form = json.loads(self.request("/api/production-rain/shift", user=editor, query="unit=NRD")["body"])
+        volumes = {"901@3002": 2.5, "902@3002": 6}
         saved = self.request("/api/production-rain/shift", user=editor, method="PUT",
-                             body={"unit": "NRD", "date": current[0], "shift": current[1], "volumes": {"902@3002": 6}})
+                             body={"unit": "NRD", "date": current[0], "shift": current[1],
+                                   "revision": form["revision"], "volumes": volumes})
         self.assertEqual(saved["status"], 200, saved["body"])
+        result = json.loads(saved["body"])
+        self.assertEqual(result["saved"], 2)
+        self.assertEqual([(item["sector"], [entry["volume"] for entry in item["items"]]) for item in result["warnings"]],
+                         [("3002", [6, 2.5])])
+        updated = json.loads(self.request("/api/production-rain/shift", user=editor, query="unit=NRD")["body"])
+        self.assertEqual({item["key"]: item["volume"] for item in updated["locations"]}, volumes)
         blocked = self.request("/api/production-rain/shift", user=editor, method="PUT",
                                body={"unit": "PPT", "date": current[0], "shift": current[1], "volumes": {"901@1": 1}})
         self.assertEqual(blocked["status"], 403)

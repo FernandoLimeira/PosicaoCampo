@@ -260,13 +260,14 @@ function rainInconsistencyText(item) {
   return `${rainAreaLabel()} ${rainAreaText(item.sector)}${item.label ? ` · ${item.label}` : ''}: ${values}`;
 }
 
-function renderRainInconsistencyAlert(selector, items) {
+function renderRainInconsistencyAlert(selector, items, { launch = false } = {}) {
   const alert = document.querySelector(selector);
   if (!alert) return;
   alert.hidden = !items?.length;
   alert.innerHTML = items?.length ? `
     <span class="rain-alert-icon" aria-hidden="true">!</span>
     <p><strong>Volumes diferentes</strong> no mesmo ${escapeHtml(rainAreaPhrase())} e turno.
+      ${launch ? 'Você pode salvar os volumes informados.' : ''}
       ${items.map(item => `<br />${escapeHtml(rainInconsistencyText(item))}`).join('')}</p>` : '';
 }
 
@@ -291,7 +292,7 @@ function rainLaunchInconsistencies(volumes) {
 
 function checkRainLaunchInconsistency() {
   try {
-    renderRainInconsistencyAlert('#rain-launch-inconsistency', rainLaunchInconsistencies(collectRainLaunchVolumes()));
+    renderRainInconsistencyAlert('#rain-launch-inconsistency', rainLaunchInconsistencies(collectRainLaunchVolumes()), { launch: true });
   } catch (_) { /* Volume inválido: o erro aparece ao salvar. */ }
 }
 
