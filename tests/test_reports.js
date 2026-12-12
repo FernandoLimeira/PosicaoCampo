@@ -348,13 +348,15 @@ async function main() {
   assert(labels.includes('DATA DE REFERÊNCIA'));
   assert(labels.includes('PROCESSADO DIA'));
   assert(labels.includes('ATR GERAL'));
+  assert(labels.includes('últ. 3 h · 832'));
+  assert(!labels.some(label => label.includes('da ind.') || label.startsWith('ind. ')));
   assert(!labels.includes('ATR RECEBIDO'));
   assert.deepEqual([data.industry, data.millingShift, data.deliveryShift, data.stock, data.milling3h, data.delivery3h,
     data.atr, data.atrForTotal, data.day, data.projection], [850, 846.6, 818, 48, 832, 878, null, 118.64, 11763, 18822]);
   assert.equal(data.active, 1, 'Solo úmido não conta como frente em atividade');
   assert.equal(data.frontAtr(ppt.rows[0]), '121,06', 'Sem ATR digitado, usa o ATR da balança da frente');
   assert.equal(data.frontAtr(ppt.rows[1]), '125', 'O ATR digitado tem prioridade');
-  // 846,6 ÷ 850 = 99,6%: amarelo e "99%" (verde só a partir de 100%).
+  // 846,6 ÷ 850 = 99,6%: barra amarela (verde só a partir de 100%).
   assert.equal(standalone.globalIndustryShare(data).color, '#fdcc05');
   // Correção dos "Indicadores do turno": vale só no fechamento em que foi feita (ref = data_until).
   summary.units[0].data_until = 1794772799;

@@ -290,9 +290,8 @@ function globalDrawCardBase(ctx, layout, unit, item) {
 function globalIndustryShare(item) {
   const share = fieldIndustryShare(item);
   if (!share) return null;
-  const colors = { good: [GLOBAL_COLORS.green, GLOBAL_COLORS.greenText], warning: [GLOBAL_COLORS.yellow, GLOBAL_COLORS.yellowText],
-    low: [GLOBAL_COLORS.orange, GLOBAL_COLORS.orangeText] }[share.level];
-  return { ...share, color: colors[0], text: colors[1] };
+  const color = { good: GLOBAL_COLORS.green, warning: GLOBAL_COLORS.yellow, low: GLOBAL_COLORS.orange }[share.level];
+  return { share: share.share, color };
 }
 
 function globalDrawCardMetrics(ctx, layout, item) {
@@ -311,8 +310,8 @@ function globalDrawCardMetrics(ctx, layout, item) {
     globalDrawText(ctx, text, columns[index], top + 22, valueWidth, valueFont);
     if (unitWidth) globalDrawText(ctx, unitLabel, columns[index] + valueWidth + 3, top + 25, unitWidth, unitFont);
   };
-  const small = (index, text, row, color = GLOBAL_COLORS.footer) =>
-    globalDrawText(ctx, text, columns[index], top + row, widths[index] - 6, globalFont(9.5, '400'), color);
+  const small = (index, text, row) =>
+    globalDrawText(ctx, text, columns[index], top + row, widths[index] - 6, globalFont(9.5, '400'), GLOBAL_COLORS.footer);
   ['MOAGEM TURNO', 'ENTREGA TURNO', 'ESTOQUE', 'ATR GERAL'].forEach((label, index) =>
     globalDrawText(ctx, label, columns[index], top + 2, widths[index] - 4, labelFont, GLOBAL_COLORS.muted, 'left', .5));
 
@@ -322,11 +321,8 @@ function globalDrawCardMetrics(ctx, layout, item) {
   fillRoundedRect(ctx, columns[0], top + 38, barWidth, 4, 2, GLOBAL_COLORS.rule);
   if (share) {
     fillRoundedRect(ctx, columns[0], top + 38, barWidth * Math.min(1, share.share), 4, 2, share.color);
-    small(0, `${share.percent}% da ind. ${fieldIndicatorNumber(item.industry)}`, 50, share.text);
   }
-  if (!share && item.industry > 0) small(0, `ind. ${fieldIndicatorNumber(item.industry)}`, 50);
-  const showIndustry = share || item.industry > 0;
-  small(0, `últ. 3 h · ${fieldIndicatorNumber(item.milling3h)}`, showIndustry ? 61 : 52);
+  small(0, `últ. 3 h · ${fieldIndicatorNumber(item.milling3h)}`, 52);
 
   value(1, item.deliveryShift, 't/h');
   small(1, `últ. 3 h · ${fieldIndicatorNumber(item.delivery3h)}`, 52);
