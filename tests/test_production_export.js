@@ -50,35 +50,21 @@ const context = vm.createContext({
   downloadBlobFile(blob, name) { downloads.push({ blob, name }); },
   async apiRequest(url) {
     requests.push(url);
-    if (url === '/api/production/access') return { access: { enabled: true, units: ['PPT', 'NRD'] } };
-    if (url === '/api/production/statuses?include_inactive=1') return { statuses: [
-      { code: 'ATIVO', name: 'Em atividade', style_key: 'active' },
-      { code: 'UMIDO', name: 'Solo úmido', style_key: 'wet' },
-      { code: 'AGUARDA', name: 'Aguardando', style_key: 'waiting' },
-      { code: 'CRITICO', name: 'Parado', style_key: 'stopped' }
-    ], archived_statuses: [
-      { code: 'ANTIGO', name: 'Status removido do cadastro', style_key: 'wet', is_active: false },
-      { code: 'SEMUSO', name: 'Status excluído sem uso nesta imagem', style_key: 'stopped', is_active: false }
-    ] };
-    if (url.includes('/api/production/daily-summary?unit=PPT')) return { summary: {
-      rain_turn_mm: 3, rain_accumulated_mm: 5,
-      changes: 'Frente 1 deslocada.\nFrente 2 em teste.'
-    } };
-    if (url.includes('/api/production/daily-summary?unit=NRD')) return { summary: {
-      rain_turn_mm: null, rain_accumulated_mm: null, changes: ''
-    } };
-    if (url.includes('unit=PPT')) return { items: [...Array.from({ length: 19 }, (_, index) => ({
-      group_name: 'Fertirrigação', service_name: `Frente ${index + 1}`, owner_name: 'Analista',
-      is_current_day: true,
-      entry: { sector: '3392', section: '10', farm: 'Fazenda', status: index === 0 ? 'ANTIGO' : 'ATIVO',
-        work_date: '2026-10-16', observation: 'Operação normal' }
-    })), {
-      // Lançamento de um dia anterior: não entra na imagem.
-      group_name: 'Fertirrigação', service_name: 'Frente de ontem', owner_name: 'Analista', is_current_day: false,
-      entry: { sector: '4000', section: '10', farm: 'Fazenda', status: 'CRITICO', work_date: '2026-10-15',
-        observation: 'Registro de ontem' }
-    }] };
-    if (url.includes('unit=NRD')) return { items: [] };
+    if (url === '/api/production/emission') return {
+      work_date: '2026-10-16',
+      statuses: [
+        { code: 'ATIVO', name: 'Em atividade', style_key: 'active' },
+        { code: 'ANTIGO', name: 'Status removido do cadastro', style_key: 'wet' },
+      ],
+      reports: [{
+        code: 'PPT', summary: { changes: 'Frente 1 deslocada.\nFrente 2 em teste.' },
+        items: Array.from({ length: 19 }, (_, index) => ({
+          group_name: 'Fertirrigação', service_name: `Frente ${index + 1}`, is_current_day: true,
+          entry: { sector: '3392', section: '10', status: index === 0 ? 'ANTIGO' : 'ATIVO',
+            work_date: '2026-10-16', observation: 'Operação normal' }
+        }))
+      }, { code: 'NRD', items: [], summary: { changes: '' } }]
+    };
     throw new Error(`Consulta inesperada: ${url}`);
   }
 });
@@ -373,10 +359,7 @@ context.loadImageAsset = async path => path === '/assets/rain-report-logo.png' ?
   assert.equal(downloads[0].blob.width, 4096);
   assert.ok(downloads[0].blob.height >= (1920 - 370 + expandedGrid.firstY) * 4096 / 1080);
   assert.match(downloads[0].name, /^Producao-Agricola-Global-\d{2}-\d{2}-\d{4}\.png$/);
-  assert.ok(requests.some(url => url.includes('unit=PPT') && url.includes('scope=all')));
-  assert.ok(requests.some(url => url.includes('unit=NRD') && url.includes('scope=all')));
-  assert.ok(requests.some(url => url.includes('daily-summary?unit=PPT')));
-  assert.ok(!requests.some(url => url.includes('unit=RBR')));
+  assert.deepEqual(requests, ['/api/production/emission']);
   assert.ok(labels.includes('Troca de Turno'));
   assert.ok(labels.includes('DATA DE REFERÊNCIA'));
   assert.ok(labels.some(value => /^Turno [ABC]$/.test(value)));

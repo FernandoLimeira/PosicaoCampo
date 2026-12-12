@@ -115,31 +115,9 @@ document.querySelector('#emit-global-production')?.addEventListener('click', asy
   button.disabled = true;
   status.textContent = 'Carregando os lançamentos da Produção Agrícola…';
   try {
-    const { access } = await apiRequest('/api/production/access');
-    const units = ['PPT', 'NRD', 'RBR', 'PST'].filter(code => access?.enabled && access.units?.includes(code));
-    if (!units.length) throw new Error('Nenhuma unidade está liberada para a Produção Agrícola.');
-
-    const workDate = saoPauloIsoDate();
-    const [statusPayload, ...unitPayloads] = await Promise.all([
-      apiRequest('/api/production/statuses?include_inactive=1'),
-      ...units.map(async code => {
-        const [itemsPayload, summaryPayload] = await Promise.all([
-          apiRequest(`/api/production/my-items?unit=${code}&date=${workDate}&scope=all`),
-          apiRequest(`/api/production/daily-summary?unit=${code}&date=${workDate}`)
-        ]);
-        return { items: itemsPayload.items || [], summary: summaryPayload.summary || null };
-      })
-    ]);
-    const byUnit = new Map(units.map((code, index) => [code, unitPayloads[index]]));
-    // Regra da imagem: só entram as frentes atualizadas no dia; lançamento de dias
-    // anteriores não é considerado na emissão.
-    const reports = ['PPT', 'NRD', 'RBR', 'PST'].map(code => ({
-      code, restricted: !byUnit.has(code), items: (byUnit.get(code)?.items || []).filter(item => item.is_current_day),
-      summary: byUnit.get(code)?.summary || null
-    }));
+    const { reports, statuses, work_date: workDate } = await apiRequest('/api/production/emission');
     status.textContent = 'Gerando imagem no formato da troca de turno…';
-    const images = await generateProductionReportImages(reports,
-      [...(statusPayload.statuses || []), ...(statusPayload.archived_statuses || [])], workDate);
+    const images = await generateProductionReportImages(reports, statuses, workDate);
     const suffix = workDate.split('-').reverse().join('-');
     images.forEach((blob, index) => {
       const page = images.length > 1 ? `-Pagina-${index + 1}` : '';

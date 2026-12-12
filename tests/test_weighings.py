@@ -735,7 +735,7 @@ class WeighingTests(unittest.TestCase):
     def test_permissions(self):
         self.assertEqual(module_access.required_permission("/api/weighings/import", "POST"), (("dashboard",), "edit"))
         self.assertEqual(module_access.required_permission("/api/weighings/summary", "GET"),
-                         (("dashboard", "emission"), "view"))
+                         (("dashboard", "emission_position"), "view"))
         self.assertEqual(module_access.required_permission("/api/delivery/queries", "GET"), (("dashboard",), "view"))
         self.assertEqual(module_access.required_permission("/api/delivery/queries", "POST"), (("dashboard",), "edit"))
         self.assertEqual(module_access.required_permission("/api/delivery/queries/3", "DELETE"), (("dashboard",), "edit"))

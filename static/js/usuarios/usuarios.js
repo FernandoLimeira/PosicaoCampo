@@ -115,8 +115,6 @@ function collectModuleAccess(root) {
     const allowed = view.checked && (productionEnabled || !view.closest('[data-production-area]'));
     permissions[key] = { view: Boolean(allowed), edit: Boolean(allowed && edit?.checked) };
   });
-  // Emissão global não é um controle de acesso individual.
-  permissions.emission = { view: true, edit: false };
   return permissions;
 }
 

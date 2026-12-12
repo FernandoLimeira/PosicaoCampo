@@ -169,8 +169,7 @@ class PageTests(unittest.TestCase):
         denied = self.db.create_user('DeliveryDenied', 'Test-password-42', module_access=modules)
         denied_cookie = f"{config.SESSION_COOKIE}={self.db.create_session(denied['id'])}"
         self.assertEqual(self.request('/entrega-ctt/consultas', cookie=denied_cookie)['status'], 403)
-        self.assertEqual(self.request('/api/weighings/summary', cookie=denied_cookie)['status'], 200
-                         if modules.get('emission', {}).get('view') else 403)
+        self.assertEqual(self.request('/api/weighings/summary', cookie=denied_cookie)['status'], 200)  # acesso pela emissão
         self.assertNotIn('href="/entrega-ctt/consultas"', self.request('/historico', cookie=denied_cookie)['body'])
 
     def test_ctt_delete_imported_weighings_is_unit_scoped_and_rejects_stale_confirmation(self):
@@ -1198,10 +1197,10 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request('/setores', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/retornos', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/ctt/equipamentos', cookie=cookie)['status'], 403)
-        self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 200)  # emissão livre para analistas
+        self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/api/sacarose', cookie=cookie)['status'], 200)
         self.assertEqual(self.request('/api/sacarose', cookie=cookie, method='POST')['status'], 403)
-        self.assertEqual(self.request('/api/units', cookie=cookie)['status'], 200)  # dados necessários à emissão global
+        self.assertEqual(self.request('/api/units', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/api/units/meta', cookie=cookie)['status'], 200)  # revisões sem dados de campo
         self.assertEqual(self.request('/api/sector-base', cookie=cookie)['status'], 200)  # base para leitura
         self.assertEqual(self.request('/api/sector-base', cookie=cookie, method='POST')['status'], 403)
@@ -1325,8 +1324,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request('/api/production/fert', cookie=cookie, overrides={'QUERY_STRING': 'unit=NRD&date=2026-10-16'})['status'], 200)
         self.assertEqual(self.request('/api/production/fert', cookie=cookie, overrides={'QUERY_STRING': 'unit=PPT&date=2026-10-16'})['status'], 403)
         self.assertEqual(self.request('/api/production/fert/equipment/1', cookie=cookie, method='PATCH', body={})['status'], 403)
-        emission = self.request('/emitir-posicao-global', cookie=cookie)['body']
-        self.assertNotIn('id="emit-global-production"', emission)
+        self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 403)
 
         modules['fert']['view'] = False
         modules['production_queries']['view'] = True
@@ -1355,7 +1353,7 @@ class PageTests(unittest.TestCase):
             }},
         )
         cookie = f"{config.SESSION_COOKIE}={self.db.create_session(created['id'])}"
-        self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 200)
+        self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 403)
         for unit, expected_fill in (("PPT", False), ("NRD", True)):
             response = self.request('/api/production/my-items', cookie=cookie, overrides={
                 'QUERY_STRING': f'unit={unit}&date=2026-10-16'
@@ -1372,6 +1370,75 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request(summary_path, cookie=cookie, method="PUT", body=update)['status'], 403)
         update['unit_code'] = 'PST'
         self.assertEqual(self.request(summary_path, cookie=cookie, method="PUT", body=update)['status'], 403)
+
+    def test_global_emission_permissions_are_independent_and_unit_scoped(self):
+        from datetime import datetime, timedelta
+        from backend.models import production
+        from backend.models.module_access import MODULES
+        from backend.services.operational_shifts import FIELD_TIMEZONE
+
+        modules = {spec["key"]: {"view": False, "edit": False} for spec in MODULES}
+        for key in ("emission", "emission_production", "emission_production_rain"):
+            modules[key]["view"] = True
+        units = {"enabled": True, "units": ["NRD"], "permissions": {"view": True}}
+        account = self.db.create_user("EmissaoIndependente", "Test-password-42", role="analyst",
+                                      module_access=modules, production_access=units)
+        cookie = f"{config.SESSION_COOKIE}={self.db.create_session(account['id'])}"
+        html = self.request('/emitir-posicao-global', cookie=cookie)['body']
+        self.assertEqual(set(re.findall(r'id="(emit-global-[^"]+)"', html)),
+                         {"emit-global-production", "emit-global-production-rain"})
+        self.assertNotIn('id="ctt-toggle"', html)
+        self.assertNotIn('id="production-toggle"', html)
+        for path in ('/', '/ctt/chuva', '/producao', '/producao/chuva', '/api/units', '/api/sacarose',
+                     '/api/field-rain/report', '/api/production-rain', '/api/production/my-items'):
+            self.assertEqual(self.request(path, cookie=cookie)['status'], 403, path)
+
+        today = datetime.now(FIELD_TIMEZONE).date()
+        group = production.list_catalog(self.admin["id"])["groups"][0]
+        front = production.save_service_front(self.admin["id"], {
+            "group_id": group["id"], "name": "Frente na emissão", "units": ["NRD", "PPT"], "display_style": "front",
+        })
+        base = {"service_front_id": front["id"], "status": "EM ATIVIDADE"}
+        for unit, day, sector in (("NRD", today - timedelta(days=1), "3001"), ("NRD", today, "3002"), ("PPT", today, "3003")):
+            item = production.save_my_item(self.admin["id"], {**base, "unit_code": unit, "work_date": day.isoformat(), "sector": sector})
+            self.addCleanup(production.remove_my_item, self.admin["id"], item["id"])
+        emission = self.request('/api/production/emission', cookie=cookie,
+                                overrides={'QUERY_STRING': 'unit=PPT&date=2026-01-01'})
+        self.assertEqual(emission['status'], 200, emission['body'])
+        reports = json.loads(emission['body'])['reports']
+        self.assertEqual([report['code'] for report in reports], ['NRD'])
+        self.assertEqual([item['entry']['sector'] for item in reports[0]['items']], ['3002'])
+        self.assertNotIn('responsibility_team', reports[0]['items'][0])
+        rain = self.request('/api/production-rain/report', cookie=cookie)
+        self.assertEqual(rain['status'], 200, rain['body'])
+        self.assertEqual([report['code'] for report in json.loads(rain['body'])['units']], ['NRD'])
+
+        path = f"/api/users/{account['id']}/access"
+        modules['emission_production']['view'] = False
+        modules['emission_production_rain']['view'] = False
+        modules['emission_field_rain']['view'] = True
+        changed = self.request(path, role='admin', method='PUT', body={'access': {'modules': modules, 'production': units}})
+        self.assertEqual(changed['status'], 200, changed['body'])
+        html = self.request('/emitir-posicao-global', cookie=cookie)['body']
+        self.assertEqual(re.findall(r'id="(emit-global-[^"]+)"', html), ['emit-global-rain'])
+        self.assertEqual(self.request('/api/field-rain/report', cookie=cookie)['status'], 200)
+        self.assertEqual(self.request('/api/production/emission', cookie=cookie)['status'], 403)
+        modules['emission_position']['view'] = True
+        modules['emission_sacarose']['view'] = True
+        self.assertEqual(self.request(path, role='admin', method='PUT',
+                                     body={'access': {'modules': modules, 'production': units}})['status'], 200)
+        ctt_reports = ('/api/units', '/api/weighings/summary', '/api/sacarose', '/api/sector-base')
+        for report_path in ctt_reports:
+            self.assertEqual(self.request(report_path, cookie=cookie)['status'], 200, report_path)
+        self.assertEqual(self.request('/sacarose', cookie=cookie)['status'], 403)
+        self.assertEqual(self.request('/api/sacarose', cookie=cookie, method='POST')['status'], 403)
+        modules['emission']['view'] = False
+        self.assertEqual(self.request(path, role='admin', method='PUT',
+                                     body={'access': {'modules': modules, 'production': units}})['status'], 200)
+        self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 403)
+        self.assertEqual(self.request('/api/field-rain/report', cookie=cookie)['status'], 403)
+        for report_path in ctt_reports:
+            self.assertEqual(self.request(report_path, cookie=cookie)['status'], 403, report_path)
 
     def test_production_batch_and_shared_update_use_existing_item_and_enforce_unit_access(self):
         from backend.models import production
@@ -1488,7 +1555,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request('/api/sacarose', cookie=cookie)['status'], 200)
         self.assertEqual(self.request('/api/units/sync', cookie=cookie, method='POST')['status'], 403)
         self.assertEqual(self.request('/api/users', cookie=cookie)['status'], 403)
-        self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 200)
+        self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 403)
         nav = self.request('/sacarose', cookie=cookie)['body']
         self.assertIn('id="ctt-toggle"', nav)
         self.assertIn('id="reports-toggle"', nav)
@@ -1502,7 +1569,7 @@ class PageTests(unittest.TestCase):
         self.assertIn('data-user-step="permissions"', page)
         self.assertIn('data-permission-picker', page)
         self.assertNotIn('user-access-accordion', page)
-        self.assertNotIn('data-module-view="emission"', page)
+        self.assertEqual(page.count('data-module-view="emission"'), 2)
         self.assertEqual(page.count('data-module-view="users"'), 2)
         self.assertEqual(page.count('data-module-edit="users"'), 2)
 
@@ -1562,7 +1629,7 @@ class PageTests(unittest.TestCase):
         self.assertIn('data-production-access-configure', page['body'])
         self.assertNotIn('Unidades liberadas', page['body'])
         self.assertEqual(page['body'].count('data-production-unit-row="PPT"'), 2)
-        self.assertNotIn('data-module-view="emission"', page['body'])
+        self.assertEqual(page['body'].count('data-module-view="emission"'), 2)
         self.assertEqual(page['body'].count('data-module-view="dashboard"'), 2)  # cadastro e gestão
 
 

@@ -1,11 +1,11 @@
 """Chuva da Produção Agrícola: quadro por unidade, lançamento do turno e informativo.
 
-Além da permissão da área (``production_rain``, conferida em ``required_permission``), cada
-chamada respeita as unidades liberadas para a conta na Produção Agrícola.
+O quadro e o lançamento dependem da permissão da área. O informativo também tem permissão
+independente de emissão. As chamadas respeitam as unidades liberadas para a conta.
 """
 from http import HTTPStatus
 
-from ...models.module_access import production_area_allowed
+from ...models.module_access import production_area_allowed, user_can
 from ...models.production_rain import (
     production_rain_board,
     production_rain_report,
@@ -18,12 +18,14 @@ from ...models.production_rain_points import list_rain_points, save_rain_point
 AREA = "production_rain"
 
 
-def _allowed_units(user) -> tuple[str, ...]:
+def _allowed_units(user, *, for_report: bool = False) -> tuple[str, ...]:
     if user["role"] == "admin":
         return REPORT_UNIT_ORDER
-    if not production_area_allowed(user["module_access"], user["production_access"], AREA):
+    access = user["production_access"]
+    can_emit = for_report and access.get("enabled") and user_can(user, "emission_production_rain")
+    if not can_emit and not production_area_allowed(user["module_access"], access, AREA):
         return ()
-    units = user["production_access"].get("units") or ()
+    units = access.get("units") or ()
     return tuple(code for code in REPORT_UNIT_ORDER if code in units)
 
 
@@ -47,7 +49,7 @@ def handle(req):
 
     if path == "/api/production-rain/report" and method == "GET":
         def report():
-            units = _allowed_units(user)
+            units = _allowed_units(user, for_report=True)
             if not units:
                 raise PermissionError("Nenhuma unidade liberada para a Chuva da Produção Agrícola.")
             return req.json(HTTPStatus.OK, production_rain_report(req.param("date"), req.param("shift"), units=units))

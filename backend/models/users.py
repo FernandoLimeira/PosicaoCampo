@@ -7,7 +7,7 @@ from typing import Any
 from ..config import MIN_PASSWORD_LENGTH, REMEMBER_SESSION_TTL_SECONDS, SESSION_TTL_SECONDS
 from .constants import ALLOWED_ROLES, ALLOWED_UNIT_CODES, ROLE_ADMIN, ROLE_USER
 from .module_access import (
-    PRODUCTION_SCOPE_KEYS, legacy_module_access, legacy_production_scope, module_access_from_conn, normalize_module_access,
+    PRODUCTION_SCOPE_KEYS, legacy_emission_scope, legacy_module_access, legacy_production_scope, module_access_from_conn, normalize_module_access,
     validate_delegated_grants, validate_delegated_target, write_module_access,
 )
 from .production import (
@@ -73,6 +73,9 @@ def create_user(name: str, password: str, *, role: str = ROLE_USER,
     permissions = normalize_module_access(module_access)
     if permissions is not None and not PRODUCTION_SCOPE_KEYS.intersection(permissions):
         permissions.update(legacy_production_scope(permissions, enabled=access["enabled"]))
+    if permissions is not None:
+        for key, flags in legacy_emission_scope(permissions).items():
+            permissions.setdefault(key, flags)
     now = int(time.time())
     with auth_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")

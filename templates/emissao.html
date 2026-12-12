@@ -1,71 +1,53 @@
 {% extends "base.html" %}
+{% macro emission_action(button_id, status_id, label) %}
+<div class="emission-action">
+  <button id="{{ button_id }}" class="modal-button save" type="button">{{ label }}</button>
+  <p id="{{ status_id }}" class="emission-status" role="status" aria-live="polite"></p>
+</div>
+{% endmacro %}
 {% block title %}Emissão global · Posição de Campo{% endblock %}
 {% block styles %}
   <link rel="stylesheet" href="/css/pages/emissao.css?v={{ asset_version }}" />
   <link rel="stylesheet" href="/css/pages/emissao.dark.css?v={{ asset_version }}" media="(prefers-color-scheme: dark)" />
 {% endblock %}
 {% block content %}
+{% set production_units = user.production_access.enabled and user.production_access.units %}
+{% set can_position = user.module_access.emission_position.view %}
+{% set can_sacarose = user.module_access.emission_sacarose.view %}
+{% set can_production = user.module_access.emission_production.view and production_units %}
+{% set can_rain_ctt = user.module_access.emission_field_rain.view %}
+{% set can_rain_production = user.module_access.emission_production_rain.view and production_units %}
 <section class="module-standard-page emission-page" aria-labelledby="emission-title">
   <header class="module-standard-header emission-header">
-    <div>
-    <span class="modal-kicker">Emissão consolidada</span>
     <h1 id="emission-title">Emissão global</h1>
-    <p>Escolha o relatório que deseja emitir em alta definição.</p>
-    </div>
   </header>
 
-  <div class="emission-grid">
-    <article class="emission-card">
-      <div class="emission-card-copy">
-        <span class="emission-card-kicker">Operação</span>
-        <h2>Posição de Campo</h2>
+  <div class="module-standard-card emission-options">
+    {% if can_position or can_sacarose or can_production %}
+    <section class="emission-row" aria-labelledby="emission-position-title">
+      <h2 id="emission-position-title">Posições</h2>
+      <div class="emission-actions">
+        {% if can_position %}{{ emission_action('emit-global-position', 'position-emission-status', 'Emitir Posição de Campo') }}{% endif %}
+        {% if can_sacarose %}{{ emission_action('emit-global-sacarose', 'sacarose-emission-status', 'Emitir Sacarose') }}{% endif %}
+        {% if can_production %}{{ emission_action('emit-global-production', 'production-emission-status', 'Emitir Produção Agrícola') }}{% endif %}
       </div>
-      <div class="emission-card-actions">
-        <button id="emit-global-position" class="modal-button save" type="button">Emitir Posição de Campo</button>
-        <p id="position-emission-status" class="emission-status" role="status" aria-live="polite"></p>
-      </div>
-    </article>
+    </section>
+    {% endif %}
 
-    <article class="emission-card">
-      <div class="emission-card-copy">
-        <span class="emission-card-kicker">Sacarose</span>
-        <h2>Posição de colheita</h2>
+    {% if can_rain_production or can_rain_ctt %}
+    <section class="emission-row" aria-labelledby="emission-rain-title">
+      <h2 id="emission-rain-title">Chuva</h2>
+      <div class="emission-actions">
+        {% if can_rain_production %}{{ emission_action('emit-global-production-rain', 'production-rain-emission-status', 'Emitir Chuva Produção') }}{% endif %}
+        {% if can_rain_ctt %}{{ emission_action('emit-global-rain', 'rain-emission-status', 'Emitir Chuva CTT') }}{% endif %}
       </div>
-      <div class="emission-card-actions">
-        <button id="emit-global-sacarose" class="modal-button save" type="button">Emitir Sacarose</button>
-        <p id="sacarose-emission-status" class="emission-status" role="status" aria-live="polite"></p>
-      </div>
-    </article>
+    </section>
+    {% endif %}
 
-    {% if 'production_fronts' in production_areas %}
-    <article class="emission-card">
-      <div class="emission-card-copy">
-        <span class="emission-card-kicker">Produção Agrícola</span>
-        <h2>Frentes e serviços</h2>
-      </div>
-      <div class="emission-card-actions">
-        <button id="emit-global-production" class="modal-button save" type="button">Emitir Produção Agrícola</button>
-        <p id="production-emission-status" class="emission-status" role="status" aria-live="polite"></p>
-      </div>
-    </article>
+    {% if not (can_position or can_sacarose or can_production or can_rain_ctt or can_rain_production) %}
+    <p class="emission-empty">Nenhum relatório liberado para esta conta.</p>
     {% endif %}
   </div>
-
-  <article class="emission-card emission-rain-card" aria-labelledby="emission-rain-title">
-    <h2 id="emission-rain-title">Informativos de chuva</h2>
-    <div class="emission-rain-actions">
-      {% if 'production_rain' in production_areas %}
-      <div class="emission-card-actions">
-        <button id="emit-global-production-rain" class="modal-button save" type="button">Emitir Chuva Produção</button>
-        <p id="production-rain-emission-status" class="emission-status" role="status" aria-live="polite"></p>
-      </div>
-      {% endif %}
-      <div class="emission-card-actions">
-        <button id="emit-global-rain" class="modal-button save" type="button">Emitir Chuva CTT</button>
-        <p id="rain-emission-status" class="emission-status" role="status" aria-live="polite"></p>
-      </div>
-    </div>
-  </article>
 </section>
 {% endblock %}
 {% block scripts %}

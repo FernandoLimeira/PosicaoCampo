@@ -1,6 +1,8 @@
 """Produção Agrícola: acesso, status, catálogo, opções de setor e apontamentos diários."""
+from datetime import datetime
 from http import HTTPStatus
 
+from ...models.constants import ALLOWED_UNIT_CODES
 from ...models.module_access import production_area_allowed, production_pages, user_can
 from ...models.service_orders import (
     require_service_order_import,
@@ -14,6 +16,7 @@ from ...models.service_orders import (
     save_operation,
 )
 from ...services.service_order_import import MAX_SERVICE_ORDER_UPLOAD_BYTES, parse_service_order_file
+from ...services.operational_shifts import FIELD_TIMEZONE
 from ...models.production.fert import (
     allocate_fert_equipment,
     save_fert_stage,
@@ -98,12 +101,44 @@ def _permitted_area(req) -> bool:
     return any(_can_view_area(user, area) for area in areas)
 
 
+def _production_emission(user: dict) -> dict:
+    access = user["production_access"]
+    units = access["units"] if access["enabled"] else []
+    if not units:
+        raise PermissionError("Nenhuma unidade está liberada para a emissão da Produção Agrícola.")
+    work_date = datetime.now(FIELD_TIMEZONE).date().isoformat()
+    entry_fields = ("id", "work_date", "sector", "section", "status", "observation", "changes", "updated_at")
+    item_fields = ("service_front_id", "service_name", "display_style", "group_name", "is_current_day")
+    reports, status_codes = [], set()
+    for unit in ALLOWED_UNIT_CODES:
+        if unit not in units:
+            continue
+        data = list_production_my_items(user["id"], unit, work_date, scope="all", with_orders=False)
+        items = []
+        for item in data["items"]:
+            if not item["is_current_day"]:
+                continue
+            entry = {field: item["entry"][field] for field in entry_fields}
+            items.append({**{field: item[field] for field in item_fields}, "entry": entry})
+            status_codes.add(entry["status"])
+        summary = get_production_daily_summary(user["id"], unit, work_date)
+        reports.append({"code": unit, "items": items, "summary": {"changes": summary["changes"]}})
+    catalog = list_production_statuses(user["id"], include_inactive=True)
+    statuses = [{field: status[field] for field in ("code", "name", "style_key")}
+                for status in [*catalog["statuses"], *catalog["archived_statuses"]] if status["code"] in status_codes]
+    return {"work_date": work_date, "reports": reports, "statuses": statuses}
+
+
 def handle(req):
     path, method, user = req.path, req.method, req.user
     if not path.startswith("/api/production/"):
         return None
     if not user:
         return req.unauthorized()
+    if path == "/api/production/emission" and method == "GET":
+        if not user_can(user, "emission_production"):
+            return req.error(HTTPStatus.FORBIDDEN, "Você não possui permissão para esta emissão.")
+        return req.guarded(lambda: req.json(HTTPStatus.OK, _production_emission(user)))
     if path != "/api/production/access" and not _permitted_area(req):
         return req.error(HTTPStatus.FORBIDDEN, "Você não possui permissão para esta área da Produção Agrícola.")
 
