@@ -107,6 +107,8 @@
 .user-module-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .user-module-controls label, .user-unit-operations label { display: inline-flex; align-items: center; white-space: nowrap; font-size: 11px; font-weight: 700; color: #405159; cursor: pointer; }
 .user-module-controls input, .user-production-access input[type="checkbox"] { margin: 0; padding: 0; flex: 0 0 auto; }
+[data-permission-panel="emission"] .user-module-row { flex-direction: row; align-items: center; justify-content: space-between; }
+[data-permission-panel="emission"] .user-module-controls { flex: 0 0 auto; margin-top: 0; }
 
 /* Permissões da Produção Agrícola são independentes por unidade. */
 .user-production-toggle { display: flex; align-items: start; gap: 10px; padding: 12px; background: #fbfdfb; border: 1px solid #e1e7ea; border-radius: 6px; cursor: pointer; }

@@ -3,8 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const moduleKeys = ['dashboard','emission','sacarose','reports','returns','sectors','history','users','production_fronts'];
-const readOnlyModules = ['emission','reports','history','production_fronts'];
+const emissionReports = ['emission_position', 'emission_sacarose', 'emission_production', 'emission_field_rain', 'emission_production_rain'];
+const moduleKeys = ['dashboard','emission','sacarose','reports','returns','sectors','history','users','production_fronts', ...emissionReports];
+const readOnlyModules = ['emission','reports','history','production_fronts', ...emissionReports];
 
 function context(role = 'admin') {
   const elements = new Map();
@@ -16,7 +17,7 @@ function context(role = 'admin') {
       focus() { this.focused = true; }
     });
   }
-  const moduleViews = moduleKeys.filter(key => key !== 'emission').map(key => ({
+  const moduleViews = moduleKeys.map(key => ({
     dataset:{moduleView:key}, checked:false, disabled:false,
     closest: selector => key === 'production_fronts' && selector === '[data-production-area]' ? {} : null
   }));
@@ -131,6 +132,11 @@ async function main() {
   await send();
   assert.equal(requests.length, 0);
   assert.equal(status.textContent, 'Informe usuário e senha.');
+  for (const input of moduleViews) {
+    input.checked = ['emission', 'emission_field_rain'].includes(input.dataset.moduleView);
+  }
+  const emissionOnly = ctx.collectModuleAccess(elements.get('#quick-user-form'));
+  assert.deepEqual(Object.keys(emissionOnly).filter(key => emissionOnly[key].view), ['emission', 'emission_field_rain']);
   name.value = '  Operador Teste  ';
   password.value = 'test-password-42';
   elements.get('#quick-user-email').value = ' operador@example.com ';
