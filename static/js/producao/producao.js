@@ -584,10 +584,13 @@ async function initializeProductionPage() {
   const accessMessage = document.querySelector('#production-access-message');
   try {
     const unit = await loadProductionAccess();
+    const initialShift = document.body?.dataset?.page === 'production' ? dashboardCurrentShift() : null;
     restoreProductionFilters(unit);
     await refreshProductionPage(unit, { keepFilters: true });
     updateProductionAccessMessage();
-    if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('production-page-ready', { detail: { unit } }));
+    if (typeof CustomEvent === 'function') {
+      document.dispatchEvent(new CustomEvent('production-page-ready', { detail: { unit, initialShift } }));
+    }
   } catch (error) {
     console.error(error);
     if (accessMessage) {

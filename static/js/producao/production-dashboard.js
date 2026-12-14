@@ -3,7 +3,7 @@
 // Filtros da unidade, com todos os setores de cada frente visível.
 const dashboardPanelFilter = { group: '', front: '', flag: '' };
 
-function dashboardFrontMatchesFlag(sectors, flag) {
+function dashboardFrontMatchesFlag(sectors, flag, shift) {
   if (flag === 'stopped') return sectors.every(item => dashboardFlags(item).stopped);
   return sectors.some(item => {
     const state = dashboardOrderState(item);
@@ -12,6 +12,7 @@ function dashboardFrontMatchesFlag(sectors, flag) {
       case 'noOrder': return state === 'missing';
       case 'noOperation': return state === 'no_operation';
       case 'today': return Boolean(item.is_current_day);
+      case 'shift': return dashboardUpdatedInShift(item, shift);
       default: return true;
     }
   });
@@ -64,6 +65,15 @@ function dashboardIcon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DASHBOARD_ICONS[name]}</svg>`;
 }
 
+function dashboardStaleBadge(label) {
+  return `<span class="pdash-stale">${dashboardIcon('clock')}${escapeHtml(label)}</span>`;
+}
+
+function dashboardPendingLabel(item, shift) {
+  if (!item.is_current_day) return 'Pendente hoje';
+  return dashboardUpdatedInShift(item, shift) ? '' : 'Pendente neste turno';
+}
+
 function dashboardStatusBar(items) {
   const fronts = dashboardFrontGroups(items).map(dashboardFrontStatus);
   const counts = productionStatuses.map(status => ({
@@ -106,7 +116,7 @@ function dashboardPlotsText(plots) {
 
 // Detalhe consolidado de uma frente com vários setores: as operações agrupadas pela
 // operação (uma linha por setor), as outras O.S. dos setores e um bloco por setor.
-function dashboardConsolidatedDetailHtml(sectors, editable) {
+function dashboardConsolidatedDetailHtml(sectors, editable, shift) {
   const front = dashboardFrontStatus(sectors);
   const meta = statusMeta(front.entry?.status);
   const sectionUnit = productionUnitUsesSection(currentProductionUnit());
@@ -185,11 +195,12 @@ function dashboardConsolidatedDetailHtml(sectors, editable) {
     const sectorMeta = statusMeta(entry.status);
     const codes = splitProductionOperations(entry.operation);
     const updated = dashboardUpdateText(item);
+    const pending = dashboardPendingLabel(item, shift);
     return `<article class="pfd-sector ${sectorMeta.className}">
         <header>
           <strong>${escapeHtml(place(item))}</strong>
           <span class="pdash-status ${sectorMeta.className}">${escapeHtml(sectorMeta.name)}</span>
-          ${item.is_current_day ? '' : `<span class="pdash-stale">${dashboardIcon('clock')}Não atualizado hoje</span>`}
+          ${pending ? dashboardStaleBadge(pending) : ''}
         </header>
         <p class="pfd-op-line"><b>Fazenda</b>${escapeHtml(entry.farm || '-')}</p>
         <p class="pfd-op-line"><b>Operações</b>${escapeHtml(codes.join(', ') || 'Sem operação')}</p>
@@ -199,7 +210,7 @@ function dashboardConsolidatedDetailHtml(sectors, editable) {
       </article>`;
   }).join('');
 
-  const stale = sectors.filter(item => !item.is_current_day).length;
+  const stale = sectors.filter(item => !dashboardUpdatedInShift(item, shift)).length;
   const check = checked
     ? `<span class="pfd-hero-check ${withOrder === checked ? 'is-order-ok' : 'is-order-missing'}">${withOrder}/${checked} operações com O.S.</span>`
     : '<span class="pfd-hero-check">Sem operação informada</span>';
@@ -209,11 +220,11 @@ function dashboardConsolidatedDetailHtml(sectors, editable) {
       <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
       <span class="pfd-hero-check">${sectors.length} setores</span>
       ${check}
-      ${stale ? `<span class="pdash-stale">${dashboardIcon('clock')}${stale === 1 ? '1 setor não atualizado hoje' : `${stale} setores não atualizados hoje`}</span>` : ''}
+      ${stale ? dashboardStaleBadge(stale === 1 ? '1 setor pendente neste turno' : `${stale} setores pendentes neste turno`) : ''}
     </div>
     <dl class="pfd-info">
       <div><dt>Setores</dt><dd>${escapeHtml(sectors.map(item => item.entry?.sector || '-').join(', '))}</dd></div>
-      <div><dt>Equipe do turno</dt><dd>${productionResponsibleHtml(front, undefined, true)}</dd></div>
+      <div><dt>Equipe do turno</dt><dd>${productionResponsibleHtml(front, shift.name, true)}</dd></div>
     </dl>
     <div class="pfd-tabs" role="tablist" aria-label="Detalhe da frente">
       ${tab('operations', 'Operações', operations.size, true)}
@@ -240,6 +251,7 @@ function openDashboardFrontDetail(itemId) {
   const body = document.querySelector('#production-front-detail-body');
   if (!item || !body) return;
   const entry = item.entry || {};
+  const shift = dashboardCurrentShift();
   const editable = canFillProduction();
   const sectors = dashboardFrontSectors(item);
   if (sectors.length > 1) {
@@ -247,7 +259,7 @@ function openDashboardFrontDetail(itemId) {
     if (title) title.textContent = item.service_name || 'Frente';
     const context = document.querySelector('#production-front-detail-context');
     if (context) context.textContent = productionUnitLabel(currentProductionUnit());
-    renderDashboardDetail(body, dashboardConsolidatedDetailHtml(sectors, editable), sectors, editable);
+    renderDashboardDetail(body, dashboardConsolidatedDetailHtml(sectors, editable, shift), sectors, editable);
     openModal('production-front-detail-modal');
     return;
   }
@@ -262,7 +274,7 @@ function openDashboardFrontDetail(itemId) {
     ...(productionUnitUsesSection(currentProductionUnit()) ? [['Seção', entry.section || '-']] : []),
     ['Fazenda', entry.farm || '-'],
     ['Atualização', entry.work_date ? formatIsoDateBr(entry.work_date) : 'Sem registro'],
-    ['Equipe do turno', { html: productionResponsibleHtml(item, undefined, true) }]
+    ['Equipe do turno', { html: productionResponsibleHtml(item, shift.name, true) }]
   ];
   const okCount = codes.filter(code => productionOperationTone(item, code) === 'is-order-ok').length;
   const operations = codes.map(code => {
@@ -295,10 +307,11 @@ function openDashboardFrontDetail(itemId) {
   const check = codes.length
     ? `<span class="pfd-hero-check ${okCount === codes.length ? 'is-order-ok' : 'is-order-missing'}">${okCount}/${codes.length} ${codes.length === 1 ? 'operação' : 'operações'} com O.S.</span>`
     : '<span class="pfd-hero-check">Sem operação informada</span>';
+  const pending = dashboardPendingLabel(item, shift);
   renderDashboardDetail(body, `<div class="pfd-hero ${meta.className}">
       <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
       ${check}
-      ${item.is_current_day ? '' : `<span class="pdash-stale">${dashboardIcon('clock')}Não atualizada hoje</span>`}
+      ${pending ? dashboardStaleBadge(pending) : ''}
     </div>
     <dl class="pfd-info">${info.map(([label, value]) => `<div><dt>${label}</dt><dd>${value?.html ?? escapeHtml(value)}</dd></div>`).join('')}</dl>
     ${dashboardSectionWarning(item)}
@@ -371,7 +384,7 @@ function dashboardSectionWarning(item) {
 
 // frontStatus: o status já mostrado no cabeçalho do cartão; o setor só repete o status
 // quando é diferente (ex.: um setor em atividade e outro com solo úmido).
-function dashboardSectorRow(item, frontStatus = null) {
+function dashboardSectorRow(item, frontStatus, shift) {
   const entry = item.entry || {};
   const meta = statusMeta(entry.status);
   const showStatus = !frontStatus || entry.status !== frontStatus;
@@ -388,14 +401,14 @@ function dashboardSectorRow(item, frontStatus = null) {
     : '<span class="pdash-tile-op is-empty"><span class="pdash-op is-empty">Sem operação</span></span>';
   const section = item.service_order?.needs_section
     ? '<span class="pdash-os is-missing" title="No Polo MS a O.S. confere por setor e seção">Informe a seção</span>' : dashboardSectionWarning(item);
-  const stale = item.is_current_day ? ''
-    : `<span class="pdash-stale">${dashboardIcon('clock')}${entry.work_date ? `Último registro ${escapeHtml(formatIsoDateBr(entry.work_date))}` : 'Sem registro'}</span>`;
+  const pending = item.is_current_day ? dashboardPendingLabel(item, shift)
+    : (entry.work_date ? `Último registro ${formatIsoDateBr(entry.work_date)}` : 'Sem registro');
   const place = productionPlaceLabel(entry);
   return `<section class="pdash-sector-row" aria-label="${escapeHtml(place)}">
     <div class="pdash-tile-meta">
       <h5 class="pdash-place">${dashboardIcon('pin')}<span>${escapeHtml(place)}</span></h5>
       ${showStatus ? `<span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>` : ''}
-      ${stale}
+      ${pending ? dashboardStaleBadge(pending) : ''}
     </div>
     <div class="pdash-tile-ops">${operations}</div>
     ${section ? `<div class="pdash-sector-footer">${section}</div>` : ''}
@@ -426,10 +439,10 @@ function dashboardFrontTile(sectors, shift) {
         <i class="pdash-status-icon ${meta.className}">${dashboardSvg(DASHBOARD_STATUS_ICONS[meta.className] || DASHBOARD_STATUS_ICONS['is-waiting'], meta.className !== 'is-waiting')}</i>
         <h4>${escapeHtml(front.service_name || '-')}</h4>
       </div>
-      <div class="pdash-tile-who">${productionResponsibleHtml(front, shift)}</div>
+      <div class="pdash-tile-who">${productionResponsibleHtml(front, shift.name)}</div>
       <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
     </header>
-    ${ordered.map(item => dashboardSectorRow(item, front.entry?.status)).join('')}
+    ${ordered.map(item => dashboardSectorRow(item, front.entry?.status, shift)).join('')}
     ${notes}
     ${canFillProduction() ? `<footer class="pdash-front-card-footer">
       <button type="button" class="pdash-sector-detail" data-panel-card-edit="${ordered[0].id}"
@@ -440,31 +453,42 @@ function dashboardFrontTile(sectors, shift) {
 
 // Turno atual no horário de Brasília (mesmo calendário do campo: A 00:00–07:20,
 // B 07:20–15:40, C 15:40–00:00).
-const DASHBOARD_SHIFTS = [['A', 0, 440], ['B', 440, 940], ['C', 940, 1440]];
 function dashboardCurrentShift(now = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-  }).formatToParts(now).map(part => [part.type, part.value]));
-  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
-  const [name] = DASHBOARD_SHIFTS.find(([, from, to]) => minutes >= from && minutes < to) || DASHBOARD_SHIFTS[0];
-  return { name };
+  const { isoDate, hour, minute } = saoPauloDateParts(now);
+  const minutes = hour * 60 + minute;
+  return { date: isoDate, name: minutes < 440 ? 'A' : minutes < 940 ? 'B' : 'C' };
 }
 
-// Sem atualização automática: os dados do painel só são buscados ao abrir a página, ao trocar
-// de unidade/data e depois de salvar (nada recarrega ao voltar para a janela ou para a aba).
-// Na troca de turno o painel só é redesenhado com os dados já carregados: a equipe de cada
-// turno já vem na consulta, então nenhuma requisição é feita.
-function startProductionResponsibilityClock() {
+function dashboardUpdatedInShift(item, shift) {
+  const updatedAt = item.entry?.updated_at;
+  if (!item.is_current_day || !updatedAt || item.entry.work_date !== shift.date) return false;
+  const updated = dashboardCurrentShift(new Date(updatedAt * 1000));
+  return updated.date === shift.date && updated.name === shift.name;
+}
+
+// Reusa a consulta da unidade na virada do turno ou do dia, com os filtros atuais.
+function startProductionShiftClock(event) {
   if (!/^\/producao\/?$/.test(window.location?.pathname || '') || typeof window.setInterval !== 'function') return;
-  let shift = dashboardCurrentShift().name;
-  window.setInterval(() => {
-    const next = dashboardCurrentShift().name;
-    if (next === shift) return;
-    shift = next;
-    renderProductionDashboard();
+  let loaded = event?.detail?.initialShift || dashboardCurrentShift();
+  let refreshing = false;
+  window.setInterval(async () => {
+    const next = dashboardCurrentShift();
+    if (refreshing || (next.date === loaded.date && next.name === loaded.name)) return;
+    const unit = currentProductionUnit();
+    refreshing = true;
+    try {
+      if (await loadProductionItems(unit)) {
+        loaded = next;
+        setProductionContext(unit);
+      }
+    } catch (error) {
+      console.warn('Falha ao atualizar a Produção na troca de turno.', error);
+    } finally {
+      refreshing = false;
+    }
   }, 60000);
 }
-document.addEventListener('production-page-ready', startProductionResponsibilityClock, { once: true });
+document.addEventListener('production-page-ready', startProductionShiftClock, { once: true });
 
 // Busca de ordens de serviço abertas por setor.
 const dashboardSectorSearch = { term: '', orders: [], loading: false, error: '' };
@@ -556,14 +580,15 @@ function renderProductionDashboard() {
   if (!options.some(([id]) => id === dashboardPanelFilter.front)) dashboardPanelFilter.front = '';
   const filters = [
     ['stopped', 'Paradas', 'is-red'], ['ok', 'O.S. OK', 'is-green'], ['noOrder', 'Sem O.S.', 'is-red'],
-    ['noOperation', 'Sem operação', 'is-amber'], ['today', 'Atualizadas hoje', 'is-green']
+    ['noOperation', 'Sem operação', 'is-amber'], ['today', 'Atualizadas hoje', 'is-green'],
+    ['shift', 'Atualizadas no turno', 'is-green']
   ];
-  const counts = Object.fromEntries(filters.map(([key]) => [key, blocks.filter(sectors => dashboardFrontMatchesFlag(sectors, key)).length]));
+  const counts = Object.fromEntries(filters.map(([key]) => [key, blocks.filter(sectors => dashboardFrontMatchesFlag(sectors, key, shift)).length]));
   if (!counts[dashboardPanelFilter.flag]) dashboardPanelFilter.flag = '';
   const visible = blocks.filter(sectors => {
     const [item] = sectors;
     return (!dashboardPanelFilter.front || String(item.service_front_id ?? item.id) === dashboardPanelFilter.front)
-      && dashboardFrontMatchesFlag(sectors, dashboardPanelFilter.flag);
+      && dashboardFrontMatchesFlag(sectors, dashboardPanelFilter.flag, shift);
   });
   const filtering = Boolean(dashboardPanelFilter.flag || dashboardPanelFilter.front);
   cards.innerHTML = `<section class="pdash-group" aria-label="Frentes da unidade">
@@ -589,7 +614,7 @@ function renderProductionDashboard() {
     </div>
     <div class="pdash-group-status">${dashboardStatusBar(items)}</div>
     ${visible.length
-      ? `<div class="pdash-tiles">${visible.map(sectors => dashboardFrontTile(sectors, shift.name)).join('')}</div>`
+      ? `<div class="pdash-tiles">${visible.map(sectors => dashboardFrontTile(sectors, shift)).join('')}</div>`
       : '<p class="production-empty pdash-filter-empty">Nenhuma frente neste filtro.</p>'}
   </section>`;
   cards.querySelectorAll?.('[data-weight]').forEach(segment => { segment.style.flexGrow = segment.dataset.weight; });
