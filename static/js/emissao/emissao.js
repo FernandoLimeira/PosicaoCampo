@@ -74,7 +74,14 @@ document.querySelector('#emit-global-rain')?.addEventListener('click', async eve
   try {
     const report = await apiRequest('/api/field-rain/report');
     status.textContent = 'Gerando imagem em alta definição…';
-    const blob = await generateRainReportImageBlob(report);
+    const units = report.units.map(unit => {
+      if (unit.code !== 'NRD') return unit;
+      const locations = unit.locations.map(location => location.label.startsWith('Equipe ')
+        ? { ...location, label: `Frente ${fieldFrontNumber(location.key)}` }
+        : location);
+      return { ...unit, locations };
+    });
+    const blob = await generateRainReportImageBlob({ ...report, units });
     const { date, shift, label } = report.reference;
     downloadBlobFile(blob, `Chuva-CTT-${date.split('-').reverse().join('-')}-Turno-${shift}.png`);
     status.textContent = `Informativo de chuva (${label}) emitido com sucesso.`;
