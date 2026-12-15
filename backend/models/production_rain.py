@@ -62,6 +62,7 @@ def _production_area(sector: str, section: str = "") -> str:
 class ProductionRainScope(RainScope):
     table: str = "production_rain_records"
     has_mill: bool = False
+    board_reference_today: bool = True
     empty_title: str = "SEM FRENTES"
     empty_text: str = "Nenhuma frente lançada em Frentes e serviços nos últimos 3 dias."
     empty_caption: str = "Sem lançamentos de frentes"
@@ -81,9 +82,6 @@ class ProductionRainScope(RainScope):
     def locked_section(self, unit: str, area: str) -> str:
         return area.partition("/")[2].strip() if unit in SECTION_UNITS else ""
 
-    def uses_current_launch_sectors(self, unit: str) -> bool:
-        return unit == "NRD"
-
     def write_measurements(self, conn, unit: str, rows, locations) -> None:
         rows = list(rows)
         section_slots = _write_rain_measurements(conn, self, unit, rows)
@@ -91,7 +89,7 @@ class ProductionRainScope(RainScope):
             return
 
         locations_by_section = {}
-        positions = {(item["key"], item["sector"]) for item in locations}
+        positions = {(item["key"], item["sector"]) for item in locations if not item.get("current_only")}
         positions.update((row[3], row[4]) for row in rows)
         for key, area in positions:
             if section := self.locked_section(unit, area):
