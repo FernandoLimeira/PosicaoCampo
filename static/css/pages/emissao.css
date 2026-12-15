@@ -1,36 +1,19 @@
-.emission-header {
-  margin-bottom: 16px;
-}
-
 .emission-options {
-  padding-inline: 16px;
-}
-
-.emission-row {
   display: grid;
-  grid-template-columns: minmax(110px, 140px) minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-  padding-block: 14px;
-}
-
-.emission-row + .emission-row {
-  border-top: 1px solid var(--data-border);
+  gap: 24px;
 }
 
 .emission-row h2 {
-  display: flex;
-  align-items: center;
-  min-height: 38px;
-  margin: 0;
+  margin: 0 0 16px;
   color: #262f34;
-  font-size: 15px;
+  font-size: 19px;
+  font-weight: 600;
 }
 
 .emission-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 208px));
+  gap: clamp(12px, 1.4vw, 20px);
 }
 
 .emission-action {
@@ -41,8 +24,44 @@
 }
 
 .emission-action button {
+  display: grid;
   width: 100%;
-  padding: 5px 8px;
+  min-height: clamp(170px, 15vw, 208px);
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 14px 10px;
+  border: 1px solid var(--data-border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--data-shadow);
+  color: var(--text);
+  font: inherit;
+  font-size: clamp(14px, 1.2vw, 17px);
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.emission-action button:not(:disabled):hover {
+  border-color: currentColor;
+}
+
+.emission-action button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.emission-action button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.emission-icon {
+  display: block;
+  width: 108px;
+  max-width: 100%;
+  height: auto;
 }
 
 .emission-status, .emission-empty {
@@ -54,13 +73,3 @@
 
 .emission-status:empty { display: none; }
 .emission-empty { padding-block: 14px; }
-
-@media (max-width: 620px) {
-  .emission-options { padding-inline: 12px; }
-  .emission-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .emission-row h2 { min-height: 0; }
-  .emission-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr)); }
-}

@@ -7,8 +7,8 @@ function getSacarosePole(unitCode = getReportUnit()) {
 
 function updateSacaroseEmissionContext() {
   const pole = getSacarosePole();
-  const button = document.querySelector('#emit-global-sacarose');
-  if (button) button.textContent = `Emitir Sacarose · ${pole.label}`;
+  const label = document.querySelector('#emit-global-sacarose .emission-label');
+  if (label) label.textContent = `Emitir Sacarose · ${pole.label}`;
 }
 
 document.querySelector('#emit-global-position')?.addEventListener('click', async event => {
