@@ -1,11 +1,5 @@
 /* Gerado por tools/build_dark_css.py a partir de pages/dashboard.css. Não edite: rode o script. */
 body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
-.dashboard-heading-copy h1 { color: #cfcfcf; }
-.dashboard-context > span { border: 1px solid #484848; background: #272727; }
-.dashboard-context-unit { color: #c4c4c4; }
-.dashboard-context-shift { color: #bababa; }
-.dashboard-heading-updated { color: #a5a5a5; }
-.dashboard-unit-state.attention { color: #e5d299; }
 .dashboard-unit-state.critical { color: #d3626d; }
 .unit-selector { background: rgba(43, 43, 43, 0.16); }
 .unit-selector-button { color: rgba(255, 255, 255, 0.72); }
@@ -13,7 +7,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .unit-selector-button.selected { color: #ffffff; }
 .unit-selector-button:focus-visible { outline: 2px solid #4b5558; }
 .dashboard-fill-button { color: #ffffff; }
-.dashboard-import-button { background: #2a2a2a; }
 .unit-card { --unit-accent: #3d3d3d; }
 .unit-card.attention { --unit-accent: #cba74d; }
 .unit-card.critical { --unit-accent: #cb4d4d; }
@@ -59,11 +52,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .field-filter-clear { color: #a8dccb; }
 .field-filter-clear:hover { background: #232323; border-color: #464646; }
 .field-filter-clear:focus-visible { outline: 2px solid #616161; }
-.field-search-label { background: #272727; border: 1px solid #474747; }
-.field-search-label:focus-within { border-color: #616161; }
-.field-search-icon { color: #9e9e9e; }
-.field-search-label input { color: #d1d1d1; }
-.field-search-label input::placeholder { color: #999999; }
 .field-filter-button { border: 1px solid #454545; background: #282828; color: #b6b6b6; }
 .field-filter-button:hover { background: #232323; border-color: #47534e; }
 .field-filter-button.is-selected { color: #addfcd; background: #212121; border-color: #4c5953; }
@@ -187,7 +175,6 @@ body[data-page="dashboard"] { --page: #202020; --data-border: #484848; }
 .eq-form-bo { border: 1px solid #4c4241; background: #292929; }
 .eq-form-bo legend { color: #d26c6c; }
 .eq-form-state { color: #cf6363; }
-.eq-filters input[type="search"] { border: 1px solid #464646; }
 .eq-only-down { color: #acacac; }
 .eq-filters small { color: #999999; }
 .eq-filter-empty { color: #999999; }

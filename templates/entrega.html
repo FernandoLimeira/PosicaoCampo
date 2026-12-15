@@ -6,15 +6,11 @@
 {% endblock %}
 
 {% block content %}
-<section class="module-standard-page delivery-page" aria-labelledby="delivery-title">
-  <header class="module-standard-header delivery-header">
-    <div>
-      <span class="modal-kicker">Entrega CTT</span>
-      <h1 id="delivery-title">Consultas SQL</h1>
-      <p>SELECT usado no sistema da balança para gerar o Excel de pesagem. Ele é só guardado aqui para copiar; não é executado. A pesagem é importada pela Posição de Campo.</p>
-    </div>
-    {% if user.module_access.dashboard.edit %}<button id="delivery-query-new" class="modal-button save" type="button">+ Nova consulta</button>{% endif %}
-  </header>
+<section class="module-standard-page delivery-page" aria-label="Consultas SQL">
+  <div class="delivery-toolbar">
+    <p>SELECT usado no sistema da balança para gerar o Excel de pesagem. Ele é só guardado aqui para copiar; não é executado. A pesagem é importada pela Posição de Campo.</p>
+    {% if user.module_access.dashboard.edit %}<button id="delivery-query-new" class="modal-button save lookup-action" type="button">Nova consulta</button>{% endif %}
+  </div>
   <section class="delivery-card">
     <div id="delivery-queries" class="delivery-queries"></div>
   </section>

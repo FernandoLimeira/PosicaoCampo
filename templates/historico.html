@@ -6,15 +6,11 @@
 {% endblock %}
 
 {% block content %}
-<section class="module-standard-page history-page" aria-labelledby="history-page-title">
-  <header class="module-standard-header history-page-header">
-    <div>
-      <span class="modal-kicker">Acompanhamento diário</span>
-      <h1 id="history-page-title">Histórico de campo</h1>
-      <p>Acontecimentos das frentes e atualizações da posição, com analista, unidade e horário.</p>
-    </div>
+<section class="module-standard-page history-page" aria-labelledby="section-header-label">
+  <div class="section-toolbar">
+    <p>Acontecimentos das frentes e atualizações da posição, com analista, unidade e horário.</p>
     <a class="modal-button secondary" href="/">Voltar ao painel</a>
-  </header>
+  </div>
   <div class="module-standard-card history-content">
     <div id="history-list" class="history-list" aria-live="polite"></div>
     <nav id="history-pagination" class="history-pagination" aria-label="Paginação do histórico" hidden>

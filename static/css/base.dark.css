@@ -3,6 +3,8 @@
 :root { --green: #383838; --green-strong: #2b2b2b; --green-soft: #1e1e1e; --green-pale: #242424; --text: #e6e6e6; --muted: #a3a3a3; --line: #474747; --surface: #2a2a2a; --page: #232323; --data-surface: #2a2a2a; --data-alternate: #262626; --data-hover: #212121; --data-border: #474747; --data-header: #383838; --control-border: #4d4d4d; --control-surface: #232323; --control-hover: #1e1e1e; --control-text: #b1d6dd; --ink: #e6e6e6; --deep: #2b2b2b; --petrol: #383838; --slate: #3d3d3d; --silver: #404040; --graphite: #3d3d3d; --status-ok: #309273; --status-ok-soft: #1a2420; --status-ok-text: #9ce4cd; --status-wet: #bf9638; --status-wet-soft: #24211a; --status-wet-text: #e4cc93; --status-stop-soft: #291d1f; --status-stop-text: #d26871; --status-wait: #3d3d3d; --status-wait-soft: #202020; --status-wait-text: #acacac; --yellow: #cba64c; --yellow-soft: #28241d; --red: #cb4d59; --red-soft: #2c2021; --nav-background: linear-gradient(165deg, #383838 0%, #2b2b2b 52%, #2b2b2b 100%); --nav-text-soft: rgba(255, 255, 255, 0.82); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid rgba(97, 97, 97, 0.24); }
 .app-navbar { color: #ffffff; }
+.section-header--standalone h1 { color: #ffffff; }
+.section-header-links a:hover, .section-header-links a[aria-current="page"] { color: #ffffff; }
 .module-standard-header { background: linear-gradient(135deg, #2a2a2a 0%, #262626 100%); }
 .module-standard-header h1 { color: #e0e0e0; }
 .module-standard-header p { color: #999999; }
@@ -10,8 +12,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .nav-brand::after { background: #35474c; }
 .report-unit-button:hover { color: #ffffff; }
 .report-unit-button.selected { color: #ffffff; }
-.nav-report-flyout { color: #ffffff; }
-.nav-report-flyout a:focus-visible, .nav-reports-toggle:focus-visible { outline: 2px solid #4b5558; }
 .nav-unit-selector-label { color: rgba(255, 255, 255, 0.7); }
 .nav-link { color: #ffffff; }
 @media screen {
@@ -40,11 +40,11 @@ input:focus, select:focus, textarea:focus { border-color: #616161; }
 .modal-button.secondary:hover:not(:disabled) { border-color: #505b5e; }
 .modal-button.save { color: #ffffff; }
 .modal-button.danger { color: #ffffff; }
+body[data-page] button.lookup-action { color: #ffffff; }
 .toast { color: #ffffff; background: #2b2b2b; }
 .section-description { color: #999999; }
 .operation-editor-modal .modal-footer { background: #292929; }
 .menu-icon { color: #ffffff; }
-.nav-logout { color: #ffffff; }
 .nav-link.is-active { color: #ffffff; }
 .atr-input.is-calculated { color: #8cd3b0; background: #262626; }
 .confirm-dialog { background: #2a2a2a; border: 1px solid rgba(71, 71, 71, 0.9); }
@@ -68,8 +68,6 @@ body { background: radial-gradient(1100px 520px at 100% 0%, rgba(61, 61, 61, 0.2
 .module-standard-header.module-standard-header::after { background: linear-gradient(100deg, transparent 0%, rgba(64, 64, 64, 0.14) 100%); }
 .module-standard-header.module-standard-header p { color: rgba(230, 236, 239, 0.74); }
 .module-standard-header.module-standard-header :is(.modal-kicker, .production-kicker, .excel-page-kicker, .eyebrow), .module-standard-header.module-standard-header .dashboard-heading-copy > p { color: #999999; }
-.module-standard-header.module-standard-header .production-current-context span { color: #999999; }
-.module-standard-header.module-standard-header .production-current-context small { color: rgba(230, 236, 239, 0.7); }
 .module-standard-header.module-standard-header :is(.modal-button.save, .dashboard-fill-button) { background: #2a2a2a; color: #e1e1e1; }
 .module-standard-header.module-standard-header :is(.modal-button.save, .dashboard-fill-button):hover:not(:disabled) { background: #212121; color: #e6e6e6; }
 .modal-backdrop { background: rgba(43, 43, 43, 0.58); }

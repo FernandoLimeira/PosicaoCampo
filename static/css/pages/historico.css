@@ -10,16 +10,6 @@ body[data-page="history"] .app-content { height: 100dvh; min-height: 0; }
   gap: 16px;
 }
 
-.history-page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  flex: 0 0 auto;
-}
-
-.history-page-header .modal-button { flex: 0 0 auto; }
-
 .history-content {
   min-height: 0;
   flex: 1 1 auto;
@@ -52,13 +42,13 @@ body[data-page="history"] .app-content { height: 100dvh; min-height: 0; }
 .history-pagination[hidden] { display: none !important; }
 
 .history-page-button {
-  min-height: 34px;
+  min-height: var(--compact-control-height);
   padding: 0 12px;
   border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
   background: var(--control-surface);
   color: var(--control-text);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -125,8 +115,6 @@ body[data-page="history"] .dashboard-shell { display: flex; flex-direction: colu
 body[data-page="history"] .app-navbar { flex: 0 0 auto; }
 body[data-page="history"] .app-content { flex: 1 1 auto; height: auto; min-height: 0; overflow: hidden; }
 .history-page { height: auto; flex: 1 1 auto; gap: 12px; }
-.history-page-header { align-items: stretch; gap: 10px; }
-.history-page-header .modal-button { min-height: 34px; }
 .history-list { padding: 12px; }
 
 .history-pagination { grid-template-columns: 1fr 1fr; gap: 8px; }

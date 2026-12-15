@@ -26,6 +26,7 @@ assert.match(page(), /data-eq-front-group="13"[\s\S]*data-eq-kind-group="COLHEDO
 assert.doesNotMatch(page().match(/data-eq-kind-group="COLHEDORA"[\s\S]*?<\/section>/)[0], /Implemento/);
 assert.doesNotMatch(page(), /data-eq-front-group="15"|data-eq-transfer="4101"|Todas as frentes/);
 assert.match(page(), /data-eq-status-config/);
+assert.match(page(), /class="eq-page-actions"[\s\S]*?data-eq-reload[\s\S]*?data-eq-new/);
 assert.doesNotMatch(page(), /data-eq-import|data-eq-delete/);
 context.moduleAccess = { equipment_delete: { view: true } };
 vm.runInContext("equipmentFilter.front = '15'", context);
@@ -33,6 +34,7 @@ assert.match(page(), /data-eq-front-group="15"[\s\S]*data-eq-kind-group="CAMINHÃ
 assert.doesNotMatch(page(), /data-eq-front-group="13"/);
 editableModules.clear();
 assert.doesNotMatch(page(), /data-eq-transfer|data-eq-status|data-eq-new|data-eq-delete/);
+assert.match(page(), /data-eq-reload/);
 assert.equal(context.equipmentFrontKey('FT 013'), '13');
 
 const transfer = vm.runInContext(`equipmentTransferFormHtml(frontEquipmentData.NRD, { fleet: '4301', frontKey: '13', front: '13' })`, context);

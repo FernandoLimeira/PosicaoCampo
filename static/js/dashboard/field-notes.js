@@ -29,8 +29,6 @@ async function refreshFieldFrontNotes(unitCode = units[selectedUnitIndex]?.code)
   } catch (error) {
     if (request === fieldNotesRequest && units[selectedUnitIndex]?.code === unitCode) {
       fieldCurrentPeriod = null;
-      const label = document.querySelector('#preview-unit-shift');
-      if (label && !managementReportHistorical()) label.textContent = 'Turno indisponível';
     }
     throw error;
   }

@@ -6,15 +6,11 @@
 {% endblock %}
 
 {% block content %}
-<section class="module-standard-page sector-base-page" aria-labelledby="sector-base-page-title">
-      <header class="module-standard-header sector-base-page-header">
-        <div>
-          <span class="modal-kicker">Base de consulta</span>
-          <h1 id="sector-base-page-title">Cadastro de setores</h1>
-          <p>Ao digitar um setor nas frentes, o sistema mostra a seção e a fazenda cadastradas aqui.</p>
-        </div>
+<section class="module-standard-page sector-base-page" aria-labelledby="section-header-label">
+      <div class="section-toolbar">
+        <p>Ao digitar um setor nas frentes, o sistema mostra a seção e a fazenda cadastradas aqui.</p>
         <a class="modal-button secondary" href="{{ user.home_path|default('/') }}">Voltar</a>
-      </header>
+      </div>
 
       <div class="sector-base-content">
         {% if user.module_access.sectors.edit %}
@@ -60,7 +56,7 @@
         <div class="sector-base-list-toolbar">
           <label class="sector-base-search-field" for="sector-base-search">
             <span>Buscar na base</span>
-            <input id="sector-base-search" type="search" autocomplete="off" placeholder="Setor, seção ou fazenda" />
+            <input id="sector-base-search" type="search" autocomplete="off" placeholder="Buscar por setor, seção ou fazenda" />
           </label>
           <div class="sector-base-toolbar-side">
             <div class="sector-base-count-wrap">

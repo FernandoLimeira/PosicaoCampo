@@ -148,10 +148,10 @@ class PageTests(unittest.TestCase):
         self.assertEqual((old['status'], old['headers']['Location']), (302, '/'))
         page = self.request('/entrega-ctt/consultas', role='admin')
         self.assertEqual(page['status'], 200)
-        # Fica dentro do menu CTT, depois de Sacarose; só as Consultas SQL.
-        menu = page['body'].split('id="ctt-flyout"', 1)[1].split('</nav>', 1)[0]
-        self.assertLess(menu.index('href="/sacarose"'), menu.index('href="/entrega-ctt/consultas"'))
-        self.assertNotIn('href="/entrega-ctt"', menu)
+        header = page['body'].split('<nav class="section-header"', 1)[1].split('</nav>', 1)[0]
+        self.assertEqual(re.findall(r'href="([^"]+)"', header),
+                         ['/', '/sacarose', '/ctt/chuva', '/ctt/equipamentos', '/entrega-ctt/consultas'])
+        self.assertIn('href="/entrega-ctt/consultas" data-unit-context aria-current="page"', header)
         self.assertIn('id="delivery-query-modal"', page['body'])
         self.assertIn('id="delivery-query-new"', page['body'])
         # A importação da pesagem fica na Posição de Campo, ao lado do Preencher.
@@ -440,7 +440,14 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(response["status"], 200)
                 self.assertEqual(response["headers"]["Cache-Control"], "no-store")
                 self.assertIn('aria-label="Navegação principal"', response["body"])
-                self.assertEqual(response["body"].count('aria-current="page"'), 1)
+                header_open = '<nav class="section-header"'
+                if path in ("/", "/sacarose", "/producao", "/relatorios", "/retornos", "/emitir-posicao-global"):
+                    before_header, header_and_content = response["body"].split(header_open, 1)
+                    header, content = header_and_content.split("</nav>", 1)
+                    self.assertEqual(header.count('aria-current="page"'), 1)
+                    self.assertNotIn('aria-current="page"', before_header + content)
+                else:
+                    self.assertEqual(response["body"].count('aria-current="page"'), 1)
                 self.assertNotIn("{%", response["body"])
                 parser = PageParser()
                 parser.feed(response["body"])
@@ -504,7 +511,7 @@ class PageTests(unittest.TestCase):
             with self.subTest(path=path):
                 html = self.request(path, role='admin')['body']
                 self.assertIn('class="module-standard-page ', html)
-                self.assertIn('class="module-standard-header ', html)
+                self.assertIn('class="section-header section-header--standalone"', html)
                 self.assertNotIn('module-page-card', html)
         history = self.request('/historico', role='admin')['body']
         self.assertIn('id="history-pagination"', history)
@@ -636,7 +643,8 @@ class PageTests(unittest.TestCase):
         orders_page = self.request("/producao/ordens-servico", cookie=cookie)
         self.assertEqual(orders_page["status"], 200)
         self.assertIn('id="production-entries-panel" class="production-tab-panel" hidden', orders_page["body"])
-        self.assertIn('aria-current="page"><svg', orders_page["body"].split('href="/producao/ordens-servico"', 1)[1][:200])
+        orders_header = orders_page["body"].split('<nav class="section-header"', 1)[1].split('</nav>', 1)[0]
+        self.assertIn('href="/producao/ordens-servico" data-unit-context aria-current="page">Ordem de serviço</a>', orders_header)
         self.assertEqual(self.request("/producao/ordens-servico", role="member")["status"], 403)
         # "Cadastros" (grupos, frentes, status e operações) também fica no menu da Produção.
         self.assertIn('href="/producao/cadastros"', page["body"])
@@ -842,30 +850,30 @@ class PageTests(unittest.TestCase):
             for element_id in ('greeting', 'today', 'current-time', 'logout-button'):
                 self.assertIn(f'id="{element_id}"', footer)
             self.assertIn('class="menu-icon"', footer)
-            self.assertIn('</svg><span>Emissão Global</span>', html)
             self.assertIn('</svg><span>Cadastro de Setores</span>', html)
             self.assertIn('</svg><span>Sair</span>', footer)
             self.assertNotIn('<select id="report-unit"', html)
             self.assertEqual(re.findall(r'data-report-unit="([A-Z]+)"', html), ['PPT', 'NRD', 'RBR', 'PST'])
             self.assertNotIn('<details class="nav-report-group"', html)
-            self.assertRegex(html, r'id="reports-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="reports-flyout"')
-            self.assertRegex(html, r'id="reports-flyout"[^>]*\bhidden\b')
+            self.assertRegex(sidebar, r'id="reports-link"[^>]*href="/emitir-posicao-global"')
+            self.assertNotIn('id="reports-flyout"', html)
             self.assertNotIn("COA · COCAL · SAFRA 2026", html)
             self.assertNotIn("Segurança · Qualidade · Pessoas · Resultados", html)
-            self.assertIn('href="/emitir-posicao-global"', html)
             self.assertIn("Cadastro de Setores", html)
-            group = html.split('<nav id="reports-flyout"', 1)[1].split('</nav>', 1)[0]
-            self.assertNotIn('reports-close', group)
-            self.assertNotIn('Fechar menu de relatórios', group)
-            for label in ("Produtividade por frota e operador", "Análise de mudanças de área"):
-                self.assertIn(label, group)
-            for removed in ("Posição de Campo", "Sacarose", "Emissão Global"):
-                self.assertNotIn(f'<span>{removed}</span>', group)
-            self.assertRegex(html, r'id="ctt-toggle"[^>]*aria-controls="ctt-flyout"')
-            ctt = html.split('<nav id="ctt-flyout"', 1)[1].split('</nav>', 1)[0]
-            for label in ("Posição de Campo", "Sacarose"):
-                self.assertIn(f'<span>{label}</span>', ctt)
-            self.assertNotIn('Produtividade por frota e operador', ctt)
+            self.assertNotIn('>Emissão Global</span>', sidebar)
+            if path in ('/relatorios', '/retornos', '/emitir-posicao-global'):
+                header = html.split('<nav class="section-header"', 1)[1].split('</nav>', 1)[0]
+                self.assertEqual(re.findall(r'href="([^"]+)"', header), ['/emitir-posicao-global', '/relatorios', '/retornos'])
+                for label in ('Produtividade por frota e operador', 'Análise de mudanças de área', 'Emissão Global'):
+                    self.assertIn(f'>{label}</a>', header)
+                self.assertIn(f'href="{path}" data-unit-context aria-current="page"', header)
+            self.assertRegex(sidebar, r'id="ctt-link"[^>]*href="/"')
+            self.assertNotIn('id="ctt-flyout"', html)
+            if path in ('/', '/sacarose'):
+                header = html.split('<nav class="section-header"', 1)[1].split('</nav>', 1)[0]
+                self.assertIn('>Posição de Campo</a>', header)
+                self.assertIn('>Sacarose</a>', header)
+                self.assertIn(f'href="{path}" data-unit-context aria-current="page"', header)
             self.assertNotIn('>Painel</a>', html)
         emission = self.request('/emitir-posicao-global', role='member')["body"]
         self.assertIn('id="emit-global-position"', emission)
@@ -1308,7 +1316,8 @@ class PageTests(unittest.TestCase):
         page = self.request('/producao/fertirrigacao', cookie=cookie)
         self.assertEqual(page['status'], 200, page['body'])
         html = page['body']
-        self.assertIn('href="/producao/fertirrigacao"', html)
+        self.assertRegex(html, r'id="production-link"[^>]*href="/producao/fertirrigacao"')
+        self.assertNotIn('id="production-flyout"', html)
         self.assertIn('id="production-fert-fleet-modal"', html)
         self.assertIn('data-report-unit="NRD"', html)
         for unit in ('PPT', 'RBR', 'PST'):
@@ -1387,8 +1396,12 @@ class PageTests(unittest.TestCase):
         html = self.request('/emitir-posicao-global', cookie=cookie)['body']
         self.assertEqual(set(re.findall(r'id="(emit-global-[^"]+)"', html)),
                          {"emit-global-production", "emit-global-production-rain"})
-        self.assertNotIn('id="ctt-toggle"', html)
-        self.assertNotIn('id="production-toggle"', html)
+        self.assertNotIn('id="ctt-link"', html)
+        self.assertNotIn('id="production-link"', html)
+        self.assertNotIn('id="reports-flyout"', html)
+        sidebar = html.split('aria-label="Navegação principal"', 1)[1].split('</nav>', 1)[0]
+        self.assertIn('<span>Relatório</span>', sidebar)
+        self.assertNotIn('Emissão Global', sidebar)
         for path in ('/', '/ctt/chuva', '/producao', '/producao/chuva', '/api/units', '/api/sacarose',
                      '/api/field-rain/report', '/api/production-rain', '/api/production/my-items'):
             self.assertEqual(self.request(path, cookie=cookie)['status'], 403, path)
@@ -1557,8 +1570,8 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request('/api/users', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/emitir-posicao-global', cookie=cookie)['status'], 403)
         nav = self.request('/sacarose', cookie=cookie)['body']
-        self.assertIn('id="ctt-toggle"', nav)
-        self.assertIn('id="reports-toggle"', nav)
+        self.assertRegex(nav, r'id="ctt-link"[^>]*href="/sacarose"')
+        self.assertRegex(nav, r'id="reports-link"[^>]*href="/retornos"')
         self.assertNotIn('href="/relatorios"', nav)
         self.assertNotIn('href="/" data-unit-context', nav)
         page = self.request('/usuarios', role='admin')['body']

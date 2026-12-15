@@ -351,7 +351,8 @@ function frontEquipmentPageHtml(code) {
       <div class="eq-summary">${equipmentSummaryChips(frontItems)}</div>
       <div class="eq-page-actions">
         ${lastImport ? `<small>${lastImport}</small>` : ''}
-        ${editable ? '<button type="button" class="modal-button save" data-eq-new>+ Novo equipamento</button>' : ''}
+        <button type="button" class="modal-button secondary" data-eq-reload>Atualizar lista</button>
+        ${editable ? '<button type="button" class="modal-button save lookup-action" data-eq-new>Novo equipamento</button>' : ''}
         ${editable ? '<button type="button" class="modal-button secondary" data-eq-status-config>Configurar situações</button>' : ''}
         ${editable && canEditModule('dashboard') ? '<button type="button" class="modal-button secondary" data-eq-import>Importar O.S. (SELECT)</button><input id="front-equipment-file" type="file" accept=".xlsx,.xlsm" hidden />' : ''}
       </div>
@@ -567,7 +568,6 @@ function renderFrontEquipmentPage() {
   const content = document.querySelector('#front-equipment-content');
   const code = currentEquipmentUnit();
   const editor = equipmentFormState && !equipmentFormState.modal && content.querySelector('#front-equipment-editor')?.firstElementChild;
-  document.querySelector('#front-equipment-unit').textContent = `${code} · ${REPORT_UNIT_NAMES[code]}`;
   const items = unitEquipment(code);
   equipmentFilter.front = selectedEquipmentFront(equipmentFrontOptions(frontEquipmentData[code], items), items);
   content.innerHTML = frontEquipmentPageHtml(code);
@@ -764,8 +764,16 @@ function setupFrontEquipmentEvents() {
     if (!equipmentPageActive()) return;
     const reload = event.target.closest('[data-eq-reload]');
     if (reload) {
+      const restoreFocus = document.activeElement === reload;
       reload.disabled = true;
-      try { await loadFrontEquipment(); } finally { reload.disabled = false; }
+      try {
+        await loadFrontEquipment();
+      } finally {
+        reload.disabled = false;
+        if (restoreFocus && !reload.isConnected && document.activeElement === document.body) {
+          document.querySelector('#front-equipment-content [data-eq-reload]')?.focus();
+        }
+      }
       return;
     }
     if (!canEditModule('equipment')) return;

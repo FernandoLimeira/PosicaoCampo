@@ -17,30 +17,41 @@
 <body data-page="{{ page }}" data-app-build="{{ asset_version }}" data-field-statuses="{{ field_statuses|tojson|forceescape }}"
       {% if user %}data-user-id="{{ user.id }}" data-user-role="{{ user.role }}" data-user-name="{{ user.name }}" data-user-base-unit="{{ user.base_unit|default('PPT', true) }}" data-module-access="{{ user.module_access|tojson|forceescape }}"{% endif %}>
   {% if user %}
-  <div class="dashboard-shell">
+  {% set report_tabs =
+    ([('emission', '/emitir-posicao-global', 'Emissão Global')] if user.module_access.emission.view else [])
+    + ([('reports', '/relatorios', 'Produtividade por frota e operador')] if user.module_access.reports.view else [])
+    + ([('returns', '/retornos', 'Análise de mudanças de área')] if user.module_access.returns.view else []) %}
+  {% set reports_section = page in ('reports', 'returns', 'emission') %}
+  {% set ctt_tabs =
+    ([('dashboard', '/', 'Posição de Campo')] if user.module_access.dashboard.view else [])
+    + ([('sacarose', '/sacarose', 'Sacarose')] if user.module_access.sacarose.view else [])
+    + ([('field_rain', '/ctt/chuva', 'Chuva')] if user.module_access.get('field_rain', {}).get('view') else [])
+    + ([('equipment', '/ctt/equipamentos', 'Equipamentos')] if user.module_access.dashboard.view or user.module_access.get('equipment', {}).get('view') else [])
+    + ([('delivery_queries', '/entrega-ctt/consultas', 'Consultas SQL')] if user.module_access.dashboard.view else []) %}
+  {% set ctt_section = page in ('dashboard', 'sacarose', 'field_rain', 'equipment', 'delivery_queries') %}
+  {% set production_page = page in ('production', 'production_rain', 'service_orders', 'production_fert', 'production_queries', 'production_catalog') %}
+  {% set standalone_section_title = {'sectors': 'Cadastro de setores', 'users': 'Usuários', 'history': 'Histórico de campo'}.get(page) %}
+  {% set has_section_header = reports_section or ctt_section or (production_page and production_pages) or standalone_section_title %}
+  <div class="dashboard-shell{% if has_section_header %} has-section-header{% endif %}">
     <nav class="app-navbar" aria-label="Navegação principal">
       <a class="nav-brand" href="{{ user.home_path|default('/') }}" data-unit-context aria-label="Posição de Campo"><span>Posição<br />de Campo</span></a>
       <div class="nav-unit-selector" aria-label="Filtro de unidade">
         <span class="nav-unit-selector-label" id="report-unit-label">Unidade</span>
         <div id="report-unit" class="report-unit-buttons" role="group" aria-labelledby="report-unit-label">
-          {% set production_page = page in ('production', 'production_rain', 'service_orders', 'production_fert', 'production_queries', 'production_catalog') %}
           {% for code, name in [('PPT', 'Paraguaçu Paulista'), ('NRD', 'Narandiba'), ('RBR', 'Rio Brilhante'), ('PST', 'Passa Tempo')] if (not production_page or code in user.production_access.units) and (page != 'production_fert' or code in ('PPT', 'NRD')) %}
           <button class="report-unit-button" type="button" data-report-unit="{{ code }}" aria-pressed="false" title="{{ name }}"><span>{{ code }}</span></button>
           {% endfor %}
         </div>
       </div>
       <div class="nav-actions">
-        {% if user.module_access.reports.view or user.module_access.returns.view %}
-        <button id="reports-toggle" class="nav-link nav-reports-toggle{% if page in ['reports', 'returns'] %} is-active{% endif %}" type="button" aria-expanded="false" aria-controls="reports-flyout">{{ icon('reports') }}<span>Relatório</span></button>
+        {% if report_tabs %}
+        <a id="reports-link" class="nav-link{% if reports_section %} is-active{% endif %}" href="{{ report_tabs[0][1] }}" data-unit-context>{{ icon('reports') }}<span>Relatório</span></a>
         {% endif %}
-        {% if user.module_access.dashboard.view or user.module_access.sacarose.view or user.module_access.get('equipment', {}).get('view') or user.module_access.get('field_rain', {}).get('view') %}
-        <button id="ctt-toggle" class="nav-link nav-reports-toggle{% if page in ['dashboard', 'sacarose', 'delivery_queries', 'equipment', 'field_rain'] %} is-active{% endif %}" type="button" aria-expanded="false" aria-controls="ctt-flyout">{{ icon('dashboard') }}<span>CTT</span></button>
+        {% if ctt_tabs %}
+        <a id="ctt-link" class="nav-link{% if ctt_section %} is-active{% endif %}" href="{{ ctt_tabs[0][1] }}" data-unit-context>{{ icon('dashboard') }}<span>CTT</span></a>
         {% endif %}
         {% if production_pages %}
-        <button id="production-toggle" class="nav-link nav-reports-toggle{% if production_page %} is-active{% endif %}" type="button" aria-expanded="false" aria-controls="production-flyout">{{ icon('production') }}<span>Produção Agrícola</span></button>
-        {% endif %}
-        {% if user.module_access.emission.view %}
-        <a class="nav-link{% if page == 'emission' %} is-active{% endif %}" href="/emitir-posicao-global"{% if page == 'emission' %} aria-current="page"{% endif %}>{{ icon('emission') }}<span>Emissão Global</span></a>
+        <a id="production-link" class="nav-link{% if production_page %} is-active{% endif %}" href="{{ production_pages[0][2] }}" data-unit-context>{{ icon('production') }}<span>Produção Agrícola</span></a>
         {% endif %}
         {% for key, href, label in [
           ('sectors', '/setores', 'Cadastro de Setores'),
@@ -54,7 +65,7 @@
         {% block nav_actions %}{% endblock %}
       </div>
       <div class="nav-user" aria-label="Usuário conectado">
-        <div class="nav-user-greeting">{{ icon('user') }}<strong id="greeting">Bem-vindo, {{ user.name }}!</strong></div>
+        <div class="nav-user-greeting"><strong id="greeting">Bem-vindo, {{ user.name }}!</strong></div>
         <span id="current-user" hidden>{{ user.name }}{% if user.role == 'admin' %} · Admin{% endif %}</span>
         <div class="nav-date">
           <span>{{ icon('calendar') }}<time id="today"></time></span>
@@ -63,52 +74,26 @@
         <button id="logout-button" class="nav-logout" type="button">{{ icon('logout') }}<span>Sair</span></button>
       </div>
     </nav>
-    {% if user.module_access.reports.view or user.module_access.returns.view %}
-    <nav id="reports-flyout" class="nav-report-flyout" aria-label="Relatório" hidden>
-      <div class="nav-report-heading"><strong>Relatório</strong></div>
-      <div class="nav-report-items">
-        {% for key, href, label in [
-          ('reports', '/relatorios', 'Produtividade por frota e operador'),
-          ('returns', '/retornos', 'Análise de mudanças de área')
-        ] %}
-        {% if user.module_access[key].view %}<a class="nav-link{% if page == key %} is-active{% endif %}" href="{{ href }}" data-unit-context{% if page == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>{% endif %}
-        {% endfor %}
-      </div>
-    </nav>
-    {% endif %}
-    {% if user.module_access.dashboard.view or user.module_access.sacarose.view or user.module_access.get('equipment', {}).get('view') or user.module_access.get('field_rain', {}).get('view') %}
-    <nav id="ctt-flyout" class="nav-report-flyout" aria-label="CTT" hidden>
-      <div class="nav-report-heading"><strong>CTT</strong></div>
-      <div class="nav-report-items">
-        {% for key, href, label in [
-          ('dashboard', '/', 'Posição de Campo'),
-          ('sacarose', '/sacarose', 'Sacarose')
-        ] %}
-        {% if user.module_access[key].view %}<a class="nav-link{% if page == key %} is-active{% endif %}" href="{{ href }}" data-unit-context{% if page == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>{% endif %}
-        {% endfor %}
-        {% if user.module_access.get('field_rain', {}).get('view') %}
-        <a class="nav-link{% if page == 'field_rain' %} is-active{% endif %}" href="/ctt/chuva" data-unit-context{% if page == 'field_rain' %} aria-current="page"{% endif %}>{{ icon('rain') }}<span>Chuva CTT</span></a>
-        {% endif %}
-        {% if user.module_access.dashboard.view or user.module_access.get('equipment', {}).get('view') %}
-        <a class="nav-link{% if page == 'equipment' %} is-active{% endif %}" href="/ctt/equipamentos" data-unit-context{% if page == 'equipment' %} aria-current="page"{% endif %}>{{ icon('service-orders') }}<span>Equipamentos</span></a>
-        {% endif %}
-        {% if user.module_access.dashboard.view %}
-        <a class="nav-link{% if page == 'delivery_queries' %} is-active{% endif %}" href="/entrega-ctt/consultas"{% if page == 'delivery_queries' %} aria-current="page"{% endif %}>{{ icon('sql') }}<span>Consultas SQL da entrega</span></a>
-        {% endif %}
-      </div>
-    </nav>
-    {% endif %}
-    {% if production_pages %}
-    <nav id="production-flyout" class="nav-report-flyout" aria-label="Produção Agrícola" hidden>
-      <div class="nav-report-heading"><strong>Produção Agrícola</strong></div>
-      <div class="nav-report-items">
-        {% for area, page_key, href, label, glyph in production_pages %}
-        <a class="nav-link{% if page == page_key %} is-active{% endif %}" href="{{ href }}" data-unit-context{% if page == page_key %} aria-current="page"{% endif %}>{{ icon(glyph) }}<span>{{ label }}</span></a>
-        {% endfor %}
-      </div>
-    </nav>
-    {% endif %}
     <main class="app-content" id="main-content">
+      {% if standalone_section_title %}
+      <header class="section-header section-header--standalone">
+        <h1 id="section-header-label">{{ standalone_section_title }}</h1>
+      </header>
+      {% elif has_section_header %}
+      <nav class="section-header" aria-label="{{ 'CTT' if ctt_section else 'Produção Agrícola' if production_page else 'Relatórios' }}">
+        <div class="section-header-links">
+          {% if production_page %}
+          {% for area, page_key, href, label, glyph in production_pages %}
+          <a href="{{ href }}" data-unit-context{% if page == page_key %} aria-current="page"{% endif %}>{{ label }}</a>
+          {% endfor %}
+          {% else %}
+          {% for key, href, label in (ctt_tabs if ctt_section else report_tabs) %}
+          <a href="{{ href }}" data-unit-context{% if page == key %} aria-current="page"{% endif %}>{{ label }}</a>
+          {% endfor %}
+          {% endif %}
+        </div>
+      </nav>
+      {% endif %}
       {% block content %}{% endblock %}
     </main>
   </div>

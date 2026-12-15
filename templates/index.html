@@ -6,23 +6,14 @@
 {% endblock %}
 {% block content %}
 <div id="dashboard-view" class="app-view is-active" aria-hidden="false">
-        <section class="module-standard-header dashboard-preview-heading">
-          <div class="dashboard-heading-copy">
-            <p>ACOMPANHAMENTO OPERACIONAL</p>
-            <h1>Posição de Campo</h1>
-            <div class="dashboard-context" aria-label="Unidade, turno e atualização da posição">
-              <span id="preview-unit-label" class="dashboard-context-unit">Exibindo a unidade selecionada</span>
-              <span id="preview-unit-shift" class="dashboard-context-shift">Consultando turno…</span>
-              <span id="preview-unit-updated" class="dashboard-heading-updated">Consultando atualização…</span>
-            </div>
-          </div>
-          <div class="dashboard-heading-actions">
+        <section class="dashboard-preview-heading" aria-labelledby="dashboard-page-title">
+            <h1 id="dashboard-page-title" class="dashboard-page-title">Posição de Campo</h1>
             <span id="preview-unit-state" class="unit-state dashboard-unit-state"></span>
             <button id="dashboard-refresh" class="dashboard-fill-button dashboard-import-button" type="button" title="Atualiza a pesagem, a posição de campo e o acompanhamento da unidade selecionada">Atualizar dados</button>
             {% if user.module_access.dashboard.edit %}<label id="dashboard-import-label" class="dashboard-fill-button dashboard-import-button" title="Excel do SELECT da balança (Entrega CTT → Consultas SQL); substitui a pesagem anterior">Importar pesagem<input id="dashboard-import-file" type="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12" hidden /></label>
             <button id="dashboard-delete-weighings" class="dashboard-fill-button dashboard-delete-button" type="button" hidden>Apagar pesagem</button>
             <button id="open-data-modal" class="dashboard-fill-button" type="button">Preencher</button>{% endif %}
-          </div>
+            <span id="preview-unit-updated" class="dashboard-heading-updated">Consultando atualização…</span>
         </section>
 
         <div id="field-overview" class="units-grid field-overview-grid"></div>

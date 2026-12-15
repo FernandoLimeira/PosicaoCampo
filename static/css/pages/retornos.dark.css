@@ -13,8 +13,6 @@
 .return-table { background: #2a2a2a; }
 .return-table td strong { color: #d0d0d0; }
 .return-table-empty { color: #999999 !important; }
-.return-layout-config-button { border-color: #4d575a; background: #272727; color: #c7c7c7; }
-.return-layout-config-button:hover { border-color: #616161; background: #242424; }
 .return-layout-modal-header p { color: #999999; }
 .return-layout-modal-body { background: #272727; }
 .return-layout-modal-toolbar { border: 1px solid #454545; background: #2a2a2a; }

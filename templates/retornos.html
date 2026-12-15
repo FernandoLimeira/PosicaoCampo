@@ -8,18 +8,14 @@
 {% endblock %}
 
 {% block content %}
-<section id="return-analysis-view" class="app-view is-active excel-report-page return-analysis-page" aria-hidden="false" aria-labelledby="return-analysis-title">
-        <header class="module-standard-header excel-page-header">
-          <div>
-            <span class="excel-page-kicker">Análise agrícola</span>
-            <h1 id="return-analysis-title">Análise de mudanças de área</h1>
-            <p>Identifica quando uma frente sai de um setor e retorna depois, atribuindo cada período à frente com maior quantidade de equipamentos cadastrados.</p>
-          </div>
+<section id="return-analysis-view" class="app-view is-active excel-report-page return-analysis-page" aria-hidden="false" aria-label="Análise de mudanças de área">
+        <div class="section-toolbar return-page-toolbar">
+          <p>Identifica quando uma frente sai de um setor e retorna depois, atribuindo cada período à frente com maior quantidade de equipamentos cadastrados.</p>
           <div class="return-page-actions">
-            {% if user.module_access.returns.edit %}<button id="return-open-layouts" class="excel-filter-reset return-layout-config-button" type="button">Configurar layouts</button>{% endif %}
-            <a class="excel-page-back" href="/" data-unit-context>Posição de Campo</a>
+            {% if user.module_access.returns.edit %}<button id="return-open-layouts" class="modal-button secondary" type="button">Configurar layouts</button>{% endif %}
+            <a class="modal-button secondary" href="/" data-unit-context>Posição de Campo</a>
           </div>
-        </header>
+        </div>
 
         <section class="excel-upload-panel return-upload-panel">
           <div class="excel-upload-copy">

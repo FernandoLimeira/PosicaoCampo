@@ -82,7 +82,7 @@ function updateDateAndGreeting() {
   document.querySelector('#greeting').textContent = username ? `${greeting.slice(0, -1)}, ${username}!` : greeting;
   document.querySelector('#today').textContent = date;
   const clock = document.querySelector('#current-time');
-  if (clock) clock.textContent = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  if (clock) clock.textContent = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 const REPORT_UNIT_NAMES = { PPT: 'Paraguaçu Paulista', NRD: 'Narandiba', RBR: 'Rio Brilhante', PST: 'Passa Tempo' };
@@ -139,74 +139,6 @@ syncReportUnitContext();
 document.querySelectorAll('[data-report-unit]').forEach(button => {
   button.addEventListener('click', () => setReportUnit(button.dataset.reportUnit));
 });
-
-const sidebarFlyouts = [];
-
-function setupSidebarFlyout(toggleSelector, panelSelector) {
-  const toggle = document.querySelector(toggleSelector);
-  const panelElement = document.querySelector(panelSelector);
-  if (!toggle || !panelElement) return null;
-
-  function position() {
-    if (panelElement.hidden) return;
-    const trigger = toggle.getBoundingClientRect();
-    const sidebar = document.querySelector('.app-navbar').getBoundingClientRect();
-    const panel = panelElement.getBoundingClientRect();
-    const gap = 10;
-    const right = sidebar.right + gap;
-    const fitsRight = right + panel.width <= window.innerWidth - 12;
-    const left = fitsRight ? right : Math.max(12, Math.min(trigger.left, window.innerWidth - panel.width - 12));
-    const top = Math.max(12, Math.min(fitsRight ? trigger.top : trigger.bottom + gap, window.innerHeight - panel.height - 12));
-    panelElement.style.left = `${left}px`;
-    panelElement.style.top = `${top}px`;
-  }
-
-  function close(restoreFocus = false) {
-    panelElement.hidden = true;
-    toggle.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) toggle.focus();
-  }
-
-  const flyout = { position, close };
-  sidebarFlyouts.push(flyout);
-  toggle.addEventListener('click', () => {
-    if (!panelElement.hidden) { close(); return; }
-    sidebarFlyouts.forEach(other => { if (other !== flyout) other.close(); });
-    panelElement.hidden = false;
-    toggle.setAttribute('aria-expanded', 'true');
-    position();
-    panelElement.querySelector('a')?.focus();
-  });
-  document.addEventListener('click', event => {
-    if (!panelElement.hidden && !panelElement.contains(event.target) && !toggle.contains(event.target)) close();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !panelElement.hidden) {
-      event.preventDefault();
-      close(true);
-    }
-  });
-  document.addEventListener('focusin', event => {
-    if (!panelElement.hidden && !panelElement.contains(event.target) && !toggle.contains(event.target)) close();
-  });
-  panelElement.addEventListener('click', event => {
-    if (event.target.closest('a')) close();
-  });
-  close();
-  return flyout;
-}
-
-setupSidebarFlyout('#reports-toggle', '#reports-flyout');
-
-setupSidebarFlyout('#ctt-toggle', '#ctt-flyout');
-
-setupSidebarFlyout('#production-toggle', '#production-flyout');
-
-document.querySelector('.nav-actions')?.addEventListener('scroll', () => sidebarFlyouts.forEach(menu => menu.close()));
-
-window.addEventListener('resize', () => sidebarFlyouts.forEach(menu => menu.position()));
-
-window.addEventListener('scroll', () => sidebarFlyouts.forEach(menu => menu.close()));
 
 function openModal(id) {
   const modal = document.getElementById(id);

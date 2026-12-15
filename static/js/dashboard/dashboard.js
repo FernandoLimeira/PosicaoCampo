@@ -234,18 +234,6 @@ function renderUnitSelection(view) {
 
   const unit = units[selectedUnitIndex];
   view ||= managementReportView(unit);
-  const previewLabel = document.querySelector('#preview-unit-label');
-  if (previewLabel) previewLabel.textContent = `${unit.code} — ${unit.name}`;
-  const shiftLabel = document.querySelector('#preview-unit-shift');
-  if (shiftLabel) {
-    const period = view.period;
-    shiftLabel.textContent = period ? `Turno ${period.shift} · ${period.work_date.split('-').reverse().join('/')}`
-      : view.historical ? 'Fechamento selecionado' : 'Consultando turno…';
-    const hours = { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo', hour12: false };
-    const range = period ? [period.start_at, period.end_at].map(time => new Date(time * 1000).toLocaleTimeString('pt-BR', hours)).join('–') : '';
-    shiftLabel.setAttribute('title', range ? `${range} · Horário de Brasília` : '');
-  }
-
   const meta = view.meta || {};
   const updatedAt = document.querySelector('#preview-unit-updated');
   if (updatedAt) {
@@ -450,10 +438,7 @@ function unitCard(unit, view) {
             <h3 id="field-fronts-title">Frentes de campo</h3>
             <a class="field-equipment-open" href="/ctt/equipamentos?unit=${encodeURIComponent(unit.code)}">Equipamentos</a>
             <div class="field-search" role="search">
-              <label class="field-search-label" for="field-front-search">
-                <span class="field-search-icon" aria-hidden="true"></span>
                 <input id="field-front-search" type="search" aria-label="${searchLabel}" placeholder="${searchPlaceholder}" autocomplete="off" value="${escapeHtml(fieldSearchQuery)}" />
-              </label>
             </div>
           </header>
           ${view?.historical ? '' : '<section class="field-fleet-results" aria-label="Frotas encontradas" hidden></section>'}

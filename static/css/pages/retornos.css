@@ -242,23 +242,14 @@
 .return-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+.return-page-toolbar { margin-bottom: 16px; }
+
 .return-page-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.return-layout-config-button {
-  border-color: #a6b6bb;
-  background: #f6fbf8;
-  color: #2a4750;
-}
-
-.return-layout-config-button:hover {
-  border-color: #778f96;
-  background: #f0f3f4;
 }
 
 .return-layout-modal {
@@ -342,8 +333,7 @@
 @media (max-width: 760px) {
 .return-page-actions { width: 100%; justify-content: stretch; }
 
-.return-page-actions .excel-page-back,
-  .return-page-actions .excel-filter-reset { flex: 1; }
+.return-page-actions .modal-button { flex: 1; }
 
 .return-layout-modal { width: 100%; max-height: calc(100dvh - 20px); }
 
@@ -361,11 +351,6 @@
 }
 
 .return-analysis-page .excel-section-heading p {
-  font-size: 11px;
-}
-
-.return-analysis-page .excel-page-back,
-.return-analysis-page .excel-filter-reset {
   font-size: 11px;
 }
 

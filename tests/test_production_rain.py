@@ -818,10 +818,11 @@ class ProductionRainHttpTests(ProductionRainDatabase):
                       '/js/producao/production-rain-points.js'):
             self.assertNotIn(asset, html)
             self.assertIn(asset, catalog["body"])
-        catalog_header = catalog["body"].split('class="module-standard-header production-page-header"', 1)[1].split('</header>', 1)[0]
+        catalog_header = catalog["body"].split('<nav class="section-header"', 1)[1].split('</nav>', 1)[0]
         self.assertNotIn('id="rain-points-open"', catalog_header)
         self.assertIn('id="rain-inconsistency-alert"', html)
-        menu = html.split('id="production-flyout"', 1)[1].split("</nav>", 1)[0]
+        self.assertNotIn('id="production-flyout"', html)
+        menu = html.split('<nav class="section-header"', 1)[1].split("</nav>", 1)[0]
         self.assertLess(menu.index('href="/producao"'), menu.index('href="/producao/chuva"'))  # abaixo de Frentes e serviços
         self.assertRegex(menu, r'href="/producao/chuva"[^>]*aria-current="page"')
         emission = self.request("/emitir-posicao-global", user=self.admin)["body"]

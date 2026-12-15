@@ -1,5 +1,6 @@
 /* Entrega CTT: consultas SQL salvas (o SELECT da pesagem, só guardado para copiar). */
-.delivery-header { align-items: flex-end; }
+.delivery-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.delivery-toolbar p { flex: 1 1 24rem; margin: 0; color: var(--muted); font-size: 13px; }
 .delivery-card { margin-bottom: 16px; border: 1px solid var(--data-border); border-radius: 10px; background: #fff; box-shadow: var(--data-shadow); overflow: hidden; }
 .delivery-empty { margin: 0; padding: 18px; color: #6c777d; font-size: 13px; }
 .delivery-query { padding: 16px 20px; border-bottom: 1px solid #edf2ef; }

@@ -536,12 +536,12 @@ class FieldRainHttpTests(FieldRainDatabase):
                         'id="rain-reference-date"', 'id="rain-export-unit"', 'class="module-standard-page rain-page"'):
             self.assertIn(element, html)
         self.assertEqual(html.count('aria-current="page"'), 1)
-        menu = html.split('id="ctt-flyout"', 1)[1].split("</nav>", 1)[0]
+        menu = html.split('<nav class="section-header"', 1)[1].split("</nav>", 1)[0]
         self.assertLess(menu.index('href="/sacarose"'), menu.index('href="/ctt/chuva"'))
         self.assertLess(menu.index('href="/ctt/chuva"'), menu.index('href="/ctt/equipamentos"'))
         self.assertRegex(menu, r'href="/ctt/chuva"[^>]*aria-current="page"')
-        self.assertIn("</svg><span>Chuva CTT</span>", menu)
-        self.assertRegex(html, r'id="ctt-toggle" class="nav-link nav-reports-toggle is-active"')
+        self.assertIn(">Chuva</a>", menu)
+        self.assertRegex(html, r'id="ctt-link" class="nav-link is-active"')
 
         self.set_position("PPT", [POSITION["PPT"][0], ["05", "1535", "green", "EM ATIVIDADE", ""], POSITION["PPT"][2]])
         form = json.loads(self.request("/api/field-rain/shift", user=self.admin, query="unit=PPT")["body"])

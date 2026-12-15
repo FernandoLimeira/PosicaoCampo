@@ -66,11 +66,11 @@ async function main() {
   assert.equal(grid.innerHTML, 'Tabela preservada');
   assert.match(cell.innerHTML, /Observação atual/);
   assert.doesNotMatch(cell.innerHTML, /Antiga/);
-  assert.equal(elements.get('#preview-unit-shift').textContent, 'Turno B · 22/10/2026');
+  assert.equal(vm.runInContext('fieldCurrentPeriod.shift', ctx), 'B');
   const nextShift = ctx.refreshFieldFrontNotes('PPT');
   pending[2]({ period: { ...period, shift: 'C', start_at: period.end_at, end_at: period.end_at + 30000 }, summaries });
   await nextShift;
-  assert.equal(elements.get('#preview-unit-shift').textContent, 'Turno C · 22/10/2026', 'O cabeçalho atualiza o turno mesmo sem novos apontamentos');
+  assert.equal(vm.runInContext('fieldCurrentPeriod.shift', ctx), 'C', 'O período registra a troca de turno mesmo sem novos apontamentos');
 
   // Abrir pelo painel carrega o texto vigente, inclusive todo o conteúdo legado.
   vm.runInContext("moduleAccess.dashboard.edit = true; activeFieldFrontContext = {unit: 'PPT', front: '1', sector: '101', noteEditable: true};", ctx);

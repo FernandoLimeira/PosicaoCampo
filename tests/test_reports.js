@@ -12,9 +12,8 @@ function context(search = '?unit=PPT', stored = 'NRD', baseUnit = 'PPT', pathnam
       addEventListener(type, handler) { this.listeners[type] = handler; },
       attributes: {}, dataset: {},
       style: {}, hidden: false,
-      getBoundingClientRect() { return { left: 20, right: 220, top: 120, bottom: 160, width: 320, height: 280 }; },
       contains(target) { return target === this || target?.parent === this; },
-      querySelector() { const child = element('#flyout-first-link'); child.parent = this; return child; },
+      querySelector() { return element('#mock-focus-target'); },
       focus() { ctx.focused = selector; },
       setAttribute(key, value) { this.attributes[key] = value; }, classList: { add() {}, remove() {}, toggle() {} }
     });
@@ -63,11 +62,11 @@ async function main() {
   ctx.clockInterval.handler();
   assert.equal(elements.get('#greeting').textContent, 'Bom dia, Operador Teste!');
   assert.equal(elements.get('#today').textContent, '06/10/2026');
-  assert.equal(elements.get('#current-time').textContent, '11:59:59');
+  assert.equal(elements.get('#current-time').textContent, '11:59');
   ctx.Date = class extends Date { constructor() { super(2026, 9, 6, 12, 0, 0); } };
   ctx.clockInterval.handler();
   assert.equal(elements.get('#greeting').textContent, 'Boa tarde, Operador Teste!');
-  assert.equal(elements.get('#current-time').textContent, '12:00:00');
+  assert.equal(elements.get('#current-time').textContent, '12:00');
   ctx.Date = Date;
   assert.equal(ctx.getReportUnit(), 'RBR');
   assert.equal(elements.get('[data-report-unit="RBR"]').attributes['aria-pressed'], 'true');
@@ -76,36 +75,6 @@ async function main() {
   assert.equal(ctx.matchesReportUnit('Usina Paraguaçu Paulista', 'PPT'), true);
   assert.equal(ctx.matchesReportUnit('UNIDADE - NRD', 'PPT'), false);
   assert.equal(ctx.matchesReportUnit('', 'PPT'), false);
-  const toggle = elements.get('#reports-toggle');
-  const flyout = elements.get('#reports-flyout');
-  assert.equal(flyout.hidden, true);
-  assert.equal(toggle.attributes['aria-expanded'], 'false');
-  toggle.listeners.click();
-  assert.equal(flyout.hidden, false);
-  assert.equal(toggle.attributes['aria-expanded'], 'true');
-  assert.equal(flyout.style.left, '230px');
-  assert.equal(flyout.style.top, '120px');
-  assert.equal(ctx.focused, '#flyout-first-link');
-  ctx.document.dispatchEvent({ type: 'click', target: toggle });
-  assert.equal(flyout.hidden, false);
-  ctx.document.dispatchEvent({ type: 'click', target: {} });
-  assert.equal(flyout.hidden, true);
-  toggle.listeners.click();
-  ctx.document.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
-  assert.equal(flyout.hidden, true);
-  assert.equal(ctx.focused, '#reports-toggle');
-  toggle.listeners.click();
-  toggle.listeners.click();
-  assert.equal(flyout.hidden, true);
-  toggle.listeners.click();
-  ctx.window.innerWidth = 380;
-  // O primeiro menu lateral registrado é o de Relatórios.
-  vm.runInContext('sidebarFlyouts[0].position()', ctx);
-  assert.equal(flyout.style.left, '20px');
-  assert.equal(flyout.style.top, '170px');
-  ctx.document.dispatchEvent({ type: 'focusin', target: {} });
-  assert.equal(flyout.hidden, true);
-  ctx.window.innerWidth = 1280;
   assert.equal(context('?unit=invalida', 'PST').ctx.getReportUnit(), 'PST');
   assert.equal(context('', 'invalida').ctx.getReportUnit(), 'PPT');
   assert.equal(context('', 'PPT', 'NRD').ctx.getReportUnit(), 'NRD', 'Entrada inicial sempre usa a unidade base');
@@ -117,15 +86,12 @@ async function main() {
   assert.equal(ctx.storageKey, 'posicao-campo-report-unit:7');
   loadScripts(ctx, pageScripts('/'), withoutInitializeApp);
   ctx.renderDashboard();
-  // O card não repete o código da unidade; a seleção aparece no rótulo da prévia.
-  assert.match(elements.get('#preview-unit-label').textContent, /RBR/);
   elements.get('[data-report-unit="PST"]').listeners.click();
   ctx.renderDashboard();
   assert.equal(elements.get('[data-report-unit="PST"]').attributes['aria-pressed'], 'true');
   assert.equal(elements.get('[data-report-unit="RBR"]').attributes['aria-pressed'], 'false');
   assert.equal(ctx.stored, 'PST');
   assert.equal(link.href, '/sacarose?unit=PST');
-  assert.match(elements.get('#preview-unit-label').textContent, /PST/);
 
   const refresh = context('?unit=PPT');
   loadScripts(refresh.ctx, pageScripts('/'), withoutInitializeApp);

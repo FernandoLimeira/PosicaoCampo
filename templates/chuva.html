@@ -11,19 +11,14 @@
   <link rel="stylesheet" href="/css/pages/chuva.dark.css?v={{ asset_version }}" media="(prefers-color-scheme: dark)" />
 {% endblock %}
 {% block content %}
-<section id="rain-page" class="module-standard-page rain-page" aria-labelledby="rain-title"
+<section id="rain-page" class="module-standard-page rain-page" aria-label="{{ rain_title }}"
          data-rain-api="{{ '/api/production-rain' if production else '/api/field-rain' }}"
          data-rain-name="{{ 'Chuva Produção' if production else 'Chuva CTT' }}"
          data-rain-removed-tag="{{ 'Sem lançamento recente' if production else 'Fora da Posição de Campo' }}"
          data-rain-kicker="{{ 'GRUPO COCAL  ·  PRODUÇÃO AGRÍCOLA' if production else 'GRUPO COCAL  ·  COA / CTT – COLHEITA' }}"
          data-rain-file="{{ 'Chuva-Producao' if production else 'Chuva-CTT' }}">
-  <header class="module-standard-header rain-header{% if production %} rain-header--production{% endif %}">
-    <div>
-      <span class="modal-kicker">{{ rain_group }}</span>
-      <h1 id="rain-title">{{ rain_title }}</h1>
-      <p id="rain-context">Volume de chuva por turno e acumulado dos últimos 3 dias por setor.</p>
-    </div>
-    <div class="rain-header-actions">
+  <header>
+    <div class="rain-toolbar">
       <form id="rain-reference-form" class="rain-reference" aria-label="Turno de referência">
         <label class="field"><span>Referência</span><input id="rain-reference-date" type="date" required /></label>
         <label class="field"><span>Turno</span>
@@ -39,14 +34,13 @@
         </label>
         {% endif %}
       </form>
-      <div class="rain-header-buttons">
-        <button id="rain-reference-latest" class="modal-button secondary" type="button">Último lançado</button>
-        <button id="rain-export-unit" class="modal-button secondary" type="button" title="Informativo só desta unidade, no turno de referência escolhido">Emitir imagem da unidade</button>
-        {% if can_launch %}
-        <button id="rain-launch-open" class="modal-button save" type="button">Lançar chuva</button>
-        {% endif %}
-      </div>
+      <button id="rain-reference-latest" class="modal-button secondary" type="button">Último lançado</button>
+      <button id="rain-export-unit" class="modal-button secondary" type="button" title="Informativo só desta unidade, no turno de referência escolhido">Emitir imagem da unidade</button>
+      {% if can_launch %}
+      <button id="rain-launch-open" class="modal-button save" type="button">Lançar chuva</button>
+      {% endif %}
     </div>
+    <p id="rain-context">Volume de chuva por turno e acumulado dos últimos 3 dias por setor.</p>
   </header>
 
   <div id="rain-sector-alert" class="rain-alert" role="status" hidden></div>
