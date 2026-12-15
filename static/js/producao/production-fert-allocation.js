@@ -64,10 +64,10 @@ function renderFertAlloc() {
       .sort((a, b) => Number(!fertPlain(a.prefix).startsWith(search)) - Number(!fertPlain(b.prefix).startsWith(search))
         || compareFertPrefixes(a, b)) : [];
     body.innerHTML = `<label class="field fert-send-search"><span>1. Qual CV?</span>
-        <input type="search" data-fert-alloc-search value="${escapeHtml(fertAlloc.search)}" placeholder="Digite o prefixo do CV" autocomplete="off" aria-label="Buscar CV pelo prefixo" /></label>
+        <input type="search" data-fert-alloc-search value="${escapeHtml(fertAlloc.search)}" placeholder="Buscar CV pelo prefixo" autocomplete="off" aria-label="Buscar CV pelo prefixo" /></label>
       ${search ? `<ul class="fert-send-results">${matches.slice(0, FERT_ALLOC_RESULTS).map(fertAllocResultHtml).join('')
         || `<li class="fert-col-empty">CV ${escapeHtml(fertAlloc.search.trim())} não cadastrado.
-            <button type="button" class="production-secondary-button" data-fert-alloc-new>+ Cadastrar CV ${escapeHtml(fertAlloc.search.trim())}</button></li>`}</ul>
+            <button type="button" class="production-secondary-button lookup-action" data-fert-alloc-new>Cadastrar CV ${escapeHtml(fertAlloc.search.trim())}</button></li>`}</ul>
         ${matches.length > FERT_ALLOC_RESULTS ? `<p class="fert-meta">Mais ${matches.length - FERT_ALLOC_RESULTS}: continue digitando.</p>` : ''}`
         : '<p class="fert-meta">Digite o prefixo; Enter escolhe o primeiro da lista.</p>'}
       ${fertAlloc.creating ? `<div class="fert-new" data-fert-alloc-form>

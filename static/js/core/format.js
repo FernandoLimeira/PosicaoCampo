@@ -31,6 +31,12 @@ function saoPauloIsoDate(date = new Date()) {
   return saoPauloDateParts(date).isoDate;
 }
 
+// Turnos operacionais no fuso de Brasília: A até 07:20, B até 15:40, C no restante.
+function operationalShift(parts = saoPauloDateParts()) {
+  const minutes = parts.hour * 60 + parts.minute;
+  return minutes < 440 ? 'A' : minutes < 940 ? 'B' : 'C';
+}
+
 // "AAAA-MM-DD" → "DD/MM/AAAA". Outros valores voltam como texto ("-" quando vazios).
 function formatIsoDateBr(value) {
   const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);

@@ -87,13 +87,6 @@ function productionUnitLabel(unit) {
   return `${unit} — ${PRODUCTION_UNIT_NAMES[unit] || unit}`;
 }
 
-function setProductionContext(unit) {
-  const label = document.querySelector('#production-current-unit');
-  const date = document.querySelector('#production-current-date');
-  if (label) label.textContent = productionUnitLabel(unit);
-  if (date) date.textContent = formatIsoDateBr(saoPauloIsoDate());
-}
-
 function setProductionEntryUnit(unit = selectedNavbarProductionUnit()) {
   const units = allowedProductionUnits();
   const selected = units.includes(unit) ? unit : selectedNavbarProductionUnit();
@@ -557,7 +550,6 @@ async function removeProductionItem(itemId) {
 
 async function refreshProductionPage(unit = currentProductionUnit(), { keepFilters = false } = {}) {
   const page = document.body?.dataset?.page;
-  setProductionContext(unit);
   if (page && page !== 'production' && page !== 'production_catalog') return;
   const epoch = ++productionPageEpoch;
   productionItems = [];

@@ -2,6 +2,7 @@
 // Usa os mesmos lançamentos da tabela (productionItems) e os status cadastrados.
 // Filtros da unidade, com todos os setores de cada frente visível.
 const dashboardPanelFilter = { group: '', front: '', flag: '' };
+const dashboardUpdatingFronts = new Set();
 
 function dashboardFrontMatchesFlag(sectors, flag) {
   if (flag === 'stopped') return sectors.every(item => dashboardFlags(item).stopped);
@@ -58,7 +59,8 @@ function dashboardItems() {
 
 const DASHBOARD_ICONS = {
   pin: '<path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  refresh: '<path d="M20 4v6h-6m6 0a8 8 0 1 0-1.2 7"/>'
 };
 function dashboardIcon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DASHBOARD_ICONS[name]}</svg>`;
@@ -419,6 +421,8 @@ function dashboardFrontTile(sectors, shift) {
       `<dd>${ordered.length > 1 ? `<b>${escapeHtml(productionPlaceLabel({ ...item.entry, farm: '' }))}</b> ` : ''}<span class="pdash-note">${escapeHtml(text)}</span></dd>`).join('')}</div></dl>` : '';
   // O cartão inteiro abre o detalhe (clique, Enter ou Espaço); o botão Editar abre a edição.
   const label = `Ver detalhes · ${front.service_name || 'frente'}${ordered.length > 1 ? ` · ${ordered.length} setores` : ''}`;
+  const frontName = escapeHtml(front.service_name || 'frente');
+  const busy = dashboardUpdatingFronts.has(dashboardCardKey(front));
   return `<article class="pdash-tile is-clickable ${meta.className}" data-panel-front-card="${front.service_front_id ?? front.id}"
     data-panel-detail="${ordered[0].id}" tabindex="0" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
     <header class="pdash-front-card-header">
@@ -432,22 +436,55 @@ function dashboardFrontTile(sectors, shift) {
     ${ordered.map(item => dashboardSectorRow(item, front.entry?.status)).join('')}
     ${notes}
     ${canFillProduction() ? `<footer class="pdash-front-card-footer">
-      <button type="button" class="pdash-sector-detail" data-panel-card-edit="${ordered[0].id}"
-        aria-label="Editar ${escapeHtml(front.service_name || 'frente')}">Editar</button>
+      <button type="button" class="pdash-card-action" data-panel-card-edit="${ordered[0].id}"
+        aria-label="Editar ${frontName}" title="Editar frente">${PENCIL_ICON}</button>
+      <button type="button" class="pdash-card-action" data-panel-card-update="${ordered[0].id}"
+        aria-label="Atualizar ${frontName} para hoje" title="Atualizar frente para hoje"${busy ? ' disabled' : ''}>${dashboardIcon('refresh')}</button>
     </footer>` : ''}
   </article>`;
 }
 
-// Turno atual no horário de Brasília (mesmo calendário do campo: A 00:00–07:20,
-// B 07:20–15:40, C 15:40–00:00).
-const DASHBOARD_SHIFTS = [['A', 0, 440], ['B', 440, 940], ['C', 940, 1440]];
+async function updateDashboardFront(button) {
+  const item = findProductionItem(Number(button.dataset.panelCardUpdate));
+  if (!item?.entry || !canFillProduction() || button.disabled) return;
+  const key = dashboardCardKey(item);
+  if (dashboardUpdatingFronts.has(key)) return;
+  const unit = currentProductionUnit();
+  // Usa o grupo completo, inclusive setores legados que o painel consolida para exibir.
+  const linked = productionItems.filter(candidate => dashboardCardKey(candidate) === key);
+  if (linked.some(candidate => !candidate.entry)) {
+    showToast('Confira os setores na edição antes de atualizar a frente.', true);
+    return;
+  }
+  const payload = {
+    unit_code: unit,
+    service_front_id: item.service_front_id,
+    work_date: saoPauloIsoDate(),
+    expected_revisions: productionItemRevisions(linked),
+    removed_sector_ids: [],
+    sectors: linked.map(({ id, entry }) => ({ id, sector: entry.sector, section: entry.section, farm: entry.farm, status: entry.status }))
+  };
+  dashboardUpdatingFronts.add(key);
+  button.disabled = true;
+  try {
+    try {
+      await apiRequest(`/api/production/my-items/${item.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+    } catch (error) {
+      await showProductionWriteError(error, 'Não foi possível atualizar a frente.', unit);
+      return;
+    }
+    showToast('Frente atualizada.');
+    if (unit === currentProductionUnit()) await loadProductionItems(unit).catch(() => showToast(PRODUCTION_REFRESH_WARNING, true));
+  } finally {
+    dashboardUpdatingFronts.delete(key);
+    button.disabled = false;
+    const currentButton = document.querySelector(`[data-panel-card-update="${item.id}"]`);
+    if (currentButton) currentButton.disabled = false;
+  }
+}
+
 function dashboardCurrentShift(now = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-  }).formatToParts(now).map(part => [part.type, part.value]));
-  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
-  const [name] = DASHBOARD_SHIFTS.find(([, from, to]) => minutes >= from && minutes < to) || DASHBOARD_SHIFTS[0];
-  return { name };
+  return { name: operationalShift(saoPauloDateParts(now)) };
 }
 
 // Sem atualização automática: os dados do painel só são buscados ao abrir a página, ao trocar
@@ -566,18 +603,7 @@ function renderProductionDashboard() {
       && dashboardFrontMatchesFlag(sectors, dashboardPanelFilter.flag);
   });
   const filtering = Boolean(dashboardPanelFilter.flag || dashboardPanelFilter.front);
-  cards.innerHTML = `<section class="pdash-group" aria-label="Frentes da unidade">
-    <header class="pdash-group-header">
-      <h3>Frentes e serviços</h3>
-      <div class="pdash-kpis" role="group" aria-label="Filtros da unidade">
-        ${filters.filter(([key]) => counts[key]).map(([key, label, tone]) => {
-          const active = dashboardPanelFilter.flag === key;
-          return `<button type="button" class="pdash-kpi ${tone}${active ? ' is-active' : ''}"
-            data-panel-filter="${key}" aria-pressed="${active}"><b>${counts[key]}</b>${label}</button>`;
-        }).join('')}
-      </div>
-    </header>
-    <div class="pdash-group-filters">
+  cards.innerHTML = `<div class="pdash-group-filters">
       <label class="pdash-front-filter"><span>Frente</span>
         <select data-panel-front>
           <option value="">Todas as frentes</option>
@@ -586,12 +612,18 @@ function renderProductionDashboard() {
       </label>
       <span class="pdash-filter-count">${filtering ? `Mostrando ${visible.length} de ${total}` : `${total} ${total === 1 ? 'lançamento' : 'lançamentos'}`}</span>
       ${filtering ? '<button type="button" class="pdash-filter-clear" data-panel-filter-clear>Limpar filtros</button>' : ''}
+      <div class="pdash-kpis" role="group" aria-label="Filtros da unidade">
+        ${filters.filter(([key]) => counts[key]).map(([key, label, tone]) => {
+          const active = dashboardPanelFilter.flag === key;
+          return `<button type="button" class="pdash-kpi ${tone}${active ? ' is-active' : ''}"
+            data-panel-filter="${key}" aria-pressed="${active}"><b>${counts[key]}</b>${label}</button>`;
+        }).join('')}
+      </div>
     </div>
     <div class="pdash-group-status">${dashboardStatusBar(items)}</div>
     ${visible.length
       ? `<div class="pdash-tiles">${visible.map(sectors => dashboardFrontTile(sectors, shift.name)).join('')}</div>`
-      : '<p class="production-empty pdash-filter-empty">Nenhuma frente neste filtro.</p>'}
-  </section>`;
+      : '<p class="production-empty pdash-filter-empty">Nenhuma frente neste filtro.</p>'}`;
   cards.querySelectorAll?.('[data-weight]').forEach(segment => { segment.style.flexGrow = segment.dataset.weight; });
 }
 
@@ -710,12 +742,9 @@ document.querySelector('#production-front-detail-body')?.addEventListener('submi
 document.querySelector('#production-group-tabs')?.addEventListener('click', event => {
   const tab = event.target.closest('[data-panel-group]');
   if (!tab || tab.dataset.panelGroup === dashboardPanelFilter.group) return;
-  const group = tab.dataset.panelGroup;
-  Object.assign(dashboardPanelFilter, { group, front: '', flag: '' });
+  Object.assign(dashboardPanelFilter, { group: tab.dataset.panelGroup, front: '', flag: '' });
   renderProductionDashboard();
-  const selected = [...event.currentTarget.querySelectorAll('[data-panel-group]')]
-    .find(button => button.dataset.panelGroup === dashboardPanelFilter.group);
-  selected?.focus();
+  event.currentTarget.querySelector('[aria-pressed="true"]')?.focus();
 });
 document.querySelector('#production-front-cards')?.addEventListener('click', event => {
   const filter = event.target.closest('[data-panel-filter]');
@@ -732,6 +761,11 @@ document.querySelector('#production-front-cards')?.addEventListener('click', eve
   }
   // O ícone do WhatsApp abre a conversa, sem abrir o detalhe do cartão.
   if (event.target.closest('[data-whatsapp-link]')) return;
+  const update = event.target.closest('[data-panel-card-update]');
+  if (update) {
+    updateDashboardFront(update);
+    return;
+  }
   const edit = event.target.closest('[data-panel-card-edit]');
   if (edit) {
     openEditProductionItem(Number(edit.dataset.panelCardEdit));

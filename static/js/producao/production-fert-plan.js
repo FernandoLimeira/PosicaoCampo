@@ -34,7 +34,7 @@ function fertTractorPickerHtml(front) {
       <b>${escapeHtml(item.prefix)}</b>${showOrigin ? `<small>${escapeHtml(item.front.front)}</small>` : ''}</button>`).join('')}</div>
     </section>` : '';
   return `<div id="production-fert-tractor-picker" class="fert-picker">
-    <label class="field"><span>Buscar trator</span><input type="search" data-fert-pick-search value="${escapeHtml(fertPlanSearch)}" autocomplete="off" placeholder="Prefixo ou frente" /></label>
+    <label class="field"><span>Buscar trator</span><input type="search" data-fert-pick-search value="${escapeHtml(fertPlanSearch)}" autocomplete="off" placeholder="Buscar por prefixo ou frente" /></label>
     ${group('Disponíveis', candidates.available, false)}
     ${group('Em outra frente', candidates.elsewhere, true)}
     <p class="fert-meta" data-fert-pick-empty role="status" hidden>Nenhum trator encontrado.</p>
@@ -76,7 +76,7 @@ function fertTeamHtml(front, editable) {
       <header><h3 id="production-fert-tractors-title">Tratores da frente</h3>
         ${editable ? `<div class="fert-team-actions">
           <button type="button" class="production-secondary-button" data-fert-picker aria-expanded="${fertPlanPicker}">Adicionar trator</button>
-          <button type="button" class="production-secondary-button" data-fert-new aria-expanded="${fertPlanNewTractor}">Cadastrar trator</button></div>` : ''}
+          <button type="button" class="production-secondary-button lookup-action" data-fert-new aria-expanded="${fertPlanNewTractor}">Cadastrar trator</button></div>` : ''}
       </header>
       ${editable && fertPlanPicker ? fertTractorPickerHtml(front) : ''}
       ${newForm}

@@ -152,12 +152,6 @@ function productionExportGroupIcon(ctx, x, y, name) {
   }
 }
 
-// Turnos de campo (horário de Brasília): A até 07:20, B até 15:40, C no restante.
-function productionExportShift(parts = saoPauloDateParts()) {
-  const minutes = parts.hour * 60 + parts.minute;
-  return minutes < 440 ? 'A' : minutes < 940 ? 'B' : 'C';
-}
-
 function productionExportStatus(item, statusByCode) {
   const status = statusByCode.get(item.entry?.status);
   return status?.style_key in PRODUCTION_EXPORT_COLORS ? status.style_key : 'waiting';
@@ -378,7 +372,7 @@ function drawProductionExportHeader(ctx, workDate, pageNumber, totalPages, heigh
   drawShiftReportHeader(ctx, PRODUCTION_EXPORT_WIDTH, {
     kicker: 'GRUPO COCAL  ·  COA / PRODUÇÃO AGRÍCOLA', moduleName: 'Produção Agrícola',
     subtitle: 'Preparo, plantio, tratos culturais e fertirrigação', date: formatIsoDateBr(workDate),
-    shift: productionExportShift(), pageLabel: totalPages > 1 ? `${pageNumber}/${totalPages}` : '', logo
+    shift: operationalShift(), pageLabel: totalPages > 1 ? `${pageNumber}/${totalPages}` : '', logo
   });
   legend.entries.forEach(({ state, label, x: entryX, y, width }) => {
     ctx.beginPath();

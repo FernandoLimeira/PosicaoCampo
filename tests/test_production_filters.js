@@ -166,9 +166,10 @@ assert.equal(separateCards.filter(card => /Setor 6 · IZAURA/.test(card)).length
 assert.ok(separateCards.every(card => !/Setor 4 · IZAURA.*Setor 6 · IZAURA|Setor 6 · IZAURA.*Setor 4 · IZAURA/s.test(card)));
 assert.equal((cards.innerHTML.match(/<option value="7"/g) || []).length, 1);
 assert.doesNotMatch(cards.innerHTML, /data-panel-front-card="9"/);
-assert.doesNotMatch(cards.innerHTML, /Plantio|Tratos|data-panel-group/);
+assert.doesNotMatch(cards.innerHTML, /<h3>Frentes e serviços<\/h3>/);
 assert.doesNotMatch(cards.innerHTML, /Resumo do turno/);
 assert.match(cards.innerHTML, /data-panel-filter="ok"/);
+assert.match(cards.innerHTML, /<div class="pdash-group-filters">\s*<label[^>]*>[\s\S]*?<\/label>[\s\S]*?<div class="pdash-kpis"/);
 const dashboardGroups = element('#production-group-tabs');
 assert.equal(dashboardGroups.hidden, false);
 assert.doesNotMatch(dashboardGroups.innerHTML, /Todos os grupos|data-panel-group=""/);
@@ -177,7 +178,7 @@ assert.match(dashboardGroups.innerHTML, /data-panel-group="2"[^>]*>Tratos/);
 function selectDashboardGroup(groupId) {
   let focused = false;
   const tab = { dataset: { panelGroup: groupId }, focus() { focused = true; } };
-  dashboardGroupClick({ target: { closest: () => tab }, currentTarget: { querySelectorAll: () => [tab] } });
+  dashboardGroupClick({ target: { closest: () => tab }, currentTarget: { querySelector: () => tab } });
   assert.equal(focused, true);
 }
 vm.runInContext("dashboardPanelFilter.front = '7'; dashboardPanelFilter.flag = 'ok'", context);
@@ -219,10 +220,11 @@ assert.match(frontSectorRows[1], /class="pdash-status is-wet"/);
 assert.doesNotMatch(frontSectorRows.join(''), /Observação/);
 assert.match(frontCard, /<\/section>\s*<dl class="pdash-sector-notes pdash-front-notes"><div><dt>Observação<\/dt><dd><b>Setor 4<\/b> <span class="pdash-note">&lt;teste><\/span><\/dd><dd><b>Setor 6<\/b> <span class="pdash-note">Observação anterior/);
 assert.doesNotMatch(frontCard, /data-panel-note|Mudança anterior/);
-// O cartão inteiro abre o detalhe (um só por frente); o rodapé tem o botão Editar.
+// O cartão inteiro abre o detalhe; o rodapé oferece edição e atualização direta.
 assert.equal(frontCard.match(/data-panel-detail=/g).length, 1);
 assert.match(frontCard, /<article class="pdash-tile is-clickable[^"]*"[^>]*data-panel-detail="\d+" tabindex="0"[^>]*aria-label="Ver detalhes · Preparo · 2 setores"/);
-assert.match(frontCard, /data-panel-card-edit="\d+"[^>]*>Editar<\/button>/);
+assert.match(frontCard, /data-panel-card-edit="\d+"[^>]*aria-label="Editar Preparo"[^>]*><svg/);
+assert.match(frontCard, /data-panel-card-update="\d+"[^>]*aria-label="Atualizar Preparo para hoje"[^>]*><svg/);
 assert.doesNotMatch(frontCard, /Ver detalhes<\/button>/);
 // Detalhe consolidado: operações agrupadas pela operação (uma linha por setor), outras O.S.
 // dos setores e a aba Setores com as anotações e o "Remover setor" de cada um.
@@ -304,6 +306,34 @@ function sectorRow(sector, operation = '') {
 (async () => {
   assert.equal(typeof context.openProductionRainModal, 'undefined', 'A Produção não tem mais o preenchimento de chuva');
   assert.equal(typeof context.submitProductionDailySummary, 'undefined');
+
+  const originalRequest = context.apiRequest;
+  const originalLoadItems = context.loadProductionItems;
+  const quickUpdates = [];
+  const refreshedUnits = [];
+  let finishUpdate;
+  context.apiRequest = (url, options) => {
+    quickUpdates.push({ url, method: options.method, payload: JSON.parse(options.body) });
+    return new Promise(resolve => { finishUpdate = resolve; });
+  };
+  context.loadProductionItems = async unit => { refreshedUnits.push(unit); };
+  vm.runInContext('productionItems[2].revision = "current-revision";', context);
+  const updateButton = { dataset: { panelCardUpdate: '3' }, disabled: false };
+  const pendingUpdate = context.updateDashboardFront(updateButton);
+  await context.updateDashboardFront(updateButton);
+  assert.equal(updateButton.disabled, true);
+  assert.deepEqual(quickUpdates, [{ url: '/api/production/my-items/3', method: 'PUT', payload: {
+    unit_code: 'NRD', service_front_id: 9, work_date: context.saoPauloIsoDate(),
+    expected_revisions: { 3: 'current-revision' }, removed_sector_ids: [],
+    sectors: [{ id: 3, sector: '10', status: 'ATIVO' }]
+  } }]);
+  finishUpdate({});
+  await pendingUpdate;
+  assert.equal(updateButton.disabled, false);
+  assert.deepEqual(refreshedUnits, ['NRD']);
+  vm.runInContext('delete productionItems[2].revision;', context);
+  context.apiRequest = originalRequest;
+  context.loadProductionItems = originalLoadItems;
 
   context.refreshProductionPage = async () => {};
   element('#production-front-input').value = '7';

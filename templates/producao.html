@@ -8,53 +8,34 @@
 {% endblock %}
 
 {% block content %}
-<section class="production-page" aria-labelledby="production-title" data-can-launch-rain="{{ 'true' if can_launch_rain else 'false' }}">
-  <header class="module-standard-header production-page-header">
-    <div>
-      <span class="production-kicker">{% if page in ('service_orders', 'production_queries', 'production_catalog', 'production_fert') %}Produção Agrícola{% else %}Atualização operacional{% endif %}</span>
-      <h1 id="production-title">{% if page == 'production_fert' %}Fertirrigação{% elif page == 'service_orders' %}Ordem de serviço{% elif page == 'production_queries' %}Consultas SQL{% elif page == 'production_catalog' %}Cadastros{% else %}Produção Agrícola{% endif %}</h1>
-    </div>
-    <div class="production-page-actions">
-      <div class="production-current-context">
-        <span>Unidade</span>
-        <strong id="production-current-unit">-</strong>
-        <small id="production-current-date">-</small>
-      </div>
-    </div>
-  </header>
-
+<section class="production-page" aria-label="Produção Agrícola" data-can-launch-rain="{{ 'true' if can_launch_rain else 'false' }}">
   <div id="production-access-message" class="production-access-message" hidden></div>
 
   {# Lançamentos (/producao) e Ordem de serviço (/producao/ordens-servico) usam a mesma página. #}
 {% if 'production_fronts' in production_areas %}
   <div id="production-entries-panel" class="production-tab-panel"{% if page in ('service_orders', 'production_queries', 'production_catalog', 'production_fert') %} hidden{% endif %}>
-  <div class="pdash-sector-bar">
-    <form id="production-sector-form" class="pdash-sector-form" role="search" aria-label="Ordens de serviço por setor">
-      <label for="production-sector-search">Buscar O.S. por setor</label>
-      <div class="pdash-sector-search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-        <input id="production-sector-search" type="search" maxlength="12" autocomplete="off" placeholder="Código do setor" aria-controls="production-sector-card" required />
-        <button id="production-sector-clear" type="button" aria-label="Limpar busca" title="Limpar busca" hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </button>
-      </div>
-      <button class="production-primary-button pdash-sector-submit" type="submit">Buscar</button>
-    </form>
-    <section id="production-sector-card" class="pdash-sector-card" aria-label="Resultado da consulta por setor" aria-live="polite" hidden></section>
-  </div>
-  <div class="production-view-bar">
-    <nav id="production-group-tabs" class="pdash-group-tabs" aria-label="Filtrar grupos de operações" hidden></nav>
-    <div class="production-toolbar-actions">
-      <button id="production-add-button" class="production-primary-button pdash-action" type="button" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        <span>Adicionar frente</span>
-      </button>
-    </div>
-  </div>
-
   <section id="production-summary" class="production-summary" aria-label="Resumo dos status"></section>
 
-  <section id="production-dashboard" class="production-dashboard" aria-label="Frentes e serviços da unidade">
+  <section id="production-dashboard" class="production-dashboard pdash-group" aria-label="Frentes e serviços da unidade">
+    <header class="pdash-group-header">
+      <nav id="production-group-tabs" class="pdash-group-tabs" aria-label="Filtrar grupos de operações" hidden></nav>
+      <div class="pdash-group-actions">
+        <form id="production-sector-form" class="pdash-sector-form" role="search" aria-label="Ordens de serviço por setor">
+          <div class="pdash-sector-search">
+            <input id="production-sector-search" type="search" maxlength="12" autocomplete="off" placeholder="Buscar O.S. por setor" aria-label="Buscar O.S. pelo código do setor" aria-controls="production-sector-card" required />
+            <button id="production-sector-clear" type="button" aria-label="Limpar busca" title="Limpar busca" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <button class="production-primary-button" type="submit">Buscar</button>
+        </form>
+        <button id="production-add-button" class="production-primary-button" type="button" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Adicionar frente</span>
+        </button>
+      </div>
+      <section id="production-sector-card" class="pdash-sector-card" aria-label="Resultado da consulta por setor" aria-live="polite" hidden></section>
+    </header>
     <div id="production-front-cards"></div>
   </section>
 
@@ -86,8 +67,8 @@
         <p id="production-orders-meta" aria-live="polite"></p>
       </div>
       <div class="production-toolbar">
-        <label class="production-orders-search" for="production-orders-search">Buscar
-          <input id="production-orders-search" type="search" autocomplete="off" placeholder="O.S., setor, operação ou centro de custo" />
+        <label class="production-orders-search" for="production-orders-search">
+          <input id="production-orders-search" type="search" autocomplete="off" aria-label="Buscar ordem de serviço" placeholder="Buscar O.S., setor, operação ou centro de custo" />
         </label>
       </div>
       <div class="production-table-wrap">
@@ -133,7 +114,7 @@
     <section id="production-config-pane" class="catalog-section" data-catalog-section="groups" role="tabpanel">
       <header class="catalog-section-header">
         <h2>Grupos, frentes e serviços</h2>
-        <button class="production-primary-button catalog-new" type="button" data-catalog-new="groups" hidden>+ Novo grupo</button>
+        <button class="production-primary-button catalog-new lookup-action" type="button" data-catalog-new="groups" hidden>Novo grupo</button>
       </header>
       <details id="production-group-editor" class="production-config-editor catalog-editor" hidden>
         <summary class="production-config-editor-summary">
@@ -177,8 +158,8 @@
       <header class="catalog-section-header">
         <h2>Escalas por responsável</h2>
         <div class="catalog-responsibility-buttons">
-          <button id="production-responsibility-add" class="production-primary-button catalog-new" type="button" data-catalog-new="responsibilities" data-responsibility-permission="edit_schedules" hidden disabled>+ Cadastrar responsável</button>
-          <button id="production-responsibility-role-add" class="production-secondary-button catalog-new" type="button" data-catalog-new="responsibility-roles" data-responsibility-permission="edit_roles" hidden disabled>+ Cadastrar cargo</button>
+          <button id="production-responsibility-add" class="production-primary-button catalog-new lookup-action" type="button" data-catalog-new="responsibilities" data-responsibility-permission="edit_schedules" hidden disabled>Cadastrar responsável</button>
+          <button id="production-responsibility-role-add" class="production-secondary-button catalog-new lookup-action" type="button" data-catalog-new="responsibility-roles" data-responsibility-permission="edit_roles" hidden disabled>Cadastrar cargo</button>
         </div>
       </header>
       <div id="production-responsibility-feedback" class="catalog-responsibility-feedback">
@@ -241,7 +222,7 @@
     <section class="catalog-section" data-catalog-section="operations" role="tabpanel" hidden>
       <header class="catalog-section-header">
         <div><h2>Operações</h2><p>Código da O.S., descrição e frente/serviço. As operações novas do arquivo de O.S. entram automaticamente.</p></div>
-        <button class="production-primary-button catalog-new" type="button" data-catalog-new="operations" hidden>+ Nova operação</button>
+        <button class="production-primary-button catalog-new lookup-action" type="button" data-catalog-new="operations" hidden>Nova operação</button>
       </header>
       <details id="production-operation-editor" class="production-config-editor catalog-editor" hidden>
         <summary class="production-config-editor-summary">
@@ -268,7 +249,7 @@
     <section id="production-status-config-pane" class="catalog-section" data-catalog-section="status" role="tabpanel" hidden>
       <header class="catalog-section-header">
         <div><h2>Status</h2><p>Opções do status do setor: nome, cor e ordem. A cor aparece na tabela e nos cartões de resumo.</p></div>
-        <button class="production-primary-button catalog-new" type="button" data-catalog-new="status" hidden>+ Novo status</button>
+        <button class="production-primary-button catalog-new lookup-action" type="button" data-catalog-new="status" hidden>Novo status</button>
       </header>
       <details id="production-status-editor" class="production-config-editor catalog-editor" hidden>
         <summary class="production-config-editor-summary">
@@ -293,7 +274,7 @@
     <section id="rain-points-panel" class="catalog-section" role="tabpanel" aria-labelledby="rain-points-tab" data-catalog-section="rain-points" hidden>
       <header class="catalog-section-header">
         <h2>Pontos fixos de chuva</h2>
-        <button id="rain-points-open" class="production-primary-button catalog-new" type="button" aria-haspopup="dialog">+ Novo ponto</button>
+        <button id="rain-points-open" class="production-primary-button catalog-new lookup-action" type="button" aria-haspopup="dialog">Novo ponto</button>
       </header>
       <p id="rain-points-table-state" class="production-empty" role="status" hidden></p>
       <table id="rain-points-table" class="data-table production-rain-points-table" aria-label="Pontos fixos cadastrados" hidden>
@@ -330,7 +311,7 @@
     <section class="catalog-section">
       <header class="catalog-section-header">
         <div><h2>Consultas SQL salvas</h2></div>
-        <button id="production-query-new" class="production-primary-button" type="button" hidden>+ Nova consulta</button>
+        <button id="production-query-new" class="production-primary-button lookup-action" type="button" hidden>Nova consulta</button>
       </header>
       <div id="production-queries-list" class="production-queries-list"></div>
     </section>
@@ -490,7 +471,7 @@
     </header>
     <div class="fert-view-body fert-fleet-content">
       <div class="fert-fleet-tools">
-        <label class="field"><span>Buscar equipamento</span><input id="production-fert-fleet-search" type="search" placeholder="Prefixo ou tipo" autocomplete="off" /></label>
+        <label class="field"><span>Buscar equipamento</span><input id="production-fert-fleet-search" type="search" placeholder="Buscar por prefixo ou tipo" autocomplete="off" /></label>
         <details id="production-fert-fleet-body" class="fert-fleet-registration" hidden>
           <summary>Cadastrar equipamento</summary>
           <div id="production-fert-fleet-form"></div>

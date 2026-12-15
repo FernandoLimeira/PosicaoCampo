@@ -182,10 +182,6 @@ OVERRIDES = {
   --nav-background: linear-gradient(165deg, #122e34 0%, #0e1d21 100%);
 }
 """,
-    # Botões principais e aba ativa do painel mantêm o petróleo da paleta no escuro.
-    "pages/producao.css": """.production-primary-button.pdash-action { background: linear-gradient(135deg, #3f6f7a 0%, #1b3a41 100%); }
-.production-primary-button.pdash-action:hover:not(:disabled) { background: linear-gradient(135deg, #4a7c87 0%, #22474e 100%); }
-""",
     # Folhas decorativas do login têm cor fixa no SVG: no escuro ficam bem discretas.
     "auth.css": """.auth-panel-leaves { opacity: .06; }
 .auth-page--login .auth-form input:not([type="checkbox"]) { border-color: #8d9fa5; background: #384b50; color: #f4f8f9; caret-color: #f4f8f9; }

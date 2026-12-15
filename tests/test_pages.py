@@ -1464,7 +1464,10 @@ class PageTests(unittest.TestCase):
                 "PPT": {"view": True, "fill": False, "summary": False}}})
         cookie = f"{config.SESSION_COOKIE}={self.db.create_session(actor['id'])}"
         base = {"unit_code": "NRD", "work_date": "2026-10-19", "service_front_id": front["id"]}
-        original = production.save_my_item(self.admin["id"], {**base, "sector": "HTTP1", "status": "EM ATIVIDADE"})
+        original = production.save_my_item(self.admin["id"], {
+            **base, "sector": "HTTP1", "status": "EM ATIVIDADE", "operation": "361",
+            "observation": "Conferir acesso", "changes": "Próximo setor amanhã",
+        })
         response = self.request('/api/production/my-items/batch', cookie=cookie, method='POST', body={**base, "sectors": [
             {"sector": "HTTP1", "status": "SOLO ÚMIDO / TESTE"}, {"sector": "HTTP2", "status": "EM ATIVIDADE"}]})
         self.assertEqual(response['status'], 201, response['body'])
@@ -1478,6 +1481,24 @@ class PageTests(unittest.TestCase):
         self.assertEqual(response['status'], 200, response['body'])
         self.assertEqual(json.loads(response['body'])['item']['sector_group_id'], saved[0]['sector_group_id'])
         self.assertEqual(len(production.list_my_items(self.admin['id'], 'NRD', '2026-10-19', scope='all')['items']), 2)
+        current = production.list_my_items(actor['id'], 'NRD', '2026-10-20', scope='all')['items']
+        quick_update = self.request(f"/api/production/my-items/{original['id']}", cookie=cookie, method='PUT', body={
+            **base, 'work_date': '2026-10-20', 'removed_sector_ids': [],
+            'expected_revisions': {str(item['id']): item['revision'] for item in current},
+            'sectors': [{'id': item['id'], **{field: item['entry'][field] for field in ('sector', 'section', 'farm', 'status')}}
+                        for item in current],
+        })
+        self.assertEqual(quick_update['status'], 200, quick_update['body'])
+        updated = {item['id']: item for item in json.loads(quick_update['body'])['items']}
+        self.assertEqual(set(updated), {item['id'] for item in current})
+        for item in current:
+            entry = updated[item['id']]['entry']
+            self.assertEqual(entry['work_date'], '2026-10-20')
+            for field in ('status', 'operation', 'observation', 'changes'):
+                self.assertEqual(entry[field], item['entry'][field])
+        self.assertEqual(updated[original['id']]['entry']['operation'], '361')
+        self.assertEqual(updated[original['id']]['entry']['observation'], 'Conferir acesso')
+        self.assertEqual(updated[original['id']]['entry']['changes'], 'Próximo setor amanhã')
         self.assertEqual(self.request('/api/production/my-items/batch', method='POST', body=base)['status'], 401)
         for unit in ('PPT', 'PST'):
             self.assertEqual(self.request('/api/production/my-items/batch', cookie=cookie, method='POST',

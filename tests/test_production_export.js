@@ -385,9 +385,9 @@ context.loadImageAsset = async path => path === '/assets/rain-report-logo.png' ?
   const rainyPlan = context.productionExportCardPlan(paint, { code: 'PPT', items: [], summary: { rain_turn_mm: 3, rain_accumulated_mm: 5 } }, new Map(), 0);
   assert.equal(rainyPlan.rainLines, undefined, 'O plano do cartão não reserva espaço para chuva');
   assert.equal(typeof context.productionExportRainText, 'undefined');
-  assert.equal(context.productionExportShift({ hour: 7, minute: 19 }), 'A');
-  assert.equal(context.productionExportShift({ hour: 7, minute: 20 }), 'B');
-  assert.equal(context.productionExportShift({ hour: 15, minute: 40 }), 'C');
+  assert.equal(context.operationalShift({ hour: 7, minute: 19 }), 'A');
+  assert.equal(context.operationalShift({ hour: 7, minute: 20 }), 'B');
+  assert.equal(context.operationalShift({ hour: 15, minute: 40 }), 'C');
   assert.ok(labels.includes('• Frente 1 deslocada.'));
   assert.ok(labels.includes('• Frente 2 em teste.'));
   // Regra da imagem: lançamento de dia anterior não é considerado.
