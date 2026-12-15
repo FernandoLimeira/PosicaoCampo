@@ -519,10 +519,7 @@ function startProductionShiftClock(event) {
     const unit = currentProductionUnit();
     refreshing = true;
     try {
-      if (await loadProductionItems(unit)) {
-        loaded = next;
-        setProductionContext(unit);
-      }
+      if (await loadProductionItems(unit)) loaded = next;
     } catch (error) {
       console.warn('Falha ao atualizar a Produção na troca de turno.', error);
     } finally {

@@ -22,7 +22,6 @@ function setup() {
     renderProductionFilters = () => {};
     renderProductionItems = () => {};
     renderStatusOptions = () => {};
-    setProductionContext = () => {};
     saoPauloIsoDate = () => '2026-10-23';`, context);
   return {context, pending, elements, select(value) { unit = value; },
     state() { return JSON.parse(vm.runInContext('JSON.stringify({productionItems, productionCatalog})', context)); }};
@@ -88,6 +87,7 @@ async function main() {
   const panel = setup();
   const windowEvents = new Map();
   const documentEvents = new Map();
+  const refreshWarnings = [];
   let periodCheck;
   let interval;
   panel.context.window = {
@@ -95,6 +95,7 @@ async function main() {
     addEventListener(type, callback) { windowEvents.set(type, callback); }
   };
   panel.context.document.addEventListener = (type, callback) => documentEvents.set(type, callback);
+  panel.context.console = { ...console, warn(...args) { refreshWarnings.push(args); } };
   let shift = { date: '2026-10-23', name: 'B' };
   panel.context.dashboardCurrentShift = () => shift;
   panel.context.saoPauloIsoDate = () => shift.date;
@@ -110,21 +111,23 @@ async function main() {
   assert.match(panel.pending[0].url, /unit=PPT&date=2026-10-23&scope=all$/);
   panel.pending[0].resolve({ items: [{ unit: 'PPT' }] });
   await evening;
+  assert.deepEqual(refreshWarnings, [], 'Uma atualização concluída não deve registrar falha');
   await periodCheck();
   assert.equal(panel.pending.length, 1, 'Successful refresh is reused for the rest of the shift');
 
   shift = { date: '2026-10-24', name: 'A' };
   panel.select('NRD');
-  panel.context.console = { ...console, warn() {} };
   const midnight = periodCheck();
   assert.match(panel.pending[1].url, /unit=NRD&date=2026-10-24&scope=all$/);
   panel.pending[1].reject(new Error('Servidor indisponível'));
   await midnight;
+  assert.equal(refreshWarnings.length, 1);
   const retryShift = periodCheck();
   assert.equal(panel.pending[2].url, panel.pending[1].url);
   panel.pending[2].resolve({ items: [{ unit: 'NRD' }] });
   await retryShift;
   assert.equal(panel.state().productionItems[0].unit, 'NRD');
+  assert.equal(refreshWarnings.length, 1, 'A tentativa bem-sucedida não deve registrar outra falha');
 
   const catalog = setup();
   const { context } = catalog;
