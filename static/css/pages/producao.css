@@ -55,12 +55,16 @@
   justify-content: space-between;
   gap: 12px;
   border: 1px solid var(--data-border);
+  border-left: 4px solid var(--status-wait);
   border-radius: var(--data-radius);
   background: var(--data-surface);
   box-shadow: var(--data-shadow);
 }
 .production-summary-item span { min-width: 0; color: #606b71; font-size: 10px; font-weight: 800; text-transform: uppercase; overflow-wrap: anywhere; }
 .production-summary-item strong { flex-shrink: 0; color: #1e3035; font-size: 24px; }
+.production-summary-item.is-active { border-left-color: var(--status-ok); }
+.production-summary-item.is-wet { border-left-color: var(--status-wet); }
+.production-summary-item.is-stopped { border-left-color: var(--production-stop); }
 
 .production-daily-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px 20px; align-items: start; }
 .production-daily-form .field { min-width: 0; }

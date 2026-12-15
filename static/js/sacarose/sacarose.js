@@ -35,10 +35,14 @@ function sectionControl(sector, selected = '') {
   return `<span class="lookup section-value" data-section="${escapeHtml(section)}">${escapeHtml(section || '-')}</span>`;
 }
 
+function rowSection(item, unit, options) {
+  return String(item.section || (options.length === 1 || !['RBR', 'PST'].includes(unit) ? options[0]?.section : '') || '');
+}
+
 function rowHtml(item = {}) {
   const sector = String(item.sector || '');
   const options = sectorOptions(sector);
-  const section = String(item.section || (options.length === 1 || !['RBR', 'PST'].includes(activeUnit) ? options[0]?.section : '') || '');
+  const section = rowSection(item, activeUnit, options);
   const needsSection = ['RBR', 'PST'].includes(activeUnit) && options.length > 1 && !section;
   const base = needsSection ? null : sectorItem(sector, section);
   const missing = Boolean(sector && !options.length);
@@ -72,7 +76,15 @@ function comparableRows(rows) {
 
 function hasUnsavedChanges(code) {
   const rows = code === activeUnit ? collectRows() : sacaroseUnits[code];
-  return comparableRows(rows) !== comparableRows(savedUnits[code]);
+  if (rows === savedUnits[code]) return false;
+  // A seção inferida ao abrir um registro antigo já faz parte do estado inicial da tela.
+  const baseline = (savedUnits[code] || []).map(item => {
+    const options = sectorOptions(item.sector);
+    let section = rowSection(item, code, options);
+    if (options.length > 1 && section) section = sectorItem(item.sector, section)?.section || '';
+    return { ...item, section };
+  });
+  return comparableRows(rows) !== comparableRows(baseline);
 }
 
 // Sinaliza no cabeçalho e nos botões de unidade onde há edições ainda não salvas.

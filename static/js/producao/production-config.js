@@ -181,7 +181,6 @@ async function submitConfigGroup(event) {
     if (editor) editor.open = false;
     await loadProductionConfigCatalog(saved.group?.id);
     await loadProductionCatalog(currentProductionUnit());
-    renderEntryGroups();
     showToast('Grupo salvo.');
   } catch (error) {
     console.error(error);
@@ -214,7 +213,6 @@ async function submitConfigFront(event) {
     if (editor) editor.open = false;
     await loadProductionConfigCatalog(saved.front?.group_id ?? payload.group_id);
     await loadProductionCatalog(currentProductionUnit());
-    renderEntryGroups();
     showToast(saved.front?.linked_existing
       ? 'Frente existente vinculada a esta unidade com o grupo e tipo originais. Os lançamentos permanecem separados.'
       : 'Frente/serviço salva.');
@@ -237,7 +235,6 @@ async function deleteConfigGroup(groupId, groupName = '') {
     clearGroupConfigForm();
     await loadProductionConfigCatalog();
     await loadProductionCatalog(currentProductionUnit());
-    renderEntryGroups();
     showToast('Grupo apagado.');
   } catch (error) {
     console.error(error);
@@ -258,7 +255,6 @@ async function deleteConfigFront(frontId, frontName = '') {
     clearFrontConfigForm();
     await loadProductionConfigCatalog();
     await loadProductionCatalog(currentProductionUnit());
-    renderEntryGroups();
     showToast('Frente/serviço apagada.');
   } catch (error) {
     console.error(error);
@@ -363,8 +359,6 @@ async function submitProductionStatus(event) {
     if (editor) editor.open = false;
     await loadProductionConfigStatuses();
     await loadProductionStatuses();
-    renderStatusOptions();
-    renderProductionItems({ permissions: productionAccess?.permissions || {} });
     showToast('Status salvo.');
   } catch (error) {
     console.error(error);
@@ -385,8 +379,6 @@ async function deleteProductionStatus(statusId, statusName = '') {
     clearStatusConfigForm();
     await loadProductionConfigStatuses();
     await loadProductionStatuses();
-    renderStatusOptions();
-    renderProductionItems({ permissions: productionAccess?.permissions || {} });
     showToast('Status apagado.');
   } catch (error) {
     console.error(error);

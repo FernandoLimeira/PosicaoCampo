@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { loadScripts, pageScripts } = require('./page_scripts.js');
 
-function setup() {
+function setup(page = '/producao') {
   let unit = 'PPT';
   const pending = [];
   const elements = new Map();
@@ -16,7 +16,7 @@ function setup() {
   };
   const context = vm.createContext({document, console, getReportUnit: () => unit,
     apiRequest(url) { return new Promise((resolve, reject) => pending.push({url, resolve, reject})); }});
-  loadScripts(context, ['core/format.js', ...pageScripts('/producao')],
+  loadScripts(context, ['core/format.js', ...pageScripts(page)],
     source => source.replace(/initializeProductionPage\(\);\s*$/, ''));
   vm.runInContext(`productionAccess = {enabled: true, units: ['PPT','NRD'], permissions: {summary: true}};
     renderProductionFilters = () => {};
@@ -129,7 +129,7 @@ async function main() {
   assert.equal(panel.state().productionItems[0].unit, 'NRD');
   assert.equal(refreshWarnings.length, 1, 'A tentativa bem-sucedida não deve registrar outra falha');
 
-  const catalog = setup();
+  const catalog = setup('/producao/cadastros');
   const { context } = catalog;
   context.document.body = { dataset: { page: 'production_catalog' } };
   const refreshCatalog = context.refreshProductionPage('PPT');

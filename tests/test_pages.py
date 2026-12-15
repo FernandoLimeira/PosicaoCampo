@@ -569,19 +569,25 @@ class PageTests(unittest.TestCase):
     def test_script_dependencies_and_styles_are_scoped(self):
         # Mesma ordem de tests/page_scripts.js (conferida também por tests/test_page_scripts.js).
         core = ["core/format.js", "core/api.js", "core/common.js", "core/dialog.js"]
+        production_core = ["producao/production-status-groups.js", "producao/producao.js"]
+        rain = core + ["core/date-calendar.js", "core/field-rain.js", "reports-export/shared-drawing.js",
+                       "reports-export/rain-export.js", "chuva/chuva.js"]
         expected = {
             "/": core + ["core/date-calendar.js", "core/field-fronts.js", "core/field-indicators.js", "core/sector-base.js", "dashboard/dashboard.js",
                          "dashboard/field-notes.js", "dashboard/editor.js", "dashboard/management-report.js", "dashboard/front-equipment.js", "dashboard/app.js"],
             "/sacarose": core + ["reports-export/shared-drawing.js", "reports-export/sacarose-export.js",
                                  "sacarose/sacarose.js"],
-            "/producao": core + ["core/date-calendar.js", "producao/production-status-groups.js", "producao/production-consolidation.js",
-                                 "producao/production-config.js", "producao/production-entry.js",
+            "/producao": core + ["producao/production-status-groups.js", "producao/production-consolidation.js",
+                                 "producao/production-entry.js",
                                  "producao/producao.js", "producao/service-orders.js",
-                                 "producao/production-sheet.js", "producao/production-dashboard.js",
-                                 "producao/production-catalog.js",
-                                 "producao/production-queries.js", "producao/production-fert.js",
-                                 "producao/production-fert-week.js", "producao/production-fert-plan.js",
-                                 "producao/production-fert-fleet.js", "producao/production-fert-allocation.js"],
+                                 "producao/production-sheet.js", "producao/production-dashboard.js"],
+            "/producao/ordens-servico": core + production_core + ["producao/service-orders.js"],
+            "/producao/cadastros": core + ["core/date-calendar.js"] + production_core + [
+                "producao/production-config.js", "producao/production-rain-points.js", "producao/production-catalog.js"],
+            "/producao/consultas": core + production_core + ["producao/production-queries.js"],
+            "/producao/fertirrigacao": core + production_core + [
+                "producao/production-fert.js", "producao/production-fert-week.js", "producao/production-fert-plan.js",
+                "producao/production-fert-fleet.js", "producao/production-fert-allocation.js"],
             "/emitir-posicao-global": core + [
                 "core/field-fronts.js", "core/field-indicators.js", "core/field-rain.js", "reports-export/shared-drawing.js", "reports-export/field-report-data.js",
                 "reports-export/global-report.js", "reports-export/sacarose-export.js", "reports-export/rain-export.js",
@@ -592,15 +598,28 @@ class PageTests(unittest.TestCase):
             "/historico": core + ["historico/historico.js"],
             "/usuarios": core + ["usuarios/usuarios.js"],
             "/entrega-ctt/consultas": core + ["entrega/entrega.js"],
-            "/ctt/chuva": core + ["core/date-calendar.js", "core/field-rain.js", "reports-export/shared-drawing.js", "reports-export/rain-export.js", "chuva/chuva.js"],
+            "/ctt/equipamentos": core + ["core/date-calendar.js", "dashboard/front-equipment.js"],
+            "/ctt/chuva": rain,
+            "/producao/chuva": rain,
+        }
+        production_panels = {
+            "/producao": "entries",
+            "/producao/ordens-servico": "orders",
+            "/producao/cadastros": "catalog",
+            "/producao/consultas": "queries",
+            "/producao/fertirrigacao": "fert",
         }
         for path, scripts in expected.items():
             with self.subTest(path=path):
+                html = self.request(path, role="admin")["body"]
                 parser = PageParser()
-                parser.feed(self.request(path, role="admin")["body"])
+                parser.feed(html)
                 self.assertEqual([asset.removeprefix("/js/") for asset in parser.assets if asset.startswith("/js/")], scripts)
                 self.assertIn("/css/base.css", parser.assets)
                 self.assertNotIn("/css/style.css", parser.assets)
+                if path in production_panels:
+                    for panel_path, panel in production_panels.items():
+                        self.assertEqual(f'id="production-{panel}-panel"' in html, path == panel_path)
 
 
     def test_production_page_respects_user_units_and_exposes_popup_workflow(self):
@@ -621,8 +640,7 @@ class PageTests(unittest.TestCase):
         for marker in (
             'id="production-entry-modal"', 'id="production-entry-form"', 'id="production-item-id"',
             'id="production-status-options"',
-            'id="production-status-config-pane"', 'id="production-config-pane"',
-            'id="production-front-form"', 'id="production-dashboard"', 'id="production-front-cards"',
+            'id="production-dashboard"', 'id="production-front-cards"',
             'id="production-front-detail-modal"', 'id="production-group-tabs"',
         ):
             self.assertIn(marker, page["body"])
@@ -642,10 +660,13 @@ class PageTests(unittest.TestCase):
         self.assertIn('href="/producao"', page["body"])
         # "Ordem de serviço" fica no menu lateral da Produção, com página própria.
         self.assertIn('href="/producao/ordens-servico"', page["body"])
-        self.assertIn('id="production-orders-panel" class="production-tab-panel" hidden', page["body"])
+        self.assertNotIn('id="production-orders-panel"', page["body"])
+        self.assertIn('id="production-order-modal"', page["body"])
         orders_page = self.request("/producao/ordens-servico", cookie=cookie)
         self.assertEqual(orders_page["status"], 200)
-        self.assertIn('id="production-entries-panel" class="production-tab-panel" hidden', orders_page["body"])
+        self.assertIn('id="production-orders-panel" class="production-tab-panel">', orders_page["body"])
+        self.assertIn('id="production-order-modal"', orders_page["body"])
+        self.assertNotIn('id="production-entries-panel"', orders_page["body"])
         orders_header = orders_page["body"].split('<nav class="section-header"', 1)[1].split('</nav>', 1)[0]
         self.assertIn('href="/producao/ordens-servico" data-unit-context aria-current="page">Ordem de serviço</a>', orders_header)
         self.assertEqual(self.request("/producao/ordens-servico", role="member")["status"], 403)
@@ -653,7 +674,10 @@ class PageTests(unittest.TestCase):
         self.assertIn('href="/producao/cadastros"', page["body"])
         catalog_page = self.request("/producao/cadastros", cookie=cookie)
         self.assertEqual(catalog_page["status"], 200)
-        self.assertIn('id="production-operation-form"', catalog_page["body"])
+        for marker in ("production-status-config-pane", "production-config-pane", "production-front-form",
+                       "production-operation-form"):
+            self.assertIn(f'id="{marker}"', catalog_page["body"])
+            self.assertNotIn(f'id="{marker}"', page["body"])
         self.assertNotIn('data-catalog-tab="responsibility-roles"', catalog_page["body"])
         responsibility_panel = catalog_page["body"].split('data-catalog-section="responsibilities"', 1)[1].split(
             'data-catalog-section="operations"', 1)[0]

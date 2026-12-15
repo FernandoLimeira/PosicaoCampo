@@ -80,6 +80,18 @@ async function main() {
   assert.equal(context('', 'PPT', 'NRD').ctx.getReportUnit(), 'NRD', 'Entrada inicial sempre usa a unidade base');
   assert.equal(context('?unit=PST', 'PPT', 'NRD').ctx.getReportUnit(), 'PST', 'URL pode escolher outra unidade');
   assert.equal(context('', 'RBR', 'NRD', '/sacarose').ctx.getReportUnit(), 'RBR', 'Navegação mantém a unidade escolhida');
+  const sacarose = context('?unit=PPT', 'NRD', 'PPT', '/sacarose').ctx;
+  loadScripts(sacarose, pageScripts('/sacarose'),
+    source => source.replace(/loadData\(\)\.catch\(.*\);\s*$/, ''));
+  vm.runInContext(`
+    sectorBase = [{ sector: '101', section: '10' }, { sector: '101', section: '20' }];
+    savedUnits = { PPT: [{ front: '12', sector: '101', section: '' }] };
+    sacaroseUnits = { ...savedUnits };
+    collectRows = () => [{ front: '12', sector: '101', section: '10' }];
+  `, sacarose);
+  assert.equal(sacarose.hasUnsavedChanges('PPT'), false, 'Seção inferida na abertura não sinaliza edição');
+  vm.runInContext("collectRows = () => [{ front: '12', sector: '101', section: '20' }];", sacarose);
+  assert.equal(sacarose.hasUnsavedChanges('PPT'), true, 'Troca explícita da seção sinaliza edição');
   assert.equal(context('', null, 'PST', '/sacarose').ctx.getReportUnit(), 'PST');
   assert.equal(context('', null, 'XYZ').ctx.getReportUnit(), 'PPT');
   assert.equal(context('', null, 'NRD', '/', '8').ctx.storageKey, 'posicao-campo-report-unit:8');

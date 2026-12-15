@@ -10,6 +10,8 @@ const PRODUCTION_UNIT_NAMES = {
   RBR: 'Rio Brilhante',
   PST: 'Passa Tempo'
 };
+// No Polo MS, vários setores podem dividir a mesma seção.
+const PRODUCTION_SECTION_UNITS = new Set(['PST', 'RBR']);
 
 let productionAccess = null;
 let productionCatalog = { groups: [] };
@@ -85,6 +87,14 @@ function currentProductionUnit() {
 
 function productionUnitLabel(unit) {
   return `${unit} — ${PRODUCTION_UNIT_NAMES[unit] || unit}`;
+}
+
+function productionUnitUsesSection(unit) {
+  return PRODUCTION_SECTION_UNITS.has(String(unit || '').toUpperCase());
+}
+
+function groupsForEntry() {
+  return Array.isArray(productionCatalog.groups) ? productionCatalog.groups.filter(group => group.is_active !== false) : [];
 }
 
 function setProductionEntryUnit(unit = selectedNavbarProductionUnit()) {
@@ -250,11 +260,11 @@ function fitProductionSummaryColumns() {
   if (summary.style.getPropertyValue('--summary-cols') !== columns) summary.style.setProperty('--summary-cols', columns);
 }
 
-function renderProductionSummary() {
+function renderProductionSummary(items) {
   const summary = document.querySelector('#production-summary');
-  if (!summary || typeof dashboardFrontGroups !== 'function') return;
+  if (!summary) return;
   const counts = Object.fromEntries(productionStatuses.map(status => [status.code, 0]));
-  const currentFronts = dashboardFrontGroups(dashboardItems().filter(item => item.is_current_day));
+  const currentFronts = dashboardFrontGroups(items.filter(item => item.is_current_day));
   currentFronts.forEach(sectors => {
     const code = dashboardFrontStatus(sectors).entry?.status;
     if (Object.hasOwn(counts, code)) counts[code] += 1;
@@ -442,7 +452,7 @@ function renderProductionItems(data) {
   const empty = document.querySelector('#production-empty');
   const status = document.querySelector('#production-list-status');
   const actionsHeading = document.querySelector('#production-actions-heading');
-  const visibleItems = visibleProductionItems();
+  const visibleItems = body || empty || status ? visibleProductionItems() : [];
 
   if (data?.permissions && productionAccess) {
     productionAccess.permissions = { ...productionAccess.permissions, ...data.permissions };
@@ -500,7 +510,6 @@ function renderProductionItems(data) {
     }
   }
 
-  renderProductionSummary();
   // Painel gerencial por grupo (producao/production-dashboard.js) usa os mesmos lançamentos.
   if (typeof renderProductionDashboard === 'function') renderProductionDashboard();
 }
@@ -560,8 +569,10 @@ async function refreshProductionPage(unit = currentProductionUnit(), { keepFilte
   try {
     await Promise.all([loadProductionCatalog(unit, epoch), loadProductionStatuses()]);
     if (!isCurrentProductionRequest(unit, epoch)) return;
-    renderStatusOptions(defaultStatusCode());
-    if (page !== 'production_catalog') await loadProductionItems(unit, epoch);
+    if (page !== 'production_catalog') {
+      renderStatusOptions(defaultStatusCode());
+      await loadProductionItems(unit, epoch);
+    }
   } catch (error) {
     if (!isCurrentProductionRequest(unit, epoch)) return;
     throw error;

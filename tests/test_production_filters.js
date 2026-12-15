@@ -56,7 +56,7 @@ const context = vm.createContext({
 // Helpers puros de data/número (core/format.js) e os scripts da página /producao.
 // O escapeHtml simulado acima continua valendo para as asserções deste teste.
 const escapeHtmlStub = context.escapeHtml;
-loadScripts(context, ['core/format.js', ...pageScripts('/producao')],
+loadScripts(context, ['core/format.js', ...pageScripts('/producao'), ...pageScripts('/producao/cadastros')],
   source => source.replace(/initializeProductionPage\(\);\s*$/, ''));
 context.escapeHtml = escapeHtmlStub;
 // A janela de confirmação do sistema (core/dialog.js) precisa de DOM real; aqui só registra o texto.
@@ -179,7 +179,6 @@ assert.equal(element('#production-responsibility-relief-whatsapp').hidden, false
 vm.runInContext(`Object.assign(productionItems[0].entry, { sector: '4', farm: 'IZAURA', observation: '<teste>' });
   Object.assign(productionItems[1].entry, { sector: '6', farm: 'IZAURA' });`, context);
 context.renderProductionDashboard();
-context.renderProductionSummary();
 assert.match(element('#production-summary').innerHTML, /title="Em atividade: 1"/);
 assert.match(element('#production-summary').innerHTML, /title="Solo úmido: 0"/);
 const cards = element('#production-front-cards');
@@ -208,11 +207,14 @@ function selectDashboardGroup(groupId) {
 vm.runInContext("dashboardPanelFilter.front = '7'; dashboardPanelFilter.flag = 'ok'", context);
 selectDashboardGroup('2');
 assert.match(dashboardGroups.innerHTML, /data-panel-group="2" aria-pressed="true"/);
+assert.match(element('#production-summary').innerHTML, /title="Em atividade: 0"/);
+assert.match(element('#production-summary').innerHTML, /title="Solo úmido: 0"/);
 assert.match(cards.innerHTML, /data-panel-front-card="9"/);
 assert.doesNotMatch(cards.innerHTML, /data-panel-front-card="7"/);
 assert.doesNotMatch(cards.innerHTML, /pdash-sector-notes/);
 assert.equal(vm.runInContext('dashboardPanelFilter.front || dashboardPanelFilter.flag', context), '');
 selectDashboardGroup('1');
+assert.match(element('#production-summary').innerHTML, /title="Em atividade: 1"[\s\S]*?<small>100%<\/small>/);
 assert.match(cards.innerHTML, /data-panel-front-card="7"/);
 assert.doesNotMatch(cards.innerHTML, /data-panel-front-card="9"/);
 // Depois de salvar, a página recarrega com a lista vazia por um instante: o grupo, a frente e o

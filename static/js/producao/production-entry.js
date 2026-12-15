@@ -93,10 +93,6 @@ async function scanProductionSector(row) {
   }
 }
 
-function groupsForEntry() {
-  return Array.isArray(productionCatalog.groups) ? productionCatalog.groups.filter(group => group.is_active !== false) : [];
-}
-
 function renderEntryGroups(selectedGroupId = null, selectedFrontId = null, fallbackItem = null) {
   const groupSelect = document.querySelector('#production-group-input');
   if (!groupSelect) return;
@@ -250,14 +246,6 @@ async function resolveSectorFromBase(row = document, { keep = false } = {}) {
   } catch (error) {
     console.warn(error);
   }
-}
-
-// Polo MS (PST e RBR): vários setores dividem a mesma seção, então a seção é digitada
-// e o setor é escolhido numa lista com os setores cadastrados daquela seção.
-// No Polo SP são exibidos apenas o setor e a fazenda.
-const PRODUCTION_SECTION_UNITS = new Set(['PST', 'RBR']);
-function productionUnitUsesSection(unit) {
-  return PRODUCTION_SECTION_UNITS.has(String(unit || '').toUpperCase());
 }
 
 function productionEntryUsesSection() {

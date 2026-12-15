@@ -607,7 +607,7 @@ function renderDashboardGroupSelector(items) {
   }
   tabs.hidden = !groups.size;
   tabs.innerHTML = [...groups].map(([id, name]) =>
-    `<button type="button" class="pdash-group-tab" data-panel-group="${escapeHtml(id)}" aria-pressed="${id === dashboardPanelFilter.group}" aria-controls="production-front-cards">${escapeHtml(name)}</button>`
+    `<button type="button" class="pdash-group-tab" data-panel-group="${escapeHtml(id)}" aria-pressed="${id === dashboardPanelFilter.group}" aria-controls="production-summary production-front-cards">${escapeHtml(name)}</button>`
   ).join('');
 }
 
@@ -619,6 +619,7 @@ function renderProductionDashboard() {
   renderDashboardGroupSelector(allItems);
   const items = dashboardPanelFilter.group
     ? allItems.filter(item => String(item.group_id) === dashboardPanelFilter.group) : allItems;
+  renderProductionSummary(items);
   const blocks = dashboardFrontGroups(dashboardSortTiles(items), dashboardCardKey);
   const total = blocks.length;
   if (!total) {
