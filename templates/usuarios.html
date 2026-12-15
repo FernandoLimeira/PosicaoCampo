@@ -7,23 +7,13 @@
 {% endblock %}
 
 {% block content %}
-<section class="module-standard-page users-page" aria-labelledby="users-page-title">
-      <header class="module-standard-header users-page-header">
-        <div>
-          <span class="modal-kicker">Acessos</span>
-          <h1 id="users-page-title">Usuários</h1>
-          <p>Consulte, cadastre e gerencie os acessos em um só lugar.</p>
-        </div>
-        {% if user.module_access.users.edit %}<button id="open-user-create" class="modal-button save" type="button" aria-haspopup="dialog" aria-controls="user-create-modal">+ Novo usuário</button>{% endif %}
-      </header>
+<section class="module-standard-page users-page" aria-labelledby="section-header-label">
       <div class="module-standard-card users-content">
         <div class="users-search-bar">
-          <label class="users-search-field" for="users-search">
-            <span>Buscar usuário</span>
-            <input id="users-search" type="search" autocomplete="off" placeholder="Digite o nome do usuário" />
-          </label>
-          <span id="users-search-count" class="users-search-count" aria-live="polite"></span>
+          <input id="users-search" type="search" autocomplete="off" placeholder="Buscar usuário" aria-label="Buscar usuário" />
+          {% if user.module_access.users.edit %}<button id="open-user-create" class="modal-button save lookup-action" type="button" aria-haspopup="dialog" aria-controls="user-create-modal">Novo usuário</button>{% endif %}
         </div>
+        <p id="users-search-count" class="users-search-count" aria-live="polite"></p>
 
         <div id="users-list" class="users-list" aria-live="polite"></div>
         <div id="users-search-empty" class="users-search-empty" hidden>Nenhum usuário encontrado.</div>
@@ -44,7 +34,7 @@
   <section class="editor-modal user-account-modal" role="dialog" aria-modal="true" aria-labelledby="user-access-modal-title" aria-describedby="user-access-modal-name">
     <header class="modal-header">
       <div>
-        <h2 id="user-access-modal-title">Permissões do usuário</h2>
+        <h2 id="user-access-modal-title">{{ 'Editar usuário' if user.module_access.users.edit else 'Permissões do usuário' }}</h2>
         <p id="user-access-modal-name" class="user-account-modal-description"></p>
       </div>
       <button class="modal-close" type="button" data-close-modal="user-access-modal" aria-label="Fechar gerenciamento de acesso">×</button>
@@ -55,8 +45,21 @@
         {{ permission_fields("manage") }}
         <p id="user-access-status" class="user-account-status" role="status"></p>
       </form>
+      {% if user.module_access.users.edit %}
+      <form id="user-password-form" class="user-password-form" hidden>
+        <input class="user-password-input" type="password" autocomplete="new-password" minlength="8" maxlength="256" required placeholder="Senha provisória" aria-label="Senha provisória" />
+        <button class="modal-button save" type="submit">Salvar senha provisória</button>
+        <button class="modal-button secondary" type="button" data-user-action="cancel-password">Cancelar</button>
+      </form>
+      {% endif %}
     </div>
-    <footer class="modal-footer">
+    <footer class="modal-footer user-edit-footer">
+      {% if user.module_access.users.edit %}
+      <div class="modal-footer-actions">
+        <button class="modal-button danger" type="button" data-user-action="delete">Excluir usuário</button>
+        <button class="modal-button secondary" type="button" data-user-action="password">Redefinir senha</button>
+      </div>
+      {% endif %}
       <div class="modal-footer-actions">
         <button class="modal-button secondary" type="button" data-close-modal="user-access-modal">Cancelar</button>
         <button id="user-access-save" class="modal-button save" type="submit" form="user-access-form" disabled>Salvar permissões</button>

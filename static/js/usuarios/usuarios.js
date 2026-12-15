@@ -48,33 +48,30 @@ function userItemHtml(user) {
   const roleLabel = { admin: 'Administrador', coordinator: 'Coordenador', analyst: 'Analista', user: 'Usuário padrão' }[user.role] || 'Usuário padrão';
   const visibleModules = Object.entries(user.module_access || {})
     .filter(([key, access]) => access?.view && !(key in DEPENDENT_MODULE_PERMISSIONS)).length;
-  const actions = !isCurrent && !isAdmin ? `
-      <div class="user-actions">
-        <button class="user-action ${canManageUsers() ? 'user-action-primary' : ''}" type="button" data-user-action="access" data-user-id="${escapeHtml(user.id)}" aria-label="${canManageUsers() ? 'Gerenciar' : 'Consultar'} acessos de ${escapeHtml(user.name || 'usuário')}">${canManageUsers() ? 'Gerenciar acessos' : 'Consultar acessos'}</button>
-        ${canManageUsers() ? `<button class="user-action" type="button" data-user-action="toggle" data-user-id="${escapeHtml(user.id)}" data-active="${isActive ? 'true' : 'false'}">${isActive ? 'Desativar' : 'Ativar'}</button>
-        <button class="user-action" type="button" data-user-action="password" data-user-id="${escapeHtml(user.id)}">Redefinir senha</button>
-        <button class="user-delete icon-delete-button" type="button" data-user-action="delete" data-user-id="${escapeHtml(user.id)}" title="Excluir" aria-label="Excluir ${escapeHtml(user.name || 'usuário')}">${TRASH_ICON}</button>
-        ` : ''}
-      </div>
-      ${canManageUsers() ? `
-      <form class="user-password-form" data-user-id="${escapeHtml(user.id)}" hidden>
-        <input class="user-password-input" type="password" autocomplete="new-password" minlength="8" maxlength="256" required placeholder="Senha provisória" aria-label="Senha provisória para ${escapeHtml(user.name || 'usuário')}" />
-        <button class="user-action user-action-primary" type="submit">Salvar senha provisória</button>
-        <button class="user-action" type="button" data-user-action="cancel-password">Cancelar</button>
-      </form>` : ''}` : '';
+  const canOpen = !isCurrent && !isAdmin;
+  const canEdit = canOpen && canManageUsers();
+  const userId = escapeHtml(user.id);
+  const name = escapeHtml(user.name || 'Usuário');
+  const status = isActive ? 'Ativo' : 'Inativo';
+  const statusClass = `user-status-badge ${isActive ? 'is-active' : 'is-disabled'}`;
   return `
-    <article class="user-list-item ${isActive ? '' : 'is-disabled'}" data-user-id="${escapeHtml(user.id)}" data-user-base-unit="${escapeHtml(user.base_unit || 'PPT')}">
+    <article class="user-list-item" data-user-id="${userId}" data-user-base-unit="${escapeHtml(user.base_unit || 'PPT')}">
+      <h2 class="user-card-title">${name}${isCurrent ? ' · conectado' : ''}</h2>
       <div class="user-list-copy">
-        <strong>${escapeHtml(user.name || 'Usuário')}${isCurrent ? ' · conectado' : ''}</strong>
-        <span class="user-badges">
-          <i class="user-role-badge ${isAdmin ? 'is-admin' : ''}">${roleLabel}</i>
-          <i class="user-status-badge ${isActive ? 'is-active' : 'is-disabled'}">${isActive ? 'Ativo' : 'Desativado'}</i>
-        </span>
         <span>Unidade base: ${escapeHtml(user.base_unit || 'PPT')}</span>
         <span>E-mail: ${escapeHtml(user.email || 'Não informado')}</span>
-        ${!isAdmin ? `<span class="user-access-summary">${visibleModules} ${visibleModules === 1 ? 'módulo liberado' : 'módulos liberados'} · ${escapeHtml(user.access_summary || 'Produção Agrícola: sem acesso')}</span>` : ''}
+        ${!isAdmin ? `<span class="user-access-summary">${visibleModules} ${visibleModules === 1 ? 'módulo liberado' : 'módulos liberados'}</span>` : ''}
+        ${user.access_summary && !isAdmin ? `<span>${escapeHtml(user.access_summary)}</span>` : ''}
       </div>
-      ${actions}
+      <div class="user-card-footer">
+        <span class="user-badges">
+          <span class="user-role-badge">${roleLabel}</span>
+          ${canEdit
+            ? `<button class="${statusClass}" type="button" role="switch" aria-checked="${isActive}" aria-label="Ativar conta de ${name}" data-user-action="toggle" data-user-id="${userId}" data-active="${isActive}">${status}</button>`
+            : `<span class="${statusClass}">${status}</span>`}
+        </span>
+        ${canOpen ? `<button class="user-action" type="button" data-user-action="access" data-user-id="${userId}" aria-haspopup="dialog" aria-controls="user-access-modal" aria-label="${canEdit ? 'Editar' : 'Consultar'} ${name}">${canEdit ? 'Editar' : 'Consultar'}</button>` : ''}
+      </div>
     </article>`;
 }
 
@@ -422,25 +419,27 @@ async function createQuickUser(event) {
   }
 }
 
-async function deleteUserFromList(button) {
-  const userId = Number(button?.dataset.userId);
-  if (!Number.isInteger(userId) || userId <= 0) return;
-  const item = button.closest('.user-list-item');
-  const name = item?.querySelector('strong')?.textContent?.replace(' · conectado', '') || 'este usuário';
-  if (!await askConfirmation({
-    kicker: 'Gerenciamento de usuários',
-    title: `Excluir ${name}?`,
-    message: 'A conta será removida e a pessoa perderá o acesso ao sistema. Esta ação não pode ser desfeita.',
-    confirmLabel: 'Excluir usuário'
-  })) return;
+async function deleteEditedUser(button) {
+  const userId = Number(document.querySelector('#user-access-form')?.dataset.userAccessForm);
+  if (!canManageUsers() || button.disabled || !Number.isInteger(userId) || userId <= 0) return;
+  const name = document.querySelector('#user-access-modal-name')?.textContent || 'este usuário';
+  const requestId = accessRequestId;
   button.disabled = true;
   try {
+    if (!await askConfirmation({
+      kicker: 'Gerenciamento de usuários',
+      title: `Excluir ${name}?`,
+      message: 'A conta será removida e a pessoa perderá o acesso ao sistema. Esta ação não pode ser desfeita.',
+      confirmLabel: 'Excluir usuário'
+    }) || requestId !== accessRequestId) return;
     await apiRequest(`/api/users/${userId}`, { method: 'DELETE' });
+    if (requestId === accessRequestId) closeModal('user-access-modal');
     showToast('Usuário excluído.');
     await loadUsers();
   } catch (error) {
     console.error(error);
     showToast(error.message || 'Não foi possível excluir o usuário.', true);
+  } finally {
     button.disabled = false;
   }
 }
@@ -464,9 +463,8 @@ async function toggleUserActive(button) {
   }
 }
 
-function togglePasswordForm(button, visible) {
-  const item = button.closest('.user-list-item');
-  const form = item?.querySelector('.user-password-form');
+function togglePasswordForm(visible) {
+  const form = document.querySelector('#user-password-form');
   if (!form) return;
   form.hidden = !visible;
   if (visible) form.querySelector('.user-password-input')?.focus();
@@ -494,8 +492,7 @@ async function resetUserPassword(form) {
       body: JSON.stringify({ password })
     });
     showToast('Senha provisória salva. O usuário vai trocá-la no próximo acesso.');
-    if (input) input.value = '';
-    form.hidden = true;
+    if (Number(form.dataset.userId) === userId) togglePasswordForm(false);
   } catch (error) {
     console.error(error);
     showToast(error.message || 'Não foi possível redefinir a senha.', true);
@@ -534,7 +531,12 @@ async function openAccessModal(button) {
   const save = document.querySelector('#user-access-save');
   if (!userId || !item || !modal || !form || !loading || !save) return;
   const requestId = ++accessRequestId;
-  const userName = (item.querySelector('.user-list-copy strong')?.textContent || 'usuário').replace(' · conectado', '');
+  const userName = item.querySelector('.user-card-title')?.textContent || 'usuário';
+  const passwordForm = document.querySelector('#user-password-form');
+  if (passwordForm) {
+    togglePasswordForm(false);
+    passwordForm.dataset.userId = String(userId);
+  }
   document.querySelector('#user-access-modal-name').textContent = userName;
   document.querySelector('#user-access-status').textContent = '';
   form.dataset.userAccessForm = String(userId);
@@ -619,10 +621,7 @@ document.querySelector('#users-list')?.addEventListener('click', event => {
   const button = event.target.closest('[data-user-action]');
   if (!button) return;
   const action = button.dataset.userAction;
-  if (action === 'delete') deleteUserFromList(button);
   if (action === 'toggle') toggleUserActive(button);
-  if (action === 'password') togglePasswordForm(button, true);
-  if (action === 'cancel-password') togglePasswordForm(button, false);
   if (action === 'access') openAccessModal(button);
 });
 
@@ -661,12 +660,16 @@ document.querySelector('#user-access-form')?.addEventListener('submit', event =>
   saveAccessForm(event.currentTarget);
 });
 
-document.querySelector('#users-list')?.addEventListener('submit', event => {
-  const passwordForm = event.target.closest('.user-password-form');
-  if (passwordForm) {
-    event.preventDefault();
-    resetUserPassword(passwordForm);
-  }
+document.querySelector('#user-access-modal')?.addEventListener('click', event => {
+  const button = event.target.closest('[data-user-action]');
+  if (button?.dataset.userAction === 'delete') deleteEditedUser(button);
+  if (button?.dataset.userAction === 'password') togglePasswordForm(true);
+  if (button?.dataset.userAction === 'cancel-password') togglePasswordForm(false);
+});
+
+document.querySelector('#user-password-form')?.addEventListener('submit', event => {
+  event.preventDefault();
+  resetUserPassword(event.currentTarget);
 });
 
 initializeProductionUnits(document.querySelector('#quick-user-form'), document.querySelector('#quick-user-base-unit')?.value || 'PPT');

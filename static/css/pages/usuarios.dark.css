@@ -1,22 +1,6 @@
 /* Gerado por tools/build_dark_css.py a partir de pages/usuarios.css. Não edite: rode o script. */
-.users-search-field > span { color: #999999; }
-.users-search-field input { background: #292929; }
-.users-search-count { color: #999999; }
 .users-search-empty { color: #999999; }
-.user-list-item.is-disabled { background: #262626; }
-.user-list-copy strong { color: #dadada; }
-.user-list-copy span { color: #999999; }
-.user-list-copy .user-access-summary { color: #b3b3b3; }
-.user-role-badge { background: #222222; color: #aeaeae; }
-.user-role-badge.is-admin { background: #222222; color: #a8cfdb; }
-.user-status-badge.is-active { background: #1c2720; color: #96e5b5; }
-.user-status-badge.is-disabled { background: #232323; color: #999999; }
-.user-action, .user-delete { background: #2a2a2a; }
-.user-action:hover { border-color: #505b5e; }
-.user-action-primary { color: #ffffff; }
-.user-delete { color: #d4666e; }
-.user-delete:hover { background: #272727; border-color: #4c4141; }
-.user-password-form { border-top: 1px solid #434343; }
+.user-card-title { color: #ffffff; }
 .user-password-input { border: 1px solid #4a4a4a; background: #2a2a2a; color: #d9d9d9; }
 .user-password-input:focus { border-color: #616161; }
 .user-account-modal-description { color: #a0a0a0; }

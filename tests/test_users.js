@@ -213,16 +213,16 @@ async function main() {
     assert(html.includes(label));
     assert(html.includes('Unidade base: NRD'));
     assert(html.includes('E-mail: teste@example.com'));
-    if (role !== 'admin') assert(html.includes('>Desativar</button>'));
-    if (role === 'admin') assert(!html.includes('data-user-action="delete"'));
+    if (role !== 'admin') assert(html.includes('role="switch" aria-checked="true"'));
+    assert(!html.includes('data-user-action="delete"'));
   }
   assert.equal(ctx.userItemHtml({id:2, role:'admin', is_active:true}), '');
   assert.equal(ctx.userItemHtml({id:2, role:'admin', is_active:false}), '');
-  assert(ctx.userItemHtml({id:2, role:'analyst', is_active:false}).includes('>Ativar</button>'));
+  assert(ctx.userItemHtml({id:2, role:'analyst', is_active:false}).includes('role="switch" aria-checked="false"'));
   assert(!ctx.userItemHtml({id:1, role:'admin', is_active:true}).includes('data-user-action="toggle"'));
   assert(!ctx.userItemHtml({id:2, email:'<script>alert(1)</script>', base_unit:'<img>', role:'analyst'}).includes('<script>'));
   const managed = ctx.userItemHtml({id:2, name:'Analista', role:'analyst', is_active:true});
-  assert(managed.includes('Gerenciar acessos'));
+  assert(managed.includes('>Editar</button>'));
   assert(!managed.includes('user-access-panel'));
   assert(!managed.includes('Cadastrado em'));
   const updates = [];
@@ -288,6 +288,17 @@ async function main() {
   assert.equal(savedAccess.url, '/api/users/2/access');
   assert.deepEqual(JSON.parse(savedAccess.options.body), {access:{modules:configuredModules, production:{enabled:true, permissions:{view:true,fill:false,configure:false,summary:true}, units:['NRD','RBR'],
     unit_permissions:{NRD:{view:true,fill:false,summary:true},RBR:{view:true,fill:false,summary:true}}}}});
+  assert.equal(accessModal.hidden, true);
+
+  await ctx.openAccessModal({dataset:{userId:'2'}, closest:() => ({dataset:{userBaseUnit:'NRD'},querySelector:() => ({textContent:'Analista'})})});
+  const deleteButton = {disabled:false};
+  ctx.askConfirmation = async () => false;
+  await ctx.deleteEditedUser(deleteButton);
+  assert(!accessRequests.some(request => request.options?.method === 'DELETE'));
+  assert.equal(deleteButton.disabled, false);
+  ctx.askConfirmation = async () => true;
+  await ctx.deleteEditedUser(deleteButton);
+  assert.equal(accessRequests.find(request => request.options?.method === 'DELETE').url, '/api/users/2');
   assert.equal(accessModal.hidden, true);
 
   ctx.currentUser.role = 'analyst';
