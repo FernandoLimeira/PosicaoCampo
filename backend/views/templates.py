@@ -2,6 +2,8 @@
 
 from functools import lru_cache
 from hashlib import sha256
+from os import scandir
+from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 
@@ -18,17 +20,23 @@ def _asset_version_for_files(signature: tuple) -> str:
     return digest.hexdigest()[:16]
 
 
+def _asset_signatures(directory: Path, suffixes: set[str]):
+    with scandir(directory) as entries:
+        for entry in entries:
+            path = Path(entry.path)
+            if entry.is_dir(follow_symlinks=False):
+                yield from _asset_signatures(path, suffixes)
+            elif path.suffix in suffixes and entry.is_file():
+                stat = entry.stat()
+                yield path, stat.st_mtime_ns, stat.st_size
+
+
 def get_asset_version() -> str:
     """Atualiza os endereços dos assets quando o HTML, CSS ou JavaScript muda."""
-    paths = sorted(
-        [path for path in STATIC_DIR.rglob("*") if path.suffix in {".css", ".js"}]
-        + list(TEMPLATE_DIR.rglob("*.html"))
-    )
-    signature = []
-    for path in paths:
-        stat = path.stat()
-        signature.append((path, stat.st_mtime_ns, stat.st_size))
-    return _asset_version_for_files(tuple(signature))
+    return _asset_version_for_files(tuple(sorted((
+        *_asset_signatures(STATIC_DIR, {".css", ".js"}),
+        *_asset_signatures(TEMPLATE_DIR, {".html"}),
+    ))))
 
 environment = Environment(
     loader=FileSystemLoader(str(TEMPLATE_DIR)),

@@ -71,14 +71,14 @@
         </div>
         {% endif %}
         <p id="auth-error" class="auth-error" role="alert" hidden></p>
-        <button id="submit-button" type="submit">{{ 'Salvar nova senha e entrar' if changing_password else 'Entrar' }}</button>
-        {% if changing_password %}<button id="auth-sign-out" class="auth-sign-out" type="button">Voltar ao login</button>{% endif %}
+        <button id="submit-button" class="modal-button save" type="submit">{{ 'Salvar nova senha e entrar' if changing_password else 'Entrar' }}</button>
+        {% if changing_password %}<button id="auth-sign-out" class="modal-button secondary auth-sign-out" type="button">Voltar ao login</button>{% endif %}
       </form>
 
     </section>
 
     <aside class="auth-visual" aria-hidden="true">
-      <img class="auth-landscape" src="/assets/login-field-sunrise-v1.png" alt="" fetchpriority="high" />
+      <img class="auth-landscape" src="/assets/login-field-sunrise-v1.webp" alt="" width="1448" height="1086" fetchpriority="high" />
       <svg class="auth-field-contours" viewBox="0 0 1000 260" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true" focusable="false">
         <path d="M-80 248C176 230 383-50 701 33c165 43 279 142 386 115" />
         <path d="M-60 289C217 242 410 1 721 69c164 36 271 129 375 113" />

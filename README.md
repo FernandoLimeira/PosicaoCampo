@@ -89,12 +89,11 @@ mas não pode visualizar nem gerenciar outras contas administrativas nessa tela.
 
 ## Navegação e relatórios
 
-O menu lateral mantém os quatro botões de unidade e submenus que abrem à direita.
-Relatórios reúne Posição de Campo, Sacarose, produtividade por frota e operador,
-e Análise de mudanças de área. A unidade selecionada filtra os relatórios e sua
-emissão individual. “Emitir posição global” é uma opção independente que gera
-uma imagem HD consolidando PPT, NRD, RBR e PST. A saudação, data e relógio ficam
-no rodapé do menu.
+O menu lateral mantém os quatro botões de unidade. O grupo Relatório reúne
+Emissão Global e Análise de mudanças de área nas abas do cabeçalho. A unidade
+selecionada filtra os relatórios individuais. A Emissão Global gera imagens
+consolidadas conforme o relatório escolhido. A saudação, a data e o relógio
+ficam no rodapé do menu.
 
 A Análise de mudanças de área permite baixar a apresentação da unidade e
 frente processadas pelo botão “Gerar apresentação”, usando o modelo CTT

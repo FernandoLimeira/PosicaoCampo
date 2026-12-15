@@ -52,15 +52,7 @@
 .sacarose-option-toggle input { width: 18px; height: 18px; accent-color: var(--green); }
 
 
-.primary-button { border: 1px solid var(--green); color: #fff; background: var(--green); }
-
-.primary-button:hover { background: var(--green-strong); }
-
 .primary-button:disabled { opacity: .6; cursor: wait; }
-
-.secondary-button { border: 1px solid var(--control-border); color: var(--control-text); background: var(--control-surface); }
-
-.secondary-button:hover { border-color: #98adb3; background: var(--control-hover); }
 
 .table-wrap { overflow-x: auto; }
 
@@ -100,7 +92,7 @@
 
 .image-toggle input { width: 18px; height: 18px; accent-color: var(--green); }
 
-.remove-row { width: 34px; height: 34px; border: 1px solid #e3c7cb; border-radius: 6px; color: #a23441; background: #fff; cursor: pointer; font-size: 20px; }
+.remove-row { border: 1px solid #e3c7cb; color: #a23441; background: #fff; font-size: 20px; }
 
 .remove-row:hover { background: #fff3f4; }
 

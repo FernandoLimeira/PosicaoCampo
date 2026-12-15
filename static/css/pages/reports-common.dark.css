@@ -1,8 +1,7 @@
 /* Gerado por tools/build_dark_css.py a partir de pages/reports-common.css. Não edite: rode o script. */
 .excel-upload-panel, .excel-browser-section { background: #2a2a2a; }
-.excel-page-kicker, .excel-section-heading span { color: #999999; }
+.excel-section-heading span { color: #999999; }
 .excel-section-heading p { color: #999999; }
-.excel-page-back:hover, .excel-filter-reset:hover { border-color: #505b5e; }
 .excel-upload-copy > strong { color: #cccccc; }
 .excel-upload-copy > p { color: #999999; }
 .excel-shift-rules span { border: 1px solid #454545; background: #272727; color: #999999; }

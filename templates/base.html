@@ -19,9 +19,8 @@
   {% if user %}
   {% set report_tabs =
     ([('emission', '/emitir-posicao-global', 'Emissão Global')] if user.module_access.emission.view else [])
-    + ([('reports', '/relatorios', 'Produtividade por frota e operador')] if user.module_access.reports.view else [])
     + ([('returns', '/retornos', 'Análise de mudanças de área')] if user.module_access.returns.view else []) %}
-  {% set reports_section = page in ('reports', 'returns', 'emission') %}
+  {% set reports_section = page in ('returns', 'emission') %}
   {% set ctt_tabs =
     ([('dashboard', '/', 'Posição de Campo')] if user.module_access.dashboard.view else [])
     + ([('sacarose', '/sacarose', 'Sacarose')] if user.module_access.sacarose.view else [])
@@ -30,8 +29,12 @@
     + ([('delivery_queries', '/entrega-ctt/consultas', 'Consultas SQL')] if user.module_access.dashboard.view else []) %}
   {% set ctt_section = page in ('dashboard', 'sacarose', 'field_rain', 'equipment', 'delivery_queries') %}
   {% set production_page = page in ('production', 'production_rain', 'service_orders', 'production_fert', 'production_queries', 'production_catalog') %}
-  {% set standalone_section_title = {'sectors': 'Cadastro de setores', 'users': 'Usuários', 'history': 'Histórico de campo'}.get(page) %}
-  {% set has_section_header = reports_section or ctt_section or (production_page and production_pages) or standalone_section_title %}
+  {% set settings_tabs =
+    ([('sectors', '/setores', 'Cadastro de Setores')] if user.module_access.sectors.view else [])
+    + ([('history', '/historico', 'Histórico')] if user.module_access.history.view else [])
+    + ([('users', '/usuarios', 'Usuários')] if user.module_access.users.view else []) %}
+  {% set settings_section = page in ('sectors', 'history', 'users') %}
+  {% set has_section_header = reports_section or ctt_section or (production_page and production_pages) or settings_section %}
   <div class="dashboard-shell{% if has_section_header %} has-section-header{% endif %}">
     <nav class="app-navbar" aria-label="Navegação principal">
       <a class="nav-brand" href="{{ user.home_path|default('/') }}" data-unit-context aria-label="Posição de Campo"><span>Posição<br />de Campo</span></a>
@@ -48,19 +51,13 @@
         <a id="reports-link" class="nav-link{% if reports_section %} is-active{% endif %}" href="{{ report_tabs[0][1] }}" data-unit-context>{{ icon('reports') }}<span>Relatório</span></a>
         {% endif %}
         {% if ctt_tabs %}
-        <a id="ctt-link" class="nav-link{% if ctt_section %} is-active{% endif %}" href="{{ ctt_tabs[0][1] }}" data-unit-context>{{ icon('dashboard') }}<span>CTT</span></a>
+        <a id="ctt-link" class="nav-link{% if ctt_section %} is-active{% endif %}" href="{{ ctt_tabs[0][1] }}" data-unit-context>{{ icon('ctt') }}<span>CTT</span></a>
         {% endif %}
         {% if production_pages %}
         <a id="production-link" class="nav-link{% if production_page %} is-active{% endif %}" href="{{ production_pages[0][2] }}" data-unit-context>{{ icon('production') }}<span>Produção Agrícola</span></a>
         {% endif %}
-        {% for key, href, label in [
-          ('sectors', '/setores', 'Cadastro de Setores'),
-          ('history', '/historico', 'Histórico')
-        ] %}
-        {% if user.module_access[key].view %}<a class="nav-link{% if page == key %} is-active{% endif %}" href="{{ href }}"{% if page == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>{% endif %}
-        {% endfor %}
-        {% if user.module_access.users.view %}
-        <a class="nav-link{% if page == 'users' %} is-active{% endif %}" href="/usuarios"{% if page == 'users' %} aria-current="page"{% endif %}>{{ icon('users') }}<span>Usuários</span></a>
+        {% if settings_tabs %}
+        <a id="settings-link" class="nav-link{% if settings_section %} is-active{% endif %}" href="{{ settings_tabs[0][1] }}">{{ icon('settings') }}<span>Ajustes</span></a>
         {% endif %}
         {% block nav_actions %}{% endblock %}
       </div>
@@ -75,20 +72,16 @@
       </div>
     </nav>
     <main class="app-content" id="main-content">
-      {% if standalone_section_title %}
-      <header class="section-header section-header--standalone">
-        <h1 id="section-header-label">{{ standalone_section_title }}</h1>
-      </header>
-      {% elif has_section_header %}
-      <nav class="section-header" aria-label="{{ 'CTT' if ctt_section else 'Produção Agrícola' if production_page else 'Relatórios' }}">
+      {% if has_section_header %}
+      <nav class="section-header" aria-label="{{ 'CTT' if ctt_section else 'Produção Agrícola' if production_page else 'Ajustes' if settings_section else 'Relatórios' }}">
         <div class="section-header-links">
           {% if production_page %}
           {% for area, page_key, href, label, glyph in production_pages %}
           <a href="{{ href }}" data-unit-context{% if page == page_key %} aria-current="page"{% endif %}>{{ label }}</a>
           {% endfor %}
           {% else %}
-          {% for key, href, label in (ctt_tabs if ctt_section else report_tabs) %}
-          <a href="{{ href }}" data-unit-context{% if page == key %} aria-current="page"{% endif %}>{{ label }}</a>
+          {% for key, href, label in (ctt_tabs if ctt_section else settings_tabs if settings_section else report_tabs) %}
+          <a href="{{ href }}"{% if not settings_section %} data-unit-context{% endif %}{% if page == key %} aria-current="page"{% if settings_section %} id="section-header-label"{% endif %}{% endif %}>{{ label }}</a>
           {% endfor %}
           {% endif %}
         </div>

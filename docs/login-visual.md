@@ -10,7 +10,7 @@ protegido. O menu autenticado utiliza o tema verde sóbrio compartilhado em
 
 ## Imagem de fundo
 
-- Arquivo do projeto: `static/assets/login-field-sunrise-v1.png`.
+- Arquivo servido: `static/assets/login-field-sunrise-v1.webp`.
 - Modo: ferramenta integrada `image_gen`, usando a habilidade `imagegen`.
 - Origem: paisagem recriada a partir da parte fotográfica da referência;
   não representa uma foto verificada de uma propriedade ou unidade real.

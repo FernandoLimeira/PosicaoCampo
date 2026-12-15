@@ -154,8 +154,13 @@ assert.equal(context.dashboardFrontMatchesFlag([firstSector], 'shift', shiftB), 
 assert.equal(context.dashboardFrontMatchesFlag([firstSector, secondSector], 'shift', shiftB), true);
 assert.equal(context.dashboardFrontMatchesFlag([firstSector, secondSector], 'shift', shiftC), false);
 assert.equal(context.dashboardUpdatedInShift(secondSector, { ...shiftB, date: '2026-10-19' }), false);
-assert.match(context.dashboardSectorRow(firstSector, 'UMIDO', shiftB), /Pendente neste turno/);
-assert.doesNotMatch(context.dashboardSectorRow(secondSector, 'UMIDO', shiftB), /Pendente neste turno/);
+const pendingTile = context.dashboardFrontTile([firstSector, secondSector], shiftB);
+assert.equal((pendingTile.match(/class="pdash-front-update"/g) || []).length, 1);
+assert.match(pendingTile, /pdash-front-card-footer[\s\S]*<span class="pdash-front-update">Atualizado em 18\/10 às 07:20<\/span>[\s\S]*pdash-front-card-actions[\s\S]*data-panel-card-edit[\s\S]*data-panel-card-update/);
+assert.match(context.dashboardFrontTile([secondSector], shiftB), /class="pdash-front-update is-current"/);
+const laterSector = { ...secondSector, entry: { ...secondSector.entry, updated_at: Date.parse('2026-12-15T22:32:00Z') / 1000 } };
+assert.match(context.dashboardFrontTile([laterSector, firstSector], shiftB), /Atualizado em 15\/12 às 19:32/);
+assert.match(context.dashboardFrontTile([{ ...firstSector, entry: null }], shiftB), /Sem registro de atualização/);
 
 const schedulingForm = { elements: { kind: { value: 'day_off' }, responsible_name: {}, relief_name: {}, relief_whatsapp: {} } };
 context.updateProductionResponsibilityFields(schedulingForm);

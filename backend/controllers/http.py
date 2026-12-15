@@ -7,7 +7,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from ..config import MAX_BODY_BYTES
-from ..services.excel_reports import MAX_EXCEL_UPLOAD_BYTES
 from ..views.templates import render_template
 
 # Fonte do sistema (Inter, WOFF2): versões antigas do Python não conhecem o tipo.
@@ -49,7 +48,7 @@ def _cookies(environ):
     return cookies
 
 
-def _multipart_file(environ, field_name="file", max_file_bytes=MAX_EXCEL_UPLOAD_BYTES):
+def _multipart_file(environ, field_name="file", *, max_file_bytes):
     content_type = environ.get("CONTENT_TYPE", "")
     if "multipart/form-data" not in content_type:
         raise ValueError("Envie a planilha usando multipart/form-data.")

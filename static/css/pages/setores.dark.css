@@ -19,5 +19,4 @@
 .sector-base-action.danger { color: #d0626a; border-color: #454545; background: #2a2a2a; }
 .sector-base-action.danger:hover { background: #2d2122; border-color: #524649; }
 .sector-base-pagination { color: #999999; }
-.sector-base-page-button:hover:not(:disabled) { border-color: #505b5e; }
 .sector-base-empty { color: #999999; }

@@ -11,7 +11,7 @@
 
 .sector-base-hint[hidden] { display: none !important; }
 
-.sector-base-page { height: 100dvh; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
+.sector-base-page { display: flex; flex-direction: column; gap: 16px; }
 
 .sector-base-header-note {
   max-width: 720px;
@@ -22,11 +22,8 @@
 }
 
 .sector-base-content {
-  min-height: 0;
-  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   padding: 0;
   background: transparent;
 }
@@ -132,17 +129,6 @@
   gap: 12px;
 }
 
-.sector-base-text-button {
-  border: 0;
-  border-bottom: 1px solid transparent;
-  background: transparent;
-  color: var(--green);
-  font-size: 10px;
-  font-weight: 800;
-}
-
-.sector-base-text-button:hover { border-bottom-color: var(--green); }
-
 .sector-base-manual-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -155,7 +141,16 @@
 
 .sector-base-manual-form .field + .field { margin-top: 0; }
 
-.sector-base-manual-form .modal-button { min-height: 38px; white-space: nowrap; }
+.sector-base-manual-form .field { gap: 4px; }
+
+.sector-base-manual-form input {
+  height: var(--compact-control-height);
+  font-size: var(--control-font-size);
+}
+
+.sector-base-manual-form input::placeholder { color: var(--muted); }
+
+.sector-base-manual-form .modal-button { white-space: nowrap; }
 
 .sector-base-list-toolbar {
   margin: 16px 0 10px;
@@ -195,17 +190,12 @@
 .sector-base-toolbar-side { display: flex; align-items: center; gap: 14px; }
 
 .sector-base-purge-button {
-  min-height: 34px;
-  padding: 0 12px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   border: 1px solid #efc6ca;
-  border-radius: var(--control-radius);
   background: #fff;
   color: #a63c47;
-  font-size: 11px;
-  font-weight: 800;
   white-space: nowrap;
   transition: background-color .15s ease, border-color .15s ease;
 }
@@ -217,9 +207,7 @@
 .sector-base-count-wrap span { font-size: 10px; }
 
 .sector-base-table-wrap {
-  min-height: 0;
-  flex: 1 1 auto;
-  overflow: auto;
+  overflow-x: auto;
   border: 1px solid var(--data-border);
   border-radius: var(--data-radius);
   background: var(--data-surface);
@@ -233,9 +221,6 @@
 }
 
 .sector-base-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   padding: 9px 10px;
   font-size: 9px;
   font-weight: 850;
@@ -317,19 +302,6 @@
 
 .sector-base-pagination-actions { display: flex; align-items: center; gap: 7px; }
 
-.sector-base-page-button {
-  min-height: var(--compact-control-height);
-  padding: 0 12px;
-  border: 1px solid var(--control-border);
-  border-radius: var(--control-radius);
-  background: var(--control-surface);
-  color: var(--control-text);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.sector-base-page-button:hover:not(:disabled) { background: var(--control-hover); border-color: #98adb3; }
-
 .sector-base-page-button:disabled { opacity: .42; cursor: default; }
 
 .sector-base-empty {
@@ -351,15 +323,7 @@
 .sector-base-manual-form .modal-button { grid-column: 1 / -1; width: 100%; }
 }
 
-@media (max-width: 760px) {
-  .sector-base-page { height: auto; min-height: 0; }
-  .sector-base-content { flex: none; overflow: visible; }
-  .sector-base-table-wrap { flex: none; max-height: 50dvh; }
-}
-
 @media (max-width: 680px) {
-.sector-base-content { -webkit-overflow-scrolling: touch; }
-
 .sector-base-import-form { grid-template-columns: 1fr; }
 
 .sector-base-import-form .modal-button { width: 100%; }
@@ -374,8 +338,6 @@
 .sector-base-search-field { width: 100%; }
 
 .sector-base-count-wrap { justify-content: flex-end; }
-
-.sector-base-table-wrap { max-height: 46dvh; }
 
 .sector-base-pagination { align-items: stretch; flex-direction: column; }
 
@@ -415,7 +377,6 @@
 .sector-base-import-form .modal-button {
   width: auto;
   min-width: 118px;
-  min-height: 38px;
 }
 
 .sector-base-file-field { gap: 3px; }
@@ -440,7 +401,6 @@
 
 .sector-base-manual-form .modal-button {
   min-width: 104px;
-  min-height: 38px;
 }
 
 .sector-base-list-toolbar { margin: 10px 0 8px; }
@@ -507,6 +467,5 @@
 }
 
 @media print {
-  .sector-base-page { height: auto; }
-  .sector-base-content, .sector-base-table-wrap { overflow: visible; }
+  .sector-base-table-wrap { overflow: visible; }
 }

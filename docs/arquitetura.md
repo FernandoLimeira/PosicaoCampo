@@ -41,7 +41,6 @@ storage / security / constants
 | `routes/production_rain.py` | `/api/production-rain*` (Chuva da Produção Agrícola, por unidade liberada) |
 | `routes/sectors.py` | `/api/sector-base*` |
 | `routes/returns.py` | `/api/return-analysis/*` (layouts, solo úmido, análise, PPTX) |
-| `routes/reports.py` | `/api/reports/excel/analyze` |
 | `routes/pages.py` | `/sem-acesso`, páginas HTML, estáticos (`/css/`, `/js/`, `/assets/`, inclusive subpastas) e o 404 final |
 
 Ordem de avaliação de uma requisição:
@@ -88,7 +87,6 @@ compatibilidade com scripts e testes.
 | Módulo | Responsabilidade |
 |---|---|
 | `xlsx_reader.py` | leitura XLSX compartilhada, em streaming, com limites por chamador e erro amigável para arquivo corrompido |
-| `excel_reports.py` | relatório de produtividade (CSV/XLSX) |
 | `sector_base_import.py` | leitura da planilha da base de setores |
 | `return_analysis.py` | análise de retornos (XLSX/XLS) |
 | `soil_wet_import.py` | leitura dos apontamentos de solo úmido |
@@ -165,6 +163,6 @@ Excel do SELECT ──► services/weighing_import ──► models/weighings.im
 
 - `backend/app.py`, `backend/database.py` e `backend/security.py` continuam
   como caminhos de importação estáveis.
-- Os antigos atalhos `backend/excel_reports.py`, `backend/return_analysis.py`
+- Os antigos atalhos `backend/return_analysis.py`
   e `backend/sector_base_import.py` foram removidos (não eram importados);
   use `backend.services.<módulo>`.

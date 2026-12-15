@@ -4,8 +4,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const emissionReports = ['emission_position', 'emission_sacarose', 'emission_production', 'emission_field_rain', 'emission_production_rain'];
-const moduleKeys = ['dashboard','emission','sacarose','reports','returns','sectors','history','users','production_fronts', ...emissionReports];
-const readOnlyModules = ['emission','reports','history','production_fronts', ...emissionReports];
+const moduleKeys = ['dashboard','emission','sacarose','returns','sectors','history','users','production_fronts', ...emissionReports];
+const readOnlyModules = ['emission','history','production_fronts', ...emissionReports];
 
 function context(role = 'admin') {
   const elements = new Map();

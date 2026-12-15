@@ -51,7 +51,7 @@ from .http import (  # noqa: F401
     _same_origin_request,
 )
 from .routes import auth as auth_routes
-from .routes import field, field_rain, pages, production, production_rain, reports, returns, sacarose, sectors, users
+from .routes import field, field_rain, pages, production, production_rain, returns, sacarose, sectors, users
 from .routes.pages import PAGE_ROUTES, PUBLIC_STATIC_FILES, STATIC_ROOTS  # noqa: F401
 from .routes.returns import _analyze_return_request  # noqa: F401
 
@@ -66,7 +66,6 @@ ROUTE_HANDLERS = (
     production_rain.handle,
     sectors.handle,
     returns.handle,
-    reports.handle,
 )
 
 
@@ -91,7 +90,9 @@ def _database_busy(exc: sqlite3.OperationalError) -> bool:
 
 
 def _handle(environ, start_response):
-    req = Request(environ, start_response, user=_session_user(environ))
+    req = Request(environ, start_response)
+    static_request = req.method == "GET" and req.path.lstrip("/").partition("/")[0] in STATIC_ROOTS
+    req.user = _session_user(environ, include_access=not static_request)
 
     if req.method in {"POST", "PUT", "PATCH", "DELETE"} and not _same_origin_request(environ):
         return req.error(HTTPStatus.FORBIDDEN, "Origem da requisição não permitida.")
@@ -105,6 +106,9 @@ def _handle(environ, start_response):
             return req.error(HTTPStatus.FORBIDDEN, "Defina sua nova senha antes de acessar o sistema.")
         if not (req.method == "GET" and tuple(req.path.strip("/").split("/")) in PUBLIC_STATIC_FILES):
             return _redirect(start_response, PASSWORD_CHANGE_PATH)
+        return pages.handle(req)
+
+    if static_request:
         return pages.handle(req)
 
     required = required_permission(req.path, req.method)

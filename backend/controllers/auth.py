@@ -72,12 +72,14 @@ def _clear_login_failures(environ, username):
         _login_failures.pop(_client_key(environ, username), None)
 
 
-def _session_user(environ):
+def _session_user(environ, *, include_access=True):
     user = get_user_by_session(_cookies(environ).get(SESSION_COOKIE))
     if not user:
         return None
     if user["require_password_change"]:
         user["home_path"] = PASSWORD_CHANGE_PATH
+        return user
+    if not include_access:
         return user
     try:
         user["module_access"] = get_module_access(int(user["id"]))

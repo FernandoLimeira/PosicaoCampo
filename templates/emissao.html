@@ -26,9 +26,9 @@
     <section class="emission-row" aria-labelledby="emission-position-title">
       <h2 id="emission-position-title">Posições</h2>
       <div class="emission-actions">
-        {% if can_position %}{{ emission_action('emit-global-position', 'position-emission-status', 'Emitir Posição de Campo', 'position') }}{% endif %}
-        {% if can_sacarose %}{{ emission_action('emit-global-sacarose', 'sacarose-emission-status', 'Emitir Sacarose', 'sacarose') }}{% endif %}
-        {% if can_production %}{{ emission_action('emit-global-production', 'production-emission-status', 'Emitir Produção Agrícola', 'production') }}{% endif %}
+        {% if can_position %}{{ emission_action('emit-global-position', 'position-emission-status', 'Posição de Campo CTT', 'position') }}{% endif %}
+        {% if can_sacarose %}{{ emission_action('emit-global-sacarose', 'sacarose-emission-status', 'Sacarose', 'sacarose') }}{% endif %}
+        {% if can_production %}{{ emission_action('emit-global-production', 'production-emission-status', 'Posição de Campo Produção', 'production') }}{% endif %}
       </div>
     </section>
     {% endif %}
@@ -37,8 +37,8 @@
     <section class="emission-row" aria-labelledby="emission-rain-title">
       <h2 id="emission-rain-title">Chuva</h2>
       <div class="emission-actions">
-        {% if can_rain_production %}{{ emission_action('emit-global-production-rain', 'production-rain-emission-status', 'Emitir Chuva Produção', 'production-rain') }}{% endif %}
-        {% if can_rain_ctt %}{{ emission_action('emit-global-rain', 'rain-emission-status', 'Emitir Chuva CTT', 'field-rain') }}{% endif %}
+        {% if can_rain_production %}{{ emission_action('emit-global-production-rain', 'production-rain-emission-status', 'Chuva Produção', 'production-rain') }}{% endif %}
+        {% if can_rain_ctt %}{{ emission_action('emit-global-rain', 'rain-emission-status', 'Chuva CTT', 'field-rain') }}{% endif %}
       </div>
     </section>
     {% endif %}

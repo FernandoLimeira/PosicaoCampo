@@ -16,8 +16,8 @@ o layout duplicado.
 
 A separação é adequada porque são áreas com formulários, estado e tarefas
 independentes. O painel e seus diálogos de edição/exportação continuam juntos,
-pois esses diálogos fazem parte da mesma operação. Da mesma forma, o detalhe
-de produtividade fica em Relatórios e o editor de layouts fica em Retornos.
+pois esses diálogos fazem parte da mesma operação. O editor de layouts fica
+na página de Análise de mudanças de área.
 Não é necessário transformar cada diálogo em uma página.
 
 ## Layout centralizado
@@ -34,8 +34,8 @@ Para alterar cores, fonte, dimensões do menu, componentes e responsividade
 globais, edite `static/css/base.css`. Não é necessário colocar CSS inline
 dentro do HTML para centralizar o design.
 
-Botões de ação e links com aparência de botão (`modal-button` e
-`excel-page-back`) compartilham a centralização horizontal e vertical em
+Botões de ação e links com aparência de botão (`modal-button`)
+compartilham a centralização horizontal e vertical em
 `base.css`. O alinhamento à esquerda dos itens da navegação lateral é preservado.
 
 O núcleo JavaScript (`static/js/core/`) concentra sessão, requisições HTTP,
@@ -55,17 +55,14 @@ A organização das pastas está descrita em "Organização de `static/js` e
 | `/ctt/chuva`, `/producao/chuva` | `chuva.html` | `chuva.css` | `chuva/` + `core/field-rain.js` |
 | `/producao` | `producao.html` | `producao.css` | `producao/` |
 | `/setores` | `setores.html` | `setores.css` | `setores/` |
-| `/relatorios` | `relatorios.html` | `reports-common.css`, `relatorios.css` | `relatorios/` |
 | `/retornos` | `retornos.html` | `reports-common.css`, `retornos.css` | `retornos/` |
 | `/historico` | `historico.html` | `historico.css` | `historico/` |
 | `/usuarios` | `usuarios.html` | `usuarios.css` | `usuarios/` |
 | `/usuarios/cadastro` | `usuario_cadastro.html` | `usuarios.css` | `usuarios/` |
 | `/login` | `login.html` | `auth.css` (em `static/css/`) | `login.js` (na raiz de `static/js/`) |
 
-Relatórios e Retornos também compartilham `reports-common.css`, que contém
-seus componentes visuais reutilizados. Nenhum dos dois importa o CSS
-exclusivo do outro. O antigo agregador `style.css` foi removido: nenhum
-template o carregava.
+Análise de mudanças de área usa `reports-common.css` para seus componentes de
+planilha e `retornos.css` para os estilos próprios da página.
 
 Essa é uma aplicação de múltiplas páginas: navegar entre módulos faz uma
 requisição de documento HTML, sem o antigo alternador de telas escondidas.
@@ -74,14 +71,9 @@ não são persistidos automaticamente ao sair de sua página.
 
 ## Relatórios e unidade
 
-O grupo **Relatórios** contém Posição de Campo, Sacarose, Acontecimentos de
-produtividade por frota e operador e Análise de mudanças de área. Cadastro
-de setores, Histórico, Usuários (somente administrador) e Emitir posição
-global ficam fora desse grupo. Relatórios inicia sempre fechado e abre um
-submenu flutuante à direita ao clicar. Não tem botão X: fecha no segundo
-clique em Relatórios, ao clicar fora ou pressionar Escape. Não expande os itens da barra
-lateral. Em telas sem espaço à direita, o submenu é ajustado para permanecer
-dentro da tela. As URLs existentes foram preservadas.
+O grupo **Relatório** reúne as abas Emissão Global e Análise de mudanças de
+área no cabeçalho. O link do menu lateral abre a primeira aba disponível para
+a conta.
 
 Usuários também abre um submenu à direita, fechado por padrão, com
 **Cadastrar usuário** e **Usuários cadastrados**. A primeira opção abre
@@ -128,12 +120,6 @@ sistema abre a unidade base cadastrada; abrir a página inicial sem unidade
 explícita também começa nela (inclusive com sessão lembrada). Links internos
 mantêm a unidade escolhida e as quatro opções continuam disponíveis.
 
-O relatório de produtividade filtra indicadores, frotas, operadores e linha
-do tempo pela unidade do arquivo (sigla ou nome). Registros sem unidade ou
-sem correspondência não são atribuídos automaticamente à unidade selecionada.
-O processamento não soma agrupamentos de unidades diferentes, e a regra de
-equipe (dois dias na mesma frente e semana) considera a unidade também.
-
 Posição de Campo emite um PNG HD somente da unidade selecionada, buscando
 sua posição salva no servidor. Sacarose emite um PNG HD da unidade do
 formulário, incluindo seu rascunho e respeitando **Não exibir**. A emissão
@@ -153,13 +139,13 @@ arquivos em contextos `node:vm`, na mesma ordem.
 
 ```text
 static/
-├── assets/                       imagens (login-field-sunrise-v1.png é público)
+├── assets/                       imagens (login-field-sunrise-v1.webp é público)
 ├── css/
 │   ├── base.css                  layout, menu e componentes globais (público)
 │   ├── auth.css                  tela de login (público)
 │   └── pages/                    um arquivo por página
 │       ├── dashboard.css, emissao.css, historico.css, producao.css
-│       ├── reports-common.css, relatorios.css, retornos.css
+│       ├── reports-common.css, retornos.css
 │       └── sacarose.css, setores.css, usuarios.css
 └── js/
     ├── login.js                  tela de login (público, fica na raiz)
@@ -183,7 +169,7 @@ static/
     │   ├── sacarose-export.js    imagem da Sacarose
     ├── producao/                 production-consolidation.js, production-config.js,
     │                             producao.js, service-orders.js, production-sheet.js, production-dashboard.js, production-catalog.js, production-queries.js, production-export.js
-    └── sacarose/, setores/, relatorios/, retornos/, historico/, usuarios/, emissao/
+    └── sacarose/, setores/, retornos/, historico/, usuarios/, emissao/
 ```
 
 `/css/base.css`, `/css/auth.css`, `/js/login.js` e as imagens públicas do
@@ -204,7 +190,6 @@ Subpastas funcionam em `/css/`, `/js/` e `/assets/`, e a versão dos assets
 | `/producao` | `producao/production-consolidation.js`, `producao/production-config.js`, `producao/producao.js`, `producao/service-orders.js`, `producao/production-sheet.js`, `producao/production-dashboard.js`, `producao/production-catalog.js`, `producao/production-queries.js` |
 | `/emitir-posicao-global` | `core/field-fronts.js`, `core/field-indicators.js`, `reports-export/shared-drawing.js`, `reports-export/field-report-data.js`, `reports-export/global-report.js`, `reports-export/sacarose-export.js`, `producao/production-consolidation.js`¹, `producao/production-export.js`¹, `emissao/emissao.js` |
 | `/setores` | `core/sector-base.js`, `setores/setores.js` |
-| `/relatorios` | `relatorios/relatorios.js` |
 | `/retornos` | `retornos/return-analysis.js` |
 | `/entrega-ctt/consultas` | `entrega/entrega.js` |
 | `/historico` | `historico/historico.js` |

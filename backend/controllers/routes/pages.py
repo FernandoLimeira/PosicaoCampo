@@ -22,7 +22,6 @@ PAGE_ROUTES = {
     "/producao/cadastros": ("producao.html", "production_catalog"),
     "/producao/fertirrigacao": ("producao.html", "production_fert"),
     "/setores": ("setores.html", "sectors"),
-    "/relatorios": ("relatorios.html", "reports"),
     "/retornos": ("retornos.html", "returns"),
     "/historico": ("historico.html", "history"),
     "/usuarios": ("usuarios.html", "users"),
@@ -34,7 +33,7 @@ PUBLIC_STATIC_FILES = {
     ("css", "auth.dark.css"),
     ("js", "login.js"),
     ("assets", "cornfield.svg"),
-    ("assets", "login-field-sunrise-v1.png"),
+    ("assets", "login-field-sunrise-v1.webp"),
     ("assets", "inter-variable-latin.woff2"),
 }
 PRODUCTION_PAGE_AREAS = {page: area for area, page, *_ in PRODUCTION_PAGES}

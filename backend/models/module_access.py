@@ -13,7 +13,6 @@ from .storage import auth_connection
 # As chaves existentes são mantidas para preservar as permissões já gravadas.
 # A apresentação em sete áreas é independente das chaves persistidas na API.
 MODULES = (
-    {"key": "reports", "name": "Produtividade", "description": "Análise de produtividade por frota e operador.", "edit": False, "group": "Relatório"},
     {"key": "returns", "name": "Mudanças de área", "description": "Analisar retornos, importar dados e editar layouts.", "edit": True, "group": "Relatório"},
     {"key": "dashboard", "name": "Posição de Campo", "description": "Consultar posições e editar apontamentos de campo.", "edit": True, "group": "CTT"},
     {"key": "equipment", "name": "Equipamentos", "description": "Acesso próprio às frotas, situações e transferências do CTT. A consulta também está disponível pela Posição de Campo.", "edit": True, "group": "CTT"},
@@ -61,7 +60,7 @@ MODULE_EDIT_DEPENDENCIES = {"sectors_purge": "sectors", "equipment_delete": "equ
 # vale o acesso legado (ver e editar, exceto Usuários); é gravado de forma
 # explícita por materialize_legacy_module_access. Qualquer módulo novo começa
 # negado até ser liberado na tela de Usuários.
-LEGACY_MODULE_KEYS = ("reports", "returns", "dashboard", "sacarose", "emission", "sectors", "history", "users")
+LEGACY_MODULE_KEYS = ("returns", "dashboard", "sacarose", "emission", "sectors", "history", "users")
 
 
 def legacy_module_access() -> dict[str, dict[str, bool]]:
@@ -87,7 +86,7 @@ def materialize_legacy_module_access(conn) -> None:
 MODULE_ROUTES = (
     ("dashboard", "/"), ("equipment", "/ctt/equipamentos"), ("sacarose", "/sacarose"),
     ("field_rain", "/ctt/chuva"),
-    ("reports", "/relatorios"), ("returns", "/retornos"),
+    ("returns", "/retornos"),
     ("sectors", "/setores"), ("history", "/historico"),
     ("users", "/usuarios"), ("emission", "/emitir-posicao-global"),
 )
@@ -358,8 +357,6 @@ def required_permission(path: str, method: str):
             return (("returns",), "edit")
         if path in {"/api/return-analysis/analyze", "/api/return-analysis/presentation"} and method == "POST":
             return (("returns",), "view")
-    if path == "/api/reports/excel/analyze" and method == "POST":
-        return (("reports",), "view")
     if path == "/api/history" and method == "GET":
         return (("history",), "view")
     return None

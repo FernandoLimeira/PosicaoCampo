@@ -262,11 +262,6 @@ async function main() {
   assert.match(refresh.elements.get('#units-grid').innerHTML, /FT 99|Observação atual/);
   assert.equal(refresh.elements.get('#open-data-modal').hidden, false);
 
-  loadScripts(ctx, pageScripts('/relatorios'));
-  const report = { performance_rows: [{ unit: 'PPT', front: '1' }, { unit: 'NRD', front: '1' }, { unit: '' }], timeline: [{ unit: 'PPT' }, { unit: 'NRD' }] };
-  assert.equal(ctx.filterExcelPerformanceRows(report, { unit: 'PPT' }).length, 1);
-  assert.equal(ctx.filterExcelTimeline(report, { unit: 'NRD' }).length, 1);
-
   // Exports run without app.js: no dashboard globals or editor dependencies.
   const standalone = context().ctx;
   const drawn = [];

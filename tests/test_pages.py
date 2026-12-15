@@ -102,7 +102,7 @@ class PageTests(unittest.TestCase):
         return response["headers"]["Set-Cookie"].split(";", 1)[0]
 
     def test_pages_require_a_session(self):
-        for path in ("/", "/sacarose", "/producao", "/setores", "/relatorios", "/retornos", "/historico", "/usuarios", "/usuarios/cadastro", "/emitir-posicao-global"):
+        for path in ("/", "/sacarose", "/producao", "/setores", "/retornos", "/historico", "/usuarios", "/usuarios/cadastro", "/emitir-posicao-global"):
             with self.subTest(path=path):
                 response = self.request(path)
                 self.assertEqual(response["status"], 302)
@@ -434,14 +434,14 @@ class PageTests(unittest.TestCase):
             self.assertIn(f'id="{identifier}"', page)
 
     def test_pages_share_layout_and_assets_exist(self):
-        for path in ("/", "/sacarose", "/producao", "/setores", "/relatorios", "/retornos", "/historico", "/usuarios", "/emitir-posicao-global"):
+        for path in ("/", "/sacarose", "/producao", "/setores", "/retornos", "/historico", "/usuarios", "/emitir-posicao-global"):
             with self.subTest(path=path):
                 response = self.request(path, role="admin")
                 self.assertEqual(response["status"], 200)
                 self.assertEqual(response["headers"]["Cache-Control"], "no-store")
                 self.assertIn('aria-label="Navegação principal"', response["body"])
                 header_open = '<nav class="section-header"'
-                if path in ("/", "/sacarose", "/producao", "/relatorios", "/retornos", "/emitir-posicao-global"):
+                if path in ("/", "/sacarose", "/producao", "/retornos", "/emitir-posicao-global"):
                     before_header, header_and_content = response["body"].split(header_open, 1)
                     header, content = header_and_content.split("</nav>", 1)
                     self.assertEqual(header.count('aria-current="page"'), 1)
@@ -492,12 +492,11 @@ class PageTests(unittest.TestCase):
 
     def test_each_page_only_loads_its_module(self):
         for path, required, excluded in (
-            ("/", 'id="operation-form"', 'id="excel-report-form"'),
+            ("/", 'id="operation-form"', 'id="return-analysis-form"'),
             ("/setores", 'id="sector-base-import-form"', 'id="operation-form"'),
             ("/historico", 'id="history-list"', 'id="sector-base-list"'),
             ("/usuarios", 'id="users-list"', 'id="sector-base-list"'),
-            ("/relatorios", 'id="excel-report-form"', 'id="return-analysis-form"'),
-            ("/retornos", 'id="return-analysis-form"', 'id="excel-report-form"'),
+            ("/retornos", 'id="return-analysis-form"', 'id="operation-form"'),
             ("/sacarose", 'id="sacarose-form"', 'id="operation-form"'),
             ("/producao", 'id="production-entry-form"', 'id="sacarose-form"'),
         ):
@@ -507,11 +506,16 @@ class PageTests(unittest.TestCase):
                 self.assertNotIn(excluded, html)
 
     def test_management_pages_use_standard_page_layout(self):
-        for path in ('/historico', '/setores', '/usuarios'):
+        settings_paths = ['/setores', '/historico', '/usuarios']
+        for path in settings_paths:
             with self.subTest(path=path):
                 html = self.request(path, role='admin')['body']
                 self.assertIn('class="module-standard-page ', html)
-                self.assertIn('class="section-header section-header--standalone"', html)
+                sidebar = html.split('aria-label="Navegação principal"', 1)[1].split('</nav>', 1)[0]
+                self.assertRegex(sidebar, r'id="settings-link" class="nav-link is-active" href="/setores"')
+                header = html.split('<nav class="section-header" aria-label="Ajustes">', 1)[1].split('</nav>', 1)[0]
+                self.assertEqual(re.findall(r'href="([^"]+)"', header), settings_paths)
+                self.assertIn(f'href="{path}" aria-current="page" id="section-header-label"', header)
                 self.assertNotIn('module-page-card', html)
         history = self.request('/historico', role='admin')['body']
         self.assertIn('id="history-pagination"', history)
@@ -528,7 +532,7 @@ class PageTests(unittest.TestCase):
 
     def test_action_buttons_share_centered_layout(self):
         css = (config.STATIC_DIR / "css/base.css").read_text(encoding="utf-8")
-        selector = ':where(button:not(.nav-link):not(.nav-logout):not(.report-unit-button), .modal-button, .excel-page-back)'
+        selector = ':where(button:not(.nav-link):not(.nav-logout):not(.report-unit-button), .modal-button)'
         declarations = re.search(re.escape(selector) + r'\s*\{([^}]+)\}', css)
         self.assertIsNotNone(declarations)
         for declaration in ('display: inline-flex;', 'align-items: center;', 'justify-content: center;', 'text-align: center;'):
@@ -584,7 +588,6 @@ class PageTests(unittest.TestCase):
                 "producao/production-status-groups.js", "producao/production-consolidation.js",
                 "producao/production-export.js", "emissao/emissao.js"],
             "/setores": core + ["core/sector-base.js", "setores/setores.js"],
-            "/relatorios": core + ["relatorios/relatorios.js"],
             "/retornos": core + ["retornos/return-analysis.js"],
             "/historico": core + ["historico/historico.js"],
             "/usuarios": core + ["usuarios/usuarios.js"],
@@ -684,7 +687,7 @@ class PageTests(unittest.TestCase):
     def test_users_page_denies_non_admin_direct_access(self):
         self.assertEqual(self.request("/usuarios", role="member")["status"], 403)
         self.assertEqual(self.request("/usuarios/cadastro", role="member")["status"], 403)
-        for path in ("/", "/sacarose", "/setores", "/relatorios", "/retornos", "/historico"):
+        for path in ("/", "/sacarose", "/setores", "/retornos", "/historico"):
             html = self.request(path, role="member")["body"]
             self.assertNotIn('href="/usuarios"', html)
             self.assertNotIn('href="/usuarios/cadastro"', html)
@@ -756,8 +759,9 @@ class PageTests(unittest.TestCase):
                 cookie = self.complete_password_change(cookie)
             html = self.request('/', cookie=cookie)['body']
             self.assertIn('data-user-base-unit="RBR"', html)
-            self.assertEqual('href="/usuarios"' in html, role == 'admin')
-            for page in ('/', '/sacarose', '/relatorios', '/retornos', '/emitir-posicao-global'):
+            settings = self.request('/setores', cookie=cookie)['body']
+            self.assertEqual('href="/usuarios"' in settings, role == 'admin')
+            for page in ('/', '/sacarose', '/retornos', '/emitir-posicao-global'):
                 self.assertEqual(self.request(page, cookie=cookie)['status'], 200)
             data = json.loads(self.request('/api/units', cookie=cookie)['body'])
             self.assertEqual({unit['code'] for unit in data['units']}, {'PPT','NRD','RBR','PST'})
@@ -835,7 +839,7 @@ class PageTests(unittest.TestCase):
         self.assertFalse(next(u for u in self.db.list_users(inactive['id']) if u['id']==inactive['id'])['is_active'])
 
     def test_navigation_reports_unit_filter_and_footer(self):
-        for path in ("/", "/sacarose", "/relatorios", "/retornos", "/setores", "/emitir-posicao-global"):
+        for path in ("/", "/sacarose", "/retornos", "/setores", "/emitir-posicao-global"):
             html = self.request(path, role="member")["body"]
             parser = PageParser()
             parser.feed(html)
@@ -850,7 +854,9 @@ class PageTests(unittest.TestCase):
             for element_id in ('greeting', 'today', 'current-time', 'logout-button'):
                 self.assertIn(f'id="{element_id}"', footer)
             self.assertIn('class="menu-icon"', footer)
-            self.assertIn('</svg><span>Cadastro de Setores</span>', html)
+            self.assertIn('</svg><span>Ajustes</span>', sidebar)
+            for label in ('Cadastro de Setores', 'Histórico', 'Usuários'):
+                self.assertNotIn(f'<span>{label}</span>', sidebar)
             self.assertIn('</svg><span>Sair</span>', footer)
             self.assertNotIn('<select id="report-unit"', html)
             self.assertEqual(re.findall(r'data-report-unit="([A-Z]+)"', html), ['PPT', 'NRD', 'RBR', 'PST'])
@@ -859,12 +865,11 @@ class PageTests(unittest.TestCase):
             self.assertNotIn('id="reports-flyout"', html)
             self.assertNotIn("COA · COCAL · SAFRA 2026", html)
             self.assertNotIn("Segurança · Qualidade · Pessoas · Resultados", html)
-            self.assertIn("Cadastro de Setores", html)
             self.assertNotIn('>Emissão Global</span>', sidebar)
-            if path in ('/relatorios', '/retornos', '/emitir-posicao-global'):
+            if path in ('/retornos', '/emitir-posicao-global'):
                 header = html.split('<nav class="section-header"', 1)[1].split('</nav>', 1)[0]
-                self.assertEqual(re.findall(r'href="([^"]+)"', header), ['/emitir-posicao-global', '/relatorios', '/retornos'])
-                for label in ('Produtividade por frota e operador', 'Análise de mudanças de área', 'Emissão Global'):
+                self.assertEqual(re.findall(r'href="([^"]+)"', header), ['/emitir-posicao-global', '/retornos'])
+                for label in ('Análise de mudanças de área', 'Emissão Global'):
                     self.assertIn(f'>{label}</a>', header)
                 self.assertIn(f'href="{path}" data-unit-context aria-current="page"', header)
             self.assertRegex(sidebar, r'id="ctt-link"[^>]*href="/"')
@@ -955,7 +960,7 @@ class PageTests(unittest.TestCase):
         self.assertIn('Use seu usuário e senha', response["body"])
         self.assertIn('class="auth-leaf-mark"', response["body"])
         self.assertIn('class="auth-input-icon"', response["body"])
-        self.assertIn('/assets/login-field-sunrise-v1.png', response["body"])
+        self.assertIn('/assets/login-field-sunrise-v1.webp', response["body"])
         self.assertNotIn('aria-label="Navegação principal"', response["body"])
         self.assertIn('id="remember-me"', response["body"])
         self.assertIn('id="toggle-password"', response["body"])
@@ -965,9 +970,10 @@ class PageTests(unittest.TestCase):
         parser.feed(response["body"])
         for asset in parser.assets:
             self.assertEqual(self.request(asset)["status"], 200, asset)
-        photo = self.request("/assets/login-field-sunrise-v1.png")
-        self.assertEqual(photo["headers"]["Content-Type"], "image/png")
-        self.assertTrue(photo["body"].startswith(b"\x89PNG\r\n\x1a\n"))
+        photo = self.request("/assets/login-field-sunrise-v1.webp")
+        self.assertEqual(photo["headers"]["Content-Type"], "image/webp")
+        self.assertEqual(photo["body"][:4], b"RIFF")
+        self.assertEqual(photo["body"][8:12], b"WEBP")
 
     def login(self, *, remember_me=False, cookie=None, overrides=None):
         response = self.request("/api/auth/login", method="POST", body={
@@ -1116,7 +1122,12 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.request("/api/production/operations/99999999999999999999999", role="admin",
                                       method="DELETE")["status"], 400)
         # JS/CSS com ?v= ficam em cache longo; sem versão, continuam sem cache.
-        versioned = self.request("/js/core/format.js", role="admin", overrides={"QUERY_STRING": "v=abc"})
+        with patch("backend.controllers.auth.get_module_access") as modules, \
+                patch("backend.controllers.auth.get_production_user_access") as production_access:
+            versioned = self.request("/js/core/format.js", role="admin", overrides={"QUERY_STRING": "v=abc"})
+            modules.assert_not_called()
+            production_access.assert_not_called()
+        self.assertEqual(versioned["status"], 200)
         self.assertEqual(versioned["headers"]["Cache-Control"], "public, max-age=31536000, immutable")
         self.assertEqual(self.request("/js/core/format.js", role="admin")["headers"]["Cache-Control"], "no-store")
         # Compressão gzip quando o navegador aceita.
@@ -1200,7 +1211,9 @@ class PageTests(unittest.TestCase):
             'name':'OnlyReadSacarose', 'password':'Test-password-42'
         })
         cookie = self.complete_password_change(login['headers']['Set-Cookie'].split(';', 1)[0])
-        self.assertEqual(self.request('/sacarose', cookie=cookie)['status'], 200)
+        page = self.request('/sacarose', cookie=cookie)
+        self.assertEqual(page['status'], 200)
+        self.assertNotIn('id="settings-link"', page['body'])
         self.assertEqual(self.request('/', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/setores', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/retornos', cookie=cookie)['status'], 403)
@@ -1584,7 +1597,6 @@ class PageTests(unittest.TestCase):
         cookie = f"{config.SESSION_COOKIE}={self.db.create_session(analyst['id'])}"
         self.assertEqual(self.request('/sacarose', cookie=cookie)['status'], 200)
         self.assertEqual(self.request('/', cookie=cookie)['status'], 403)
-        self.assertEqual(self.request('/relatorios', cookie=cookie)['status'], 403)
         self.assertEqual(self.request('/retornos', cookie=cookie)['status'], 200)
         self.assertEqual(self.request('/api/sacarose', cookie=cookie)['status'], 200)
         self.assertEqual(self.request('/api/units/sync', cookie=cookie, method='POST')['status'], 403)
@@ -1596,6 +1608,7 @@ class PageTests(unittest.TestCase):
         self.assertNotIn('href="/relatorios"', nav)
         self.assertNotIn('href="/" data-unit-context', nav)
         page = self.request('/usuarios', role='admin')['body']
+        self.assertNotIn('data-module-view="reports"', page)
         for key in ('reports', 'ctt', 'production', 'emission', 'sectors', 'history', 'users'):
             self.assertEqual(page.count(f'data-permission-target="{key}"'), 2)
             self.assertEqual(page.count(f'data-permission-panel="{key}"'), 2)
@@ -1606,6 +1619,11 @@ class PageTests(unittest.TestCase):
         self.assertEqual(page.count('data-module-view="emission"'), 2)
         self.assertEqual(page.count('data-module-view="users"'), 2)
         self.assertEqual(page.count('data-module-edit="users"'), 2)
+
+    def test_removed_productivity_report_routes_return_not_found(self):
+        for method, path in (('GET', '/relatorios'), ('POST', '/api/reports/excel/analyze')):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(self.request(path, method=method, role='admin')['status'], 404)
 
     def test_delegated_users_are_limited_and_cannot_escalate(self):
         from backend.models.module_access import MODULES

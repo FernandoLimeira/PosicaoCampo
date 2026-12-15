@@ -18,14 +18,28 @@ import re
 from typing import Any
 
 from .front_identifiers import explicit_front_code, normalize_label
-from .excel_reports import (
-    MAX_EXCEL_UPLOAD_BYTES,
-    MAX_REPORT_ROWS,
-    MAX_XLSX_COLUMNS,
-    _read_xlsx_rows,
+from .xlsx_reader import (
+    XlsxLimits,
+    cell_styles,
+    corrupt_file_guard,
+    first_sheet_path,
+    open_archive,
+    read_sheet_rows,
+    shared_strings,
+    typed_cell_value,
+    validate_archive,
 )
 
-MAX_RETURN_UPLOAD_BYTES = MAX_EXCEL_UPLOAD_BYTES
+MAX_RETURN_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_REPORT_ROWS = 100000
+MAX_XLSX_COLUMNS = 256
+XLSX_LIMITS = XlsxLimits(
+    max_entry_bytes=48 * 1024 * 1024,
+    max_uncompressed_bytes=96 * 1024 * 1024,
+    max_rows=MAX_REPORT_ROWS,
+    max_columns=MAX_XLSX_COLUMNS,
+    max_shared_strings=300000,
+)
 
 HEADER_ALIASES = {
     "date": ("dia", "data", "data operacao", "data operação"),
@@ -115,6 +129,37 @@ def _parse_date(value: Any) -> date | None:
         except ValueError:
             continue
     return None
+
+
+class _WorksheetRow(list):
+    """Mantém o número original da linha, inclusive após linhas vazias."""
+
+    __slots__ = ("source_line",)
+
+    def __init__(self, values, source_line):
+        super().__init__(values)
+        self.source_line = source_line
+
+
+def _read_xlsx_rows(file_bytes: bytes):
+    archive = open_archive(file_bytes, "O arquivo enviado não é uma planilha XLSX válida.")
+    with archive, corrupt_file_guard():
+        validate_archive(archive, XLSX_LIMITS)
+        if "xl/workbook.xml" not in archive.namelist():
+            raise ValueError("Estrutura XLSX inválida ou incompleta.")
+        shared = shared_strings(archive, XLSX_LIMITS.max_shared_strings)
+        styles = cell_styles(archive)
+        sheet_path = first_sheet_path(archive)
+        if sheet_path not in archive.namelist():
+            raise ValueError("Não foi possível localizar a primeira aba da planilha.")
+        rows = []
+        for values, row_ref in read_sheet_rows(
+            archive, sheet_path, lambda cell: typed_cell_value(cell, shared, styles),
+            max_rows=MAX_REPORT_ROWS, max_columns=MAX_XLSX_COLUMNS, keep_empty_rows=False,
+        ):
+            source_line = int(row_ref if row_ref is not None else len(rows) + 1)
+            rows.append(_WorksheetRow(values, source_line))
+    return rows
 
 
 def _read_xls_rows(file_bytes: bytes):

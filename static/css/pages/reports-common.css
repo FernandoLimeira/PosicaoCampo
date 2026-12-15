@@ -1,4 +1,4 @@
-/* Componentes visuais compartilhados por Relatórios e Retornos. */
+/* Componentes de planilha usados na Análise de mudanças de área. */
 .excel-report-page {
   width: var(--content-max);
   margin: 0 auto;
@@ -13,13 +13,6 @@
   box-shadow: var(--data-shadow);
 }
 
-.excel-page-header {
-  margin-bottom: 16px;
-}
-
-.excel-page-header > div { min-width: 0; }
-
-.excel-page-kicker,
 .excel-section-heading span {
   display: block;
   margin-bottom: 4px;
@@ -29,7 +22,6 @@
   letter-spacing: .12em;
   text-transform: uppercase;
 }
-.excel-page-kicker { color: var(--green); font-size: 10px; letter-spacing: 1.1px; }
 
 .excel-section-heading p {
   margin: 7px 0 0;
@@ -37,23 +29,6 @@
   font-size: 9px;
   line-height: 1.45;
 }
-
-.excel-page-back,
-.excel-filter-reset {
-  min-height: var(--compact-control-height);
-  padding: 0 12px;
-  border: 1px solid var(--control-border);
-  border-radius: var(--control-radius);
-  background: var(--control-surface);
-  color: var(--control-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.excel-page-back:hover,
-.excel-filter-reset:hover { border-color: #98adb3; background: var(--control-hover); }
 
 .excel-upload-panel {
   display: grid;
@@ -172,10 +147,6 @@
 @media (max-width: 680px) {
 .excel-report-page { padding: 12px 10px 20px; }
 
-.excel-page-header { flex-direction: column; }
-
-.excel-page-back,
-.excel-detail-header .excel-filter-reset,
 .excel-filter-reset { width: 100%; }
 
 .excel-upload-panel { padding: 13px; gap: 13px; }

@@ -14,8 +14,6 @@
 .auth-remember { color: #dadada; }
 .auth-remember input { accent-color: #3d3d3d; }
 .auth-remember-option small { color: #999999; }
-.auth-form #submit-button { border: 1px solid rgba(48, 166, 100, 0.18); color: #ffffff; background: linear-gradient(110deg, #3d3d3d, #3d3d3d); }
-.auth-form #submit-button:hover { background: linear-gradient(110deg, #3d3d3d, #3b3b3b); }
 .auth-error { border: 1px solid #4f4345; color: #d86c7a; background: #2d2122; }
 .auth-visual { color: #ffffff; background: #3d3d3d; }
 .auth-visual::before { background: linear-gradient(180deg, transparent 38%, rgba(43, 43, 43, 0.12) 58%, rgba(12, 15, 17, .88) 100%); }

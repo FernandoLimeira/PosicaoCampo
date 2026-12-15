@@ -40,7 +40,6 @@
 .user-unit-toolbar strong { color: #c9c9c9; }
 .user-unit-toolbar p { color: #999999; }
 .user-unit-add-control select { border: 1px solid #484848; background: #2a2a2a; }
-.user-unit-add:hover:not(:disabled) { border-color: #505b5e; }
 .user-unit-heading strong { color: #cbcbcb; }
 .user-unit-heading strong span { color: #a8cfdb; }
 .user-unit-heading small { color: #999999; }

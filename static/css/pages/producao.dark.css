@@ -1,14 +1,9 @@
 /* Gerado por tools/build_dark_css.py a partir de pages/producao.css. Não edite: rode o script. */
 :root { --production-stop: #c6783c; --production-stop-soft: #27221c; --production-stop-text: #da9d6d; }
-.production-primary-button { color: #ffffff; }
 .production-row-action.is-remove { color: #d4666e; }
 .production-access-message { border: 1px solid #514d45; background: #2b281f; color: #e3c78f; }
 .production-summary-item span { color: #9c9c9c; }
 .production-summary-item strong { color: #dbdbdb; }
-.production-summary-item.is-active { border-left-color: #30a65f; }
-.production-summary-item.is-wet { border-left-color: #b59335; }
-.production-summary-item.is-waiting { border-left-color: #616161; }
-.production-summary-item.is-stopped { border-left-color: #c6783c; }
 .production-daily-actions p { color: #9c9c9c; }
 .production-table-card { background: #2a2a2a; }
 .production-table-heading { border-bottom: 1px solid #434343; }
@@ -182,8 +177,6 @@
 .production-query-head strong { color: #e0e0e0; }
 .production-query-head p { color: #999999; }
 .production-query-head small { color: #999999; }
-.production-query-copy { border: 1px solid #42474e; background: #1f242b; color: #5c8fd6; }
-.production-query-copy:hover { border-color: #3164ab; background: #1c2026; }
 .production-query-sql { border: 1px solid #454545; background: #272727; color: #d7d7d7; }
 .production-query-sql { -webkit-mask-image: linear-gradient(180deg, #2b2b2b 70%, transparent); mask-image: linear-gradient(180deg, #2b2b2b 70%, transparent); }
 .production-view-toggle { background: #2a2a2a; }
@@ -212,10 +205,8 @@
 .pdash-legend-item.is-wet i { background: #c39b38; }
 .pdash-legend-item.is-stopped i { background: #c6783c; }
 .pdash-legend-item small { color: #999999; }
-.pdash-tile { border: 1px solid #434343; border-top: 4px solid #585858; background: #2a2a2a; }
-.pdash-tile.is-active { border-top-color: #35a278; }
-.pdash-tile.is-wet { border-top-color: #c39b38; }
-.pdash-tile.is-stopped { border-top-color: #c6783c; background: #282828; }
+.pdash-tile { border: 1px solid #434343; background: #2a2a2a; }
+.pdash-tile.is-stopped { background: #282828; }
 .pdash-status { background: #222222; color: #9f9f9f; }
 .pdash-status.is-active { background: #1b2520; color: #98e5b6; }
 .pdash-status.is-wet { background: #232119; color: #e2cc8d; }

@@ -1,31 +1,7 @@
 // Cadastro de setores: listagem paginada, edição manual e importação da planilha.
 // O estado e a indexação da base ficam em core/sector-base.js.
+const SECTOR_BASE_PAGE_SIZE = 9;
 let sectorBasePage = 1;
-
-function getSectorBasePageSize() {
-  const tableWrap = document.querySelector('.sector-base-table-wrap');
-  const tableHead = document.querySelector('.sector-base-table thead');
-  if (tableWrap && tableHead) {
-    const available = tableWrap.clientHeight - tableHead.getBoundingClientRect().height - 2;
-    if (available > 0) return Math.max(1, Math.min(10, Math.floor(available / 43)));
-  }
-  const width = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 1024);
-  const height = Math.max(480, window.innerHeight || document.documentElement.clientHeight || 768);
-
-  let reservedHeight = 390;
-  let rowHeight = 43;
-
-  if (width <= 680) {
-    reservedHeight = 505;
-    rowHeight = 43;
-  } else if (width <= 980) {
-    reservedHeight = 455;
-    rowHeight = 40;
-  }
-
-  const fittedRows = Math.floor((height - reservedHeight) / rowHeight);
-  return Math.max(4, Math.min(10, fittedRows));
-}
 
 // Apagar/substituir a base inteira exige a permissão própria "Apagar base de setores".
 function canPurgeSectorBase() {
@@ -63,11 +39,10 @@ function renderSectorBaseList() {
       .some(value => String(value || '').toLocaleLowerCase('pt-BR').includes(query));
   });
 
-  const pageSize = getSectorBasePageSize();
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / SECTOR_BASE_PAGE_SIZE));
   sectorBasePage = Math.max(1, Math.min(sectorBasePage, totalPages));
-  const startIndex = (sectorBasePage - 1) * pageSize;
-  const pageItems = filtered.slice(startIndex, startIndex + pageSize);
+  const startIndex = (sectorBasePage - 1) * SECTOR_BASE_PAGE_SIZE;
+  const pageItems = filtered.slice(startIndex, startIndex + SECTOR_BASE_PAGE_SIZE);
   const visibleStart = filtered.length ? startIndex + 1 : 0;
   const visibleEnd = Math.min(startIndex + pageItems.length, filtered.length);
 
@@ -299,14 +274,6 @@ async function purgeSectorBase() {
   document.querySelector('#sector-base-search')?.addEventListener('input', () => {
     sectorBasePage = 1;
     renderSectorBaseList();
-  });
-  let sectorBaseResizeTimer = null;
-  window.addEventListener('resize', () => {
-    window.clearTimeout(sectorBaseResizeTimer);
-    sectorBaseResizeTimer = window.setTimeout(() => {
-      sectorBasePage = 1;
-      renderSectorBaseList();
-    }, 120);
   });
   document.querySelector('#sector-base-page-prev')?.addEventListener('click', () => {
     if (sectorBasePage <= 1) return;

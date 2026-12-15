@@ -26,7 +26,6 @@ const PAGE_SCRIPTS = {
     'reports-export/field-report-data.js', 'reports-export/global-report.js', 'reports-export/sacarose-export.js', 'reports-export/rain-export.js',
     'producao/production-status-groups.js', 'producao/production-consolidation.js', 'producao/production-export.js', 'emissao/emissao.js'],
   '/setores': [...BASE_SCRIPTS, 'core/sector-base.js', 'setores/setores.js'],
-  '/relatorios': [...BASE_SCRIPTS, 'relatorios/relatorios.js'],
   '/retornos': [...BASE_SCRIPTS, 'retornos/return-analysis.js'],
   '/historico': [...BASE_SCRIPTS, 'historico/historico.js'],
   '/entrega-ctt/consultas': [...BASE_SCRIPTS, 'entrega/entrega.js'],
@@ -38,7 +37,7 @@ const PAGE_SCRIPTS = {
 
 const PAGE_TEMPLATES = {
   '/': 'index.html', '/sacarose': 'sacarose.html', '/producao': 'producao.html',
-  '/emitir-posicao-global': 'emissao.html', '/setores': 'setores.html', '/relatorios': 'relatorios.html',
+  '/emitir-posicao-global': 'emissao.html', '/setores': 'setores.html',
   '/retornos': 'retornos.html', '/historico': 'historico.html', '/usuarios': 'usuarios.html',
   '/entrega-ctt/consultas': 'entrega.html',
   '/ctt/equipamentos': 'equipamentos.html',

@@ -105,15 +105,9 @@
 }
 
 .return-remove-front {
-  min-height: 36px;
-  padding: 7px 10px;
   border: 1px solid #e8c9cc;
-  border-radius: var(--control-radius);
   background: #fff7f8;
   color: #a64049;
-  font: inherit;
-  font-size: 8px;
-  font-weight: 800;
 }
 
 .return-remove-front:hover { border-color: #d89ba2; background: #fff0f2; }
@@ -318,11 +312,7 @@
 .return-layout-modal .return-field input,
 .return-layout-modal .return-field select { font-size: 11px; }
 
-.return-layout-modal .return-remove-front,
 .return-layout-modal .return-layout-empty { font-size: 10px; }
-
-.return-layout-modal .section-action,
-.return-layout-modal .modal-button { font-size: 13px; }
 
 .return-layout-modal .excel-report-status { font-size: 10px; }
 
@@ -345,7 +335,6 @@
   .return-layout-modal-toolbar-actions .section-action { width: 100%; }
 }
 
-.return-analysis-page .excel-page-kicker,
 .return-analysis-page .excel-section-heading span {
   font-size: 10px;
 }
@@ -400,11 +389,6 @@
   font-size: 15px;
 }
 
-.return-analysis-page .section-action,
-.return-analysis-page .modal-button {
-  font-size: 11px;
-}
-
 .return-analysis-page .return-section-heading span {
   font-size: 10px;
 }
@@ -426,7 +410,6 @@
   font-size: 11px;
 }
 
-.return-analysis-page .return-remove-front,
 .return-analysis-page .return-layout-empty {
   font-size: 10px;
 }

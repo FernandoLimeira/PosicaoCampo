@@ -67,13 +67,22 @@ function dashboardIcon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DASHBOARD_ICONS[name]}</svg>`;
 }
 
-function dashboardStaleBadge(label) {
+function dashboardUpdateBadge(label) {
   return `<span class="pdash-stale">${dashboardIcon('clock')}${escapeHtml(label)}</span>`;
 }
 
 function dashboardPendingLabel(item, shift) {
   if (!item.is_current_day) return 'Pendente hoje';
   return dashboardUpdatedInShift(item, shift) ? '' : 'Pendente neste turno';
+}
+
+function dashboardFrontUpdateText(sectors) {
+  const latest = sectors.reduce((timestamp, item) => Math.max(timestamp, item.entry?.updated_at || 0), 0);
+  if (!latest) return 'Sem registro de atualização';
+  const { isoDate, hour, minute } = saoPauloDateParts(new Date(latest * 1000));
+  const day = formatIsoDateBr(isoDate).slice(0, 5);
+  const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return `Atualizado em ${day} às ${time}`;
 }
 
 function dashboardStatusBar(items) {
@@ -202,7 +211,7 @@ function dashboardConsolidatedDetailHtml(sectors, editable, shift) {
         <header>
           <strong>${escapeHtml(place(item))}</strong>
           <span class="pdash-status ${sectorMeta.className}">${escapeHtml(sectorMeta.name)}</span>
-          ${pending ? dashboardStaleBadge(pending) : ''}
+          ${pending ? dashboardUpdateBadge(pending) : ''}
         </header>
         <p class="pfd-op-line"><b>Fazenda</b>${escapeHtml(entry.farm || '-')}</p>
         <p class="pfd-op-line"><b>Operações</b>${escapeHtml(codes.join(', ') || 'Sem operação')}</p>
@@ -222,7 +231,7 @@ function dashboardConsolidatedDetailHtml(sectors, editable, shift) {
       <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
       <span class="pfd-hero-check">${sectors.length} setores</span>
       ${check}
-      ${stale ? dashboardStaleBadge(stale === 1 ? '1 setor pendente neste turno' : `${stale} setores pendentes neste turno`) : ''}
+      ${stale ? dashboardUpdateBadge(stale === 1 ? '1 setor pendente neste turno' : `${stale} setores pendentes neste turno`) : ''}
     </div>
     <dl class="pfd-info">
       <div><dt>Setores</dt><dd>${escapeHtml(sectors.map(item => item.entry?.sector || '-').join(', '))}</dd></div>
@@ -313,7 +322,7 @@ function openDashboardFrontDetail(itemId) {
   renderDashboardDetail(body, `<div class="pfd-hero ${meta.className}">
       <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
       ${check}
-      ${pending ? dashboardStaleBadge(pending) : ''}
+      ${pending ? dashboardUpdateBadge(pending) : ''}
     </div>
     <dl class="pfd-info">${info.map(([label, value]) => `<div><dt>${label}</dt><dd>${value?.html ?? escapeHtml(value)}</dd></div>`).join('')}</dl>
     ${dashboardSectionWarning(item)}
@@ -386,7 +395,7 @@ function dashboardSectionWarning(item) {
 
 // frontStatus: o status já mostrado no cabeçalho do cartão; o setor só repete o status
 // quando é diferente (ex.: um setor em atividade e outro com solo úmido).
-function dashboardSectorRow(item, frontStatus, shift) {
+function dashboardSectorRow(item, frontStatus) {
   const entry = item.entry || {};
   const meta = statusMeta(entry.status);
   const showStatus = !frontStatus || entry.status !== frontStatus;
@@ -403,14 +412,12 @@ function dashboardSectorRow(item, frontStatus, shift) {
     : '<span class="pdash-tile-op is-empty"><span class="pdash-op is-empty">Sem operação</span></span>';
   const section = item.service_order?.needs_section
     ? '<span class="pdash-os is-missing" title="No Polo MS a O.S. confere por setor e seção">Informe a seção</span>' : dashboardSectionWarning(item);
-  const pending = item.is_current_day ? dashboardPendingLabel(item, shift)
-    : (entry.work_date ? `Último registro ${formatIsoDateBr(entry.work_date)}` : 'Sem registro');
-  const place = productionPlaceLabel(entry);
-  return `<section class="pdash-sector-row" aria-label="${escapeHtml(place)}">
+  const sectorLabel = productionPlaceLabel({ ...entry, farm: '' });
+  const farmLabel = entry.farm ? ` · ${entry.farm}` : '';
+  return `<section class="pdash-sector-row" aria-label="${escapeHtml(sectorLabel + farmLabel)}">
     <div class="pdash-tile-meta">
-      <h5 class="pdash-place">${dashboardIcon('pin')}<span>${escapeHtml(place)}</span></h5>
+      <h5 class="pdash-place">${dashboardIcon('pin')}<span><b>${escapeHtml(sectorLabel)}</b>${escapeHtml(farmLabel)}</span></h5>
       ${showStatus ? `<span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>` : ''}
-      ${pending ? dashboardStaleBadge(pending) : ''}
     </div>
     <div class="pdash-tile-ops">${operations}</div>
     ${section ? `<div class="pdash-sector-footer">${section}</div>` : ''}
@@ -436,6 +443,7 @@ function dashboardFrontTile(sectors, shift) {
   const label = `Ver detalhes · ${front.service_name || 'frente'}${ordered.length > 1 ? ` · ${ordered.length} setores` : ''}`;
   const frontName = escapeHtml(front.service_name || 'frente');
   const busy = dashboardUpdatingFronts.has(dashboardCardKey(front));
+  const updatedInShift = sectors.every(item => dashboardUpdatedInShift(item, shift));
   return `<article class="pdash-tile is-clickable ${meta.className}" data-panel-front-card="${front.service_front_id ?? front.id}"
     data-panel-detail="${ordered[0].id}" tabindex="0" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
     <header class="pdash-front-card-header">
@@ -446,14 +454,17 @@ function dashboardFrontTile(sectors, shift) {
       <div class="pdash-tile-who">${productionResponsibleHtml(front, shift.name)}</div>
       <span class="pdash-status ${meta.className}">${escapeHtml(meta.name)}</span>
     </header>
-    ${ordered.map(item => dashboardSectorRow(item, front.entry?.status, shift)).join('')}
+    ${ordered.map(item => dashboardSectorRow(item, front.entry?.status)).join('')}
     ${notes}
-    ${canFillProduction() ? `<footer class="pdash-front-card-footer">
-      <button type="button" class="pdash-card-action" data-panel-card-edit="${ordered[0].id}"
-        aria-label="Editar ${frontName}" title="Editar frente">${PENCIL_ICON}</button>
-      <button type="button" class="pdash-card-action" data-panel-card-update="${ordered[0].id}"
-        aria-label="Atualizar ${frontName} para hoje" title="Atualizar frente para hoje"${busy ? ' disabled' : ''}>${dashboardIcon('refresh')}</button>
-    </footer>` : ''}
+    <footer class="pdash-front-card-footer">
+      <span class="pdash-front-update${updatedInShift ? ' is-current' : ''}">${escapeHtml(dashboardFrontUpdateText(sectors))}</span>
+      ${canFillProduction() ? `<div class="pdash-front-card-actions">
+        <button type="button" class="pdash-card-action" data-panel-card-edit="${ordered[0].id}"
+          aria-label="Editar ${frontName}" title="Editar frente">${PENCIL_ICON}</button>
+        <button type="button" class="pdash-card-action" data-panel-card-update="${ordered[0].id}"
+          aria-label="Atualizar ${frontName} para hoje" title="Atualizar frente para hoje"${busy ? ' disabled' : ''}>${dashboardIcon('refresh')}</button>
+      </div>` : ''}
+    </footer>
   </article>`;
 }
 

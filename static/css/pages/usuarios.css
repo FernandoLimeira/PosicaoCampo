@@ -20,8 +20,6 @@
 button.user-status-badge { cursor: pointer; }
 button.user-status-badge:hover:not(:disabled) { border-color: currentColor; }
 button.user-status-badge:disabled { cursor: wait; opacity: .6; }
-.user-action { border: 1px solid var(--control-border); color: var(--control-text); background: var(--control-surface); }
-.user-action:hover { background: var(--control-hover); }
 .user-password-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--data-border); }
 .user-password-form[hidden] { display: none; }
 .user-password-input { width: 100%; min-height: 34px; padding: 7px 10px; border: 1px solid #cad3d7; border-radius: var(--control-radius); background: #fff; color: #252e32; outline: none; }
@@ -44,7 +42,7 @@ button.user-status-badge:disabled { cursor: wait; opacity: .6; }
 
 /* Cadastro em duas etapas, sem recriar os campos ao mudar de aba. */
  .user-create-steps { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; padding: 14px 26px; border-bottom: 1px solid #e4e9ec; background: #f7fbf9; }
- .user-step { display: inline-flex; align-items: center; gap: 9px; border: 1px solid transparent; border-radius: 8px; padding: 9px 12px; background: #ffffff; color: #737d82; font-size: 12px; font-weight: 750; cursor: pointer; }
+.user-step { gap: 9px; min-height: var(--compact-control-height); padding: 0 12px; border: 1px solid transparent; border-radius: var(--control-radius); background: #ffffff; color: #737d82; font-size: var(--control-font-size); font-weight: 750; }
 .user-step:hover { border-color: #d4dce0; }
 .user-step.is-active { border-color: #bbccd1; background: #e9f6ee; box-shadow: 0 4px 12px rgba(46, 81, 91, .09); }
 .user-step.is-active { color: #176b3b; }
@@ -114,8 +112,7 @@ button.user-status-badge:disabled { cursor: wait; opacity: .6; }
 .user-unit-toolbar p { margin: 4px 0 0; max-width: 57ch; color: #778287; line-height: 1.5; font-size: 10px; }
 .user-unit-add-control { display: flex; align-items: stretch; gap: 7px; min-width: 0; }
 .user-unit-add-control select { min-width: 0; width: auto; max-width: 230px; min-height: 35px; padding: 6px 8px; border: 1px solid #cfd8dd; border-radius: 6px; background: #fff; font-size: 11px; }
-.user-unit-add { padding: 7px 12px; min-height: 35px; white-space: nowrap; background: var(--control-surface); color: var(--control-text); border: 1px solid var(--control-border); border-radius: var(--control-radius); cursor: pointer; font-size: 11px; font-weight: 750; }
-.user-unit-add:hover:not(:disabled) { background: var(--control-hover); border-color: #98adb3; }
+.user-unit-add { white-space: nowrap; }
 .user-unit-add:disabled { opacity: .55; cursor: not-allowed; }
 .user-unit-list { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .user-unit-row { padding: 8px 10px; min-width: 0; border: 1px solid var(--data-border); border-radius: var(--data-radius); background: var(--data-surface); }
@@ -139,12 +136,12 @@ button.user-status-badge:disabled { cursor: wait; opacity: .6; }
   .users-search-bar { justify-content: flex-start; }
   .user-password-form { width: 100%; grid-template-columns: 1fr; }
   .user-create-steps { gap: 9px; padding: 10px 15px; }
-  .user-step { font-size: 11px; gap: 6px; }
+  .user-step { gap: 6px; }
   .user-step-divider { width: 16px; }
   .user-step-index { width: 24px; height: 24px; }
   .user-create-fields { grid-template-columns: 1fr; gap: 12px; }
   .user-create-footer .modal-footer-actions { display: flex; gap: 6px; width: 100%; }
-  .user-create-footer .modal-button { min-width: 0; flex: 1; padding: 0 10px; white-space: nowrap; font-size: 10px; }
+  .user-create-footer .modal-button { min-width: 0; flex: 1; }
   .user-permission-nav { display: none; }
   .user-unit-list { grid-template-columns: 1fr; }
   .user-account-modal { max-height: calc(100dvh - 20px); }

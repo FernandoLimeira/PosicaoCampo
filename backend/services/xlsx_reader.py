@@ -1,8 +1,7 @@
 """Leitor XLSX compartilhado (somente biblioteca padrão).
 
-Usado pelo relatório de produtividade (``excel_reports``, que também atende a
-análise de retornos e o solo úmido) e pela importação da base de setores
-(``sector_base_import``). Cada chamador informa os próprios limites por
+Usado pela análise de retornos e por importações operacionais, como solo úmido
+e base de setores. Cada chamador informa os próprios limites por
 ``XlsxLimits`` e escolhe a conversão de célula:
 
 - ``typed_cell_value``: números com formato de data viram texto dd/mm/aaaa
