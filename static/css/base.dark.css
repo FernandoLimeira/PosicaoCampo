@@ -40,6 +40,7 @@ input:focus, select:focus, textarea:focus { border-color: #616161; }
 .modal-button.secondary:hover:not(:disabled) { border-color: #505b5e; }
 .modal-button.save { color: #ffffff; }
 .modal-button.danger { color: #ffffff; }
+.date-calendar button[aria-pressed="true"] { color: #ffffff; }
 body[data-page] button.lookup-action { color: #ffffff; }
 .toast { color: #ffffff; background: #2b2b2b; }
 .section-description { color: #999999; }

@@ -566,11 +566,11 @@ class PageTests(unittest.TestCase):
         # Mesma ordem de tests/page_scripts.js (conferida também por tests/test_page_scripts.js).
         core = ["core/format.js", "core/api.js", "core/common.js", "core/dialog.js"]
         expected = {
-            "/": core + ["core/field-fronts.js", "core/field-indicators.js", "core/sector-base.js", "dashboard/dashboard.js",
+            "/": core + ["core/date-calendar.js", "core/field-fronts.js", "core/field-indicators.js", "core/sector-base.js", "dashboard/dashboard.js",
                          "dashboard/field-notes.js", "dashboard/editor.js", "dashboard/management-report.js", "dashboard/front-equipment.js", "dashboard/app.js"],
             "/sacarose": core + ["reports-export/shared-drawing.js", "reports-export/sacarose-export.js",
                                  "sacarose/sacarose.js"],
-            "/producao": core + ["producao/production-status-groups.js", "producao/production-consolidation.js",
+            "/producao": core + ["core/date-calendar.js", "producao/production-status-groups.js", "producao/production-consolidation.js",
                                  "producao/production-config.js", "producao/production-entry.js",
                                  "producao/producao.js", "producao/service-orders.js",
                                  "producao/production-sheet.js", "producao/production-dashboard.js",
@@ -589,7 +589,7 @@ class PageTests(unittest.TestCase):
             "/historico": core + ["historico/historico.js"],
             "/usuarios": core + ["usuarios/usuarios.js"],
             "/entrega-ctt/consultas": core + ["entrega/entrega.js"],
-            "/ctt/chuva": core + ["core/field-rain.js", "reports-export/shared-drawing.js", "reports-export/rain-export.js", "chuva/chuva.js"],
+            "/ctt/chuva": core + ["core/date-calendar.js", "core/field-rain.js", "reports-export/shared-drawing.js", "reports-export/rain-export.js", "chuva/chuva.js"],
         }
         for path, scripts in expected.items():
             with self.subTest(path=path):

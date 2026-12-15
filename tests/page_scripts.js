@@ -9,14 +9,14 @@ const JS_DIR = path.join(__dirname, '../static/js');
 
 // Carregados por templates/base.html em todas as páginas autenticadas.
 const BASE_SCRIPTS = ['core/format.js', 'core/api.js', 'core/common.js', 'core/dialog.js'];
-const RAIN_SCRIPTS = [...BASE_SCRIPTS, 'core/field-rain.js', 'reports-export/shared-drawing.js', 'reports-export/rain-export.js', 'chuva/chuva.js'];
+const RAIN_SCRIPTS = [...BASE_SCRIPTS, 'core/date-calendar.js', 'core/field-rain.js', 'reports-export/shared-drawing.js', 'reports-export/rain-export.js', 'chuva/chuva.js'];
 
 const PAGE_SCRIPTS = {
-  '/': [...BASE_SCRIPTS, 'core/field-fronts.js', 'core/field-indicators.js', 'core/sector-base.js',
+  '/': [...BASE_SCRIPTS, 'core/date-calendar.js', 'core/field-fronts.js', 'core/field-indicators.js', 'core/sector-base.js',
     'dashboard/dashboard.js', 'dashboard/field-notes.js', 'dashboard/editor.js', 'dashboard/management-report.js', 'dashboard/front-equipment.js', 'dashboard/app.js'],
   '/sacarose': [...BASE_SCRIPTS, 'reports-export/shared-drawing.js', 'reports-export/sacarose-export.js',
     'sacarose/sacarose.js'],
-  '/producao': [...BASE_SCRIPTS, 'producao/production-status-groups.js', 'producao/production-consolidation.js', 'producao/production-config.js',
+  '/producao': [...BASE_SCRIPTS, 'core/date-calendar.js', 'producao/production-status-groups.js', 'producao/production-consolidation.js', 'producao/production-config.js',
     'producao/production-entry.js', 'producao/producao.js', 'producao/service-orders.js', 'producao/production-sheet.js', 'producao/production-dashboard.js',
     'producao/production-rain-points.js', 'producao/production-catalog.js', 'producao/production-queries.js', 'producao/production-fert.js',
     'producao/production-fert-week.js', 'producao/production-fert-plan.js', 'producao/production-fert-fleet.js',
@@ -30,7 +30,7 @@ const PAGE_SCRIPTS = {
   '/retornos': [...BASE_SCRIPTS, 'retornos/return-analysis.js'],
   '/historico': [...BASE_SCRIPTS, 'historico/historico.js'],
   '/entrega-ctt/consultas': [...BASE_SCRIPTS, 'entrega/entrega.js'],
-  '/ctt/equipamentos': [...BASE_SCRIPTS, 'dashboard/front-equipment.js'],
+  '/ctt/equipamentos': [...BASE_SCRIPTS, 'core/date-calendar.js', 'dashboard/front-equipment.js'],
   '/ctt/chuva': RAIN_SCRIPTS,
   '/producao/chuva': RAIN_SCRIPTS,
   '/usuarios': [...BASE_SCRIPTS, 'usuarios/usuarios.js'],
