@@ -704,37 +704,17 @@ function rainLaunchPositions(data) {
   const locations = rainGroupLocations(data.locations, rainLaunchGroup);
   if (!data.current_fronts) return { primary: locations, additional: [] };
 
-  const primary = locations.filter(location => location.point_type);
-  const additional = [];
-  const byFront = new Map();
-  for (const location of locations) {
-    if (location.point_type) continue;
-    const frontId = location.key.split('@', 1)[0];
-    if (!byFront.has(frontId)) byFront.set(frontId, []);
-    byFront.get(frontId).push(location);
-  }
-  const today = new Map();
-  for (const front of rainGroupLocations(data.current_fronts, rainLaunchGroup)) {
-    const frontId = front.key.split('@', 1)[0];
-    if (!today.has(frontId)) today.set(frontId, []);
-    today.get(frontId).push(front);
-  }
-  for (const [frontId, positions] of today) {
-    const options = byFront.get(frontId) || [];
-    if (data.use_current_sectors) {
-      const currentKeys = new Set(positions.map(position => position.key));
-      for (const position of positions) {
-        primary.push(options.find(option => option.key === position.key)
-          || { ...position, unavailable: true, in_position: true });
-      }
-      additional.push(...options.filter(option => !currentKeys.has(option.key)));
-      continue;
-    }
-    const dayPosition = options.find(option => positions.some(position => position.key === option.key))
-      || options.find(option => !option.recorded_position) || options[0];
-    primary.push(dayPosition || { ...positions[0], unavailable: true, in_position: true });
-    additional.push(...options.filter(option => option !== dayPosition));
-  }
+  const current = rainGroupLocations(data.current_fronts, rainLaunchGroup);
+  const frontId = key => key.split('@', 1)[0];
+  const currentKeys = new Set(current.map(position => position.key));
+  const currentFrontIds = new Set(current.map(position => frontId(position.key)));
+  const byKey = new Map(locations.map(location => [location.key, location]));
+  const primary = [
+    ...locations.filter(location => location.point_type),
+    ...current.map(position => byKey.get(position.key) || { ...position, unavailable: true, in_position: true })
+  ];
+  const additional = locations.filter(location => !location.point_type && !currentKeys.has(location.key)
+    && currentFrontIds.has(frontId(location.key)));
   return { primary, additional };
 }
 
@@ -842,16 +822,18 @@ function collectRainLaunchVolumes() {
   return volumes;
 }
 
-// Depois de salvar, o quadro recarrega e sempre mostra o turno lançado: se ele estiver fora
-// dos dias exibidos (ou depois da referência escolhida), a referência passa a ser o último
-// lançado ou o próprio turno; o dia dele fica aberto nos turnos A, B e C.
+// Depois de salvar, recarrega o quadro e abre o dia do lançamento. Na Produção, a referência
+// automática volta para hoje quando há um lançamento do dia posterior à seleção.
 async function showSavedRainShift(saved) {
   const shifts = rainBoardData?.window?.shifts || [];
   const reference = rainBoardData?.reference;
   const visible = shifts.some(item => item.date === saved.date && item.shift === saved.shift);
   const afterReference = reference && `${saved.date}${saved.shift}` > `${reference.date}${reference.shift}`;
-  if (afterReference) rainSelectedReference = null;
-  else if (!visible) rainSelectedReference = { date: saved.date, shift: saved.shift };
+  if (afterReference && (!IS_PRODUCTION_RAIN || saved.date === rainBoardData?.current?.date)) {
+    rainSelectedReference = null;
+  } else if (!visible) {
+    rainSelectedReference = { date: saved.date, shift: saved.shift };
+  }
   await loadRainBoard();
   if (rainBoardData && rainBoardData.window?.shifts?.some(item => item.date === saved.date)) {
     rainExpandedDays.add(saved.date);

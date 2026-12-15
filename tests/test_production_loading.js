@@ -84,32 +84,47 @@ async function main() {
   assert.equal(s.state().productionItems[0].latest, true);
   assert.notEqual(s.state().productionCatalog.groups[0].name, 'obsolete');
 
-  // Painel sem atualização automática: voltar para a janela/aba não busca nada; a troca de
-  // turno só redesenha com os dados já carregados.
+  // A virada busca apenas a unidade selecionada, sem recarregar a página.
   const panel = setup();
   const windowEvents = new Map();
   const documentEvents = new Map();
   let periodCheck;
   let interval;
-  let redraws = 0;
   panel.context.window = {
     location: { pathname: '/producao' }, setInterval(callback, ms) { periodCheck = callback; interval = ms; },
     addEventListener(type, callback) { windowEvents.set(type, callback); }
   };
   panel.context.document.addEventListener = (type, callback) => documentEvents.set(type, callback);
-  panel.context.renderProductionDashboard = () => { redraws += 1; };
-  let shiftName = 'C';
-  panel.context.dashboardCurrentShift = () => ({ name: shiftName });
-  panel.context.startProductionResponsibilityClock();
+  let shift = { date: '2026-10-23', name: 'B' };
+  panel.context.dashboardCurrentShift = () => shift;
+  panel.context.saoPauloIsoDate = () => shift.date;
+  panel.context.startProductionShiftClock();
   assert.equal(interval, 60000);
   assert.deepEqual([...windowEvents.keys(), ...documentEvents.keys()], [], 'No reload on focus, visibility or pageshow');
-  periodCheck();
-  assert.equal(redraws, 0, 'Same shift: nothing happens');
-  shiftName = 'A';
-  periodCheck();
-  periodCheck();
-  assert.equal(redraws, 1, 'Shift change redraws once');
-  assert.equal(panel.pending.length, 0, 'The panel never requests data by itself');
+  await periodCheck();
+  assert.equal(panel.pending.length, 0, 'Same shift: nothing happens');
+  shift = { ...shift, name: 'C' };
+  const evening = periodCheck();
+  await periodCheck();
+  assert.equal(panel.pending.length, 1, 'Only one refresh can be in flight');
+  assert.match(panel.pending[0].url, /unit=PPT&date=2026-10-23&scope=all$/);
+  panel.pending[0].resolve({ items: [{ unit: 'PPT' }] });
+  await evening;
+  await periodCheck();
+  assert.equal(panel.pending.length, 1, 'Successful refresh is reused for the rest of the shift');
+
+  shift = { date: '2026-10-24', name: 'A' };
+  panel.select('NRD');
+  panel.context.console = { ...console, warn() {} };
+  const midnight = periodCheck();
+  assert.match(panel.pending[1].url, /unit=NRD&date=2026-10-24&scope=all$/);
+  panel.pending[1].reject(new Error('Servidor indisponível'));
+  await midnight;
+  const retryShift = periodCheck();
+  assert.equal(panel.pending[2].url, panel.pending[1].url);
+  panel.pending[2].resolve({ items: [{ unit: 'NRD' }] });
+  await retryShift;
+  assert.equal(panel.state().productionItems[0].unit, 'NRD');
 
   const catalog = setup();
   const { context } = catalog;

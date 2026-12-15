@@ -129,15 +129,34 @@ assert.match(detail, /data-pfd-tab="others"/);
 context.openDashboardFrontDetail(2);
 assert.match(element('#production-front-detail-body').innerHTML, /Nenhuma outra O\.S\. aberta no setor 42/);
 assert.match(element('#production-front-detail-body').innerHTML, /Equipe do turno.*Ana/s);
-const scheduledTile = vm.runInContext("dashboardFrontTile([{ ...findProductionItem(2), responsibles: { A: 'Ana', B: 'João' } }], 'B')", context);
+const scheduledTile = vm.runInContext(`dashboardFrontTile([{ ...findProductionItem(2), responsibles: { A: 'Ana', B: 'João' } }],
+  { name: 'B', date: '2026-10-18' })`, context);
 assert.match(scheduledTile, /João/);
 assert.doesNotMatch(scheduledTile, /Atualização hoje|pdash-sector-footer/);
 assert.doesNotMatch(scheduledTile, /Folguista|Ana/);
 const teamTile = vm.runInContext(`dashboardFrontTile([{ ...findProductionItem(2), responsibility_team: { B: [
   {role_name: 'Encarregado', role_type: 'lead', name: 'Ana', day_off: true},
   {role_name: 'Ponto focal', role_type: 'support', name: 'Maria', day_off: false}
-] } }], 'B')`, context);
+] } }], { name: 'B', date: '2026-10-18' })`, context);
 assert.match(teamTile, /Encarregado Ana \(cobertura\) · Ponto focal Maria/);
+
+// A atualização das 07h19 segue no indicador do dia, mas fica pendente na virada para B.
+const shiftB = { date: '2026-10-18', name: 'B' };
+const shiftC = { ...shiftB, name: 'C' };
+const firstSector = { ...vm.runInContext('findProductionItem(2)', context), entry: {
+  ...vm.runInContext('findProductionItem(2).entry', context), updated_at: Date.parse('2026-10-18T07:19:59-03:00') / 1000
+} };
+const secondSector = { ...firstSector, id: 4, entry: {
+  ...firstSector.entry, sector: '43', updated_at: Date.parse('2026-10-18T07:20:00-03:00') / 1000
+} };
+assert.equal(context.dashboardFrontMatchesFlag([firstSector], 'today', shiftB), true);
+assert.equal(context.dashboardFrontMatchesFlag([firstSector], 'shift', shiftB), false);
+assert.equal(context.dashboardFrontMatchesFlag([firstSector, secondSector], 'shift', shiftB), true);
+assert.equal(context.dashboardFrontMatchesFlag([firstSector, secondSector], 'shift', shiftC), false);
+assert.equal(context.dashboardUpdatedInShift(secondSector, { ...shiftB, date: '2026-10-19' }), false);
+assert.match(context.dashboardSectorRow(firstSector, 'UMIDO', shiftB), /Pendente neste turno/);
+assert.doesNotMatch(context.dashboardSectorRow(secondSector, 'UMIDO', shiftB), /Pendente neste turno/);
+
 const schedulingForm = { elements: { kind: { value: 'day_off' }, responsible_name: {}, relief_name: {}, relief_whatsapp: {} } };
 context.updateProductionResponsibilityFields(schedulingForm);
 assert.equal(element('#production-responsibility-date-label').textContent, 'Data da folga');

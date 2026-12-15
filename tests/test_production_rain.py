@@ -61,6 +61,25 @@ class ProductionRainDatabase(unittest.TestCase):
 
 
 class ProductionRainModelTests(ProductionRainDatabase):
+    def test_board_defaults_to_today_even_when_the_only_launch_was_yesterday(self):
+        previous, today = "2026-12-09", "2026-12-10"
+        self.entry("NRD", previous, 901, "3001")
+        self.entry("NRD", today, 901, "3001")
+        self.launch("NRD", previous, "C", {"901@3001": 12})
+
+        board = rain.production_rain_board("NRD", now=NOW)
+        self.assertEqual((board["reference"]["date"], board["reference"]["shift"]), (today, "B"))
+        self.assertEqual((board["unit"]["locations"][0]["values"], board["unit"]["locations"][0]["accumulated"]),
+                         ([None, None], 12))
+        past = rain.production_rain_board("NRD", previous, "C", now=NOW)
+        self.assertEqual(past["unit"]["locations"][0]["values"], [None, None, 12])
+        self.assertEqual(rain.production_rain_report(now=NOW, units=("NRD",))["reference"]["date"], previous)
+
+        self.launch("NRD", today, "A", {"901@3001": 3})
+        self.assertEqual(rain.production_rain_board("NRD", now=NOW)["reference"]["shift"], "A")
+        next_day, _ = shift_period("2026-12-11", "A")
+        self.assertEqual(rain.production_rain_board("NRD", now=next_day)["reference"]["label"], "11/12 TA")
+
     def test_blank_production_launch_preserves_measurements_and_accepts_explicit_zero(self):
         day = "2026-12-10"
         self.entry("NRD", day, 901, "3002")
@@ -651,7 +670,7 @@ class ProductionRainModelTests(ProductionRainDatabase):
         today = {"902@3001": 5, "902@3002": 4, "901@3002": 7}
         self.launch("NRD", current, "A", today)
         form = rain.production_rain_shift_form("NRD", previous, "A", now=NOW)
-        self.assertTrue(form["use_current_sectors"])
+        self.assertEqual({item["key"] for item in form["current_fronts"]}, set(today))
         self.assertEqual({item["key"]: item["volume"] for item in form["locations"]}, dict.fromkeys(today))
 
         rain.save_production_rain_shift({
@@ -671,6 +690,32 @@ class ProductionRainModelTests(ProductionRainDatabase):
         self.assertEqual({item["key"]: item["volume"] for item in today_form["locations"]}, today)
         board = rain.production_rain_board("NRD", current, "A", now=NOW)["unit"]
         self.assertEqual(next(item for item in board["locations"] if item["key"] == "902@3002")["accumulated"], 12)
+
+    def test_ms_historical_popup_only_binds_current_sectors_that_are_launched(self):
+        previous, today = "2026-12-09", "2026-12-10"
+        with storage.connection() as conn:
+            conn.executemany("INSERT INTO production_service_front_units(service_front_id,unit_code) VALUES (?,'PST')",
+                             [(901,), (902,)])
+        self.entry("PST", previous, 901, "10", "67742")
+        self.entry("PST", today, 901, "11", "67742")
+        self.entry("PST", today, 902, "12", "67742")
+        form = rain.production_rain_shift_form("PST", previous, "A", now=NOW)
+        self.assertEqual({row["key"] for row in form["current_fronts"]}, {"901@11/67742", "902@12/67742"})
+        self.assertEqual({row["key"] for row in form["locations"]}, {"901@10/67742", "901@11/67742", "902@12/67742"})
+
+        for shift, key, volume in (("A", "901@10/67742", 8), ("B", "901@11/67742", 5)):
+            form = rain.production_rain_shift_form("PST", previous, shift, now=NOW)
+            rain.save_production_rain_shift({"unit": "PST", "date": previous, "shift": shift,
+                                             "revision": form["revision"], "volumes": {key: volume}},
+                                            self.admin["id"], now=NOW)
+        with storage.connection() as conn:
+            positions = [tuple(row) for row in conn.execute(
+                "SELECT shift,location_key FROM production_rain_section_locations ORDER BY shift,location_key"
+            )]
+        self.assertEqual(positions, [("A", "901@10/67742"), ("B", "901@10/67742"), ("B", "901@11/67742")])
+        current = rain.production_rain_board("PST", today, "A", now=NOW)["unit"]
+        self.assertEqual({row["key"]: row["accumulated"] for row in current["locations"]},
+                         {"901@11/67742": 5, "902@12/67742": 0})
 
     def test_reference_filters_use_the_position_recorded_on_the_selected_day(self):
         earlier, previous, today = "2026-12-08", "2026-12-09", "2026-12-10"

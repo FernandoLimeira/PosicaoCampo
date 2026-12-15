@@ -21,6 +21,7 @@ Regras do informativo (modelo "Informativo de chuva" do CTT):
   origem dos locais (``RainScope``) e a tabela, sem Usina.
 - Turno de referência padrão: o último turno lançado nos 3 dias até agora; sem lançamento,
   o turno atual (horário de Brasília, ``services.operational_shifts``).
+- Quadro da Produção: a referência automática usa somente os turnos do dia atual.
 - Os registros não são apagados: qualquer turno anterior pode ser consultado como referência.
 """
 from __future__ import annotations
@@ -195,6 +196,7 @@ SECTION_UNITS = SECTION_POLE_UNITS
 class RainScope:
     table: str = "field_rain_records"
     has_mill: bool = True
+    board_reference_today: bool = False
     empty_title: str = "ENTRESSAFRA"
     empty_text: str = "Frentes recolhidas. Chuva volta a ser informada na retomada da safra."
     empty_caption: str = "Safra encerrada"
@@ -259,9 +261,6 @@ class RainScope:
     def locked_section(self, unit: str, area: str) -> str:
         return ""
 
-    def uses_current_launch_sectors(self, unit: str) -> bool:
-        return False
-
     def launch_locations(self, conn, unit: str, index: int, current_index: int, *, historical: bool, recorded):
         if self.has_mill and index < current_index and recorded:
             # No CTT, corrigir um turno encerrado usa os vínculos da medição original.
@@ -274,9 +273,9 @@ class RainScope:
         if self.show_removed or not historical:
             return locations, None
         roster = self.locations(conn, unit, current_index)
-        if self.uses_current_launch_sectors(unit):
-            historical_keys = {item["key"] for item in locations}
-            locations += [item for item in roster if not item.get("point_type") and item["key"] not in historical_keys]
+        historical_keys = {item["key"] for item in locations}
+        locations += [{**item, "current_only": True} for item in roster
+                      if not item.get("point_type") and item["key"] not in historical_keys]
         return locations, roster
 
     def write_measurements(self, conn, unit: str, rows, locations) -> None:
@@ -422,11 +421,12 @@ def _records(conn, units: tuple[str, ...], start: int, end: int, scope: RainScop
 
 
 def _reference(conn, units: tuple[str, ...], work_date: Any, shift: Any, now: int | float | None,
-               scope: RainScope = CTT_SCOPE) -> tuple[int, bool]:
+               scope: RainScope = CTT_SCOPE, *, today_only: bool = False) -> tuple[int, bool]:
     current = current_shift_index(now)
     if work_date or shift:
         return _requested_index(work_date, shift, current, "O turno escolhido ainda não começou."), True
-    launched = {record["index"] for record in _records(conn, units, window_bounds(current)[0], current, scope)}
+    start = day_columns(current)[0] if today_only else window_bounds(current)[0]
+    launched = {record["index"] for record in _records(conn, units, start, current, scope)}
     return (max(launched) if launched else current), False
 
 
@@ -669,7 +669,8 @@ def field_rain_board(unit: Any, work_date: Any = None, shift: Any = None, *, now
     current = current_shift_index(now)
     with connection() as conn:
         conn.execute("BEGIN")
-        reference, explicit = _reference(conn, (unit,), work_date, shift, now, scope)
+        reference, explicit = _reference(conn, (unit,), work_date, shift, now, scope,
+                                         today_only=scope.board_reference_today)
         records = _records(conn, (unit,), window_bounds(reference)[0], reference, scope)
         view = _unit_view(conn, unit, reference, records, _farms(conn), include_recorded=True,
                           history_before=current if explicit else None,
@@ -708,13 +709,15 @@ def field_rain_report(work_date: Any = None, shift: Any = None, *, now: int | fl
 # ---------------------------------------------------------------------------
 # Lançamento do turno (popup)
 # ---------------------------------------------------------------------------
-def _shift_revision(unit: str, day: str, letter: str, current, recorded) -> str:
+def _shift_revision(unit: str, day: str, letter: str, current, recorded, roster=None) -> str:
     snapshot = [
         (unit, day, letter),
         sorted((item["key"], item["sector"]) for item in current),
         sorted((key, row["sector"], row["volume_mm"], row["updated_by"], row["updated_at"])
                for key, row in recorded.items()),
     ]
+    if roster is not None:
+        snapshot.append(sorted(item["key"] for item in roster))
     return sha256(json.dumps(snapshot).encode()).hexdigest()
 
 
@@ -824,12 +827,12 @@ def field_rain_shift_form(unit: Any, work_date: Any = None, shift: Any = None, *
         "missing_sections": _missing_sections(current) if locations else [],
         "groups": group_options,
         "locations": locations,
-        **({"use_current_sectors": scope.uses_current_launch_sectors(unit), "current_fronts": [
+        **({"current_fronts": [
             {"key": item["key"], "label": item["label"], "group": group_of.get(item["key"]),
              "sector": scope.display_area(unit, item["sector"])}
             for item in current_roster if not item.get("point_type")
         ]} if current_roster is not None else {}),
-        "revision": _shift_revision(unit, day, letter, current, recorded),
+        "revision": _shift_revision(unit, day, letter, current, recorded, current_roster),
         **({"rain_context": _rain_measurement_context(unit, day, letter, recorded)} if not scope.has_mill else {}),
         "updated_at": int(last["updated_at"]) if last is not None else None,
         "updated_by": (last["updated_by_name"] or "-") if last is not None else None,
@@ -863,14 +866,14 @@ def save_field_rain_shift(payload: Any, user_id: int, *, now: int | float | None
         conn.execute("BEGIN IMMEDIATE")
         validate_actor(conn, user_id)
         recorded_rows = _shift_records(conn, scope, unit, day, letter)
-        locations, _ = scope.launch_locations(conn, unit, index, current_index,
-                                               historical=historical, recorded=recorded_rows)
+        locations, roster = scope.launch_locations(conn, unit, index, current_index,
+                                                    historical=historical, recorded=recorded_rows)
         current = {item["key"]: item for item in locations}
         recorded = {key: row["sector"] or "" for key, row in recorded_rows.items()}
         revision = payload.get("revision")
         if not scope.partial_entries and not revision:
             raise ValueError("Reabra Lançar chuva para conferir a medição atual antes de salvar.")
-        if "revision" in payload and revision != _shift_revision(unit, day, letter, current.values(), recorded_rows):
+        if "revision" in payload and revision != _shift_revision(unit, day, letter, current.values(), recorded_rows, roster):
             raise ValueError("Os lançamentos ou setores deste turno mudaram. Reabra o popup para conferir os dados atuais.")
         if not current and not (scope.has_mill and index < current_index and recorded_rows):
             raise ValueError(f"{unit} {scope.empty_error}")

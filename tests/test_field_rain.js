@@ -135,6 +135,7 @@ async function main() {
   };
   await ctx.openRainLaunch();
   assert.match(elements.get('#rain-launch-rows').innerHTML, /Setor do lançamento/);
+
   const oldIssue = { ...shift('2026-12-10', 'A'), sector: '1535', items: [{ label: 'Frente 04', volume: 7 }] };
   const currentIssue = { ...shift('2026-12-10', 'B'), sector: '3', items: [{ label: 'Frente 05', volume: 9 }] };
   const cttAlert = elements.get('#rain-inconsistency-alert');
@@ -422,6 +423,8 @@ async function main() {
         { key: '3@10/67743', sector: '67743/10', label: 'Frente nova' }
       ],
       locations: [
+        { key: '1@12/67742', sector: '67742/12', label: 'Frente atual', volume: null },
+        { key: '3@10/67743', sector: '67743/10', label: 'Frente nova', volume: null },
         { key: '1@10/67742', sector: '67742/10', label: 'Frente atual', volume: 8, recorded_position: true },
         { key: '1@11/67742', sector: '67742/11', label: 'Frente atual', volume: 3 },
         { key: '2@10/67743', sector: '67743/10', label: 'Frente encerrada', volume: 7 }
@@ -431,9 +434,9 @@ async function main() {
   assert.equal(historical.elements.get('#rain-launch-date').max, '2026-12-10');
   const primaryRows = historical.elements.get('#rain-launch-rows');
   const previousRows = historical.elements.get('#rain-launch-history-rows');
-  assert.match(primaryRows.innerHTML, /data-rain-volume="1@11\/67742"/);
-  assert.match(primaryRows.innerHTML, /Frente nova[\s\S]*Sem posição no dia/);
-  assert.doesNotMatch(primaryRows.innerHTML, /Frente encerrada|data-rain-volume="1@10\/67742"|data-rain-volume="3@10\/67743"/);
+  assert.match(primaryRows.innerHTML, /data-rain-volume="1@12\/67742"/);
+  assert.match(primaryRows.innerHTML, /data-rain-volume="3@10\/67743"/);
+  assert.doesNotMatch(primaryRows.innerHTML, /Frente encerrada|data-rain-volume="1@(10|11)\/67742"/);
   assert.match(previousRows.innerHTML, /data-rain-volume="1@10\/67742"/);
   assert.doesNotMatch(previousRows.innerHTML, /Frente encerrada/);
   assert.equal(previousRows.hidden, true);
@@ -441,7 +444,7 @@ async function main() {
   assert.equal(previousRows.hidden, false);
   assert.equal(historical.elements.get('#rain-launch-history-toggle').attributes['aria-expanded'], 'true');
   const nrdLocations = {
-    unit: 'NRD', use_current_sectors: true,
+    unit: 'NRD',
     current_fronts: [
       { key: '1@3000', sector: '3000', label: 'Cobrição' },
       { key: '1@3001', sector: '3001', label: 'Cobrição' },
@@ -470,6 +473,21 @@ async function main() {
   assert.match(historical.ctx.rainLaunchRowHtml({
     key: '3@12/67742', section_lock: '67742', sector: '67742/12', label: 'Frente 3', volume: 8, in_position: true
   }), /data-rain-section-lock="67742"[^>]*value="0"/);
+
+  const pstBoard = { ...BOARD, unit: { ...PPT, code: 'PST' } };
+  historical.ctx.apiRequest = async url => {
+    assert.equal(url, '/api/production-rain?unit=PST&date=2026-12-01&shift=B');
+    return { ...pstBoard, reference: { ...shift('2026-12-01', 'B'), explicit: true } };
+  };
+  vm.runInContext("rainBoardData.reference = { date: '2026-11-21', shift: 'A' };", historical.ctx);
+  await historical.ctx.showSavedRainShift(shift('2026-12-01', 'B'));
+  assert.equal(historical.elements.get('#rain-reference-date').value, '2026-12-01');
+  historical.ctx.apiRequest = async url => {
+    assert.equal(url, '/api/production-rain?unit=PST');
+    return pstBoard;
+  };
+  await historical.ctx.showSavedRainShift(shift('2026-12-10', 'B'));
+  assert.equal(historical.elements.get('#rain-reference-date').value, '2026-12-10');
 
   const pointSetup = context('?unit=NRD', 'NRD', 'NRD', '/producao/cadastros');
   const pointsContext = pointSetup.ctx;
