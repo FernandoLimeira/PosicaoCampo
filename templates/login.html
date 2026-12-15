@@ -2,7 +2,7 @@
 {% block title %}{{ 'Definir nova senha' if page == 'password_change' else 'Entrar' }} · Posição de Campo{% endblock %}
 {% block styles %}<link rel="stylesheet" href="/css/auth.css?v={{ asset_version }}" /><link rel="stylesheet" href="/css/auth.dark.css?v={{ asset_version }}" media="(prefers-color-scheme: dark)" />{% endblock %}
 {% block public_content %}
-<main class="auth-page">
+<main class="auth-page{% if page != 'password_change' %} auth-page--login{% endif %}">
     <section class="auth-panel" aria-labelledby="auth-title">
       <svg class="auth-panel-leaves" viewBox="0 0 520 310" aria-hidden="true" focusable="false">
         <path d="M0 30C148 78 224 178 276 310H0Z" fill="#dbeada" />

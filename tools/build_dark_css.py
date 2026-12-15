@@ -188,6 +188,12 @@ OVERRIDES = {
 """,
     # Folhas decorativas do login têm cor fixa no SVG: no escuro ficam bem discretas.
     "auth.css": """.auth-panel-leaves { opacity: .06; }
+.auth-page--login .auth-form input:not([type="checkbox"]) { border-color: #8d9fa5; background: #384b50; color: #f4f8f9; caret-color: #f4f8f9; }
+.auth-page--login .auth-form input:not([type="checkbox"])::placeholder { color: #c2d0d3; }
+.auth-page--login .auth-form input:not([type="checkbox"]):focus { border-color: #b4d7e1; outline-color: rgba(180, 215, 225, .45); }
+.auth-page--login .auth-form input:-webkit-autofill { box-shadow: 0 0 0 1000px #384b50 inset; -webkit-text-fill-color: #f4f8f9; }
+.auth-page--login :is(.auth-input-icon, .auth-password-toggle) { color: #c2d0d3; }
+.auth-page--login .auth-password-toggle:hover { background: #465e65; }
 """,
 }
 

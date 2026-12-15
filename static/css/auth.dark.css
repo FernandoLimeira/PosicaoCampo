@@ -21,4 +21,12 @@
 .auth-visual::before { background: linear-gradient(180deg, transparent 38%, rgba(43, 43, 43, 0.12) 58%, rgba(12, 15, 17, .88) 100%); }
 .auth-field-contours { color: #83a8b4; }
 .auth-title-accent { background: linear-gradient(90deg, #34464b, #3d3d3d); }
+.auth-page--login .auth-visual::before { background: linear-gradient(90deg, rgba(43, 43, 43, 0.64), rgba(43, 43, 43, 0.22) 45%, transparent 76%); }
+.auth-page--login .auth-form input:not([type="checkbox"]) { border-color: #616161; }
 .auth-panel-leaves { opacity: .06; }
+.auth-page--login .auth-form input:not([type="checkbox"]) { border-color: #8d9fa5; background: #384b50; color: #f4f8f9; caret-color: #f4f8f9; }
+.auth-page--login .auth-form input:not([type="checkbox"])::placeholder { color: #c2d0d3; }
+.auth-page--login .auth-form input:not([type="checkbox"]):focus { border-color: #b4d7e1; outline-color: rgba(180, 215, 225, .45); }
+.auth-page--login .auth-form input:-webkit-autofill { box-shadow: 0 0 0 1000px #384b50 inset; -webkit-text-fill-color: #f4f8f9; }
+.auth-page--login :is(.auth-input-icon, .auth-password-toggle) { color: #c2d0d3; }
+.auth-page--login .auth-password-toggle:hover { background: #465e65; }
