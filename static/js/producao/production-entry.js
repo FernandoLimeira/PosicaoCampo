@@ -18,6 +18,7 @@ function renderEntryOperations(row, operations = ['']) {
       ${index > 0 ? `<button class="production-sheet-op-remove" type="button" data-entry-op-remove="${index}" aria-label="Remover operação ${index + 1}">×</button>` : ''}
     </div>`).join('') + `<button class="production-sheet-op-add" type="button" data-entry-op-add title="Adicionar outra operação"
       aria-label="Adicionar operação" ${operations.length >= 10 ? 'disabled' : ''}>+</button>`;
+  syncProductionEntryWidth();
 }
 
 function productionEntryOperationValues(row) {
@@ -147,6 +148,12 @@ function productionSectorRows() {
   return [...document.querySelectorAll('[data-production-sector-row]')];
 }
 
+function syncProductionEntryWidth(rows = productionSectorRows()) {
+  const modal = document.querySelector('#production-entry-modal .production-editor-modal');
+  const count = Math.max(1, ...rows.map(row => row.querySelectorAll('[data-entry-op]').length));
+  modal?.style?.setProperty('--production-entry-operation-count', String(count));
+}
+
 function styleProductionStatusSelect(select) {
   select.className = `production-status-select ${statusMeta(select.value).className}`;
 }
@@ -168,6 +175,7 @@ function syncProductionFrontStatus() {
 
 function updateProductionSectorRows() {
   const rows = productionSectorRows();
+  syncProductionEntryWidth(rows);
   const add = document.querySelector('#production-add-sector');
   if (add) add.disabled = rows.length >= 100;
   rows.forEach(row => {

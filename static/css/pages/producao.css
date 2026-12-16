@@ -116,7 +116,14 @@
 .production-empty span { font-size: 11px; }
 .production-empty[hidden] { display: none; }
 
-.production-editor-modal { width: min(860px, calc(100vw - 30px)); }
+.production-editor-modal {
+  --production-entry-width: 860px;
+  --production-entry-operation-count: 1;
+  /* Cada operação extra ocupa 92px, mais o espaço de 6px entre os campos. */
+  width: min(calc(100vw - 30px), max(
+    var(--production-entry-width), calc(544px + (var(--production-entry-operation-count) - 1) * 98px)
+  ));
+}
 .production-editor-modal > .modal-header { padding: 20px 24px; align-items: center; }
 .production-editor-modal > .modal-footer { padding: 16px 24px; }
 .production-editor-modal .modal-footer-actions { flex-wrap: wrap; }
@@ -144,11 +151,11 @@
 }
 .production-sector-actions { display: flex; justify-content: flex-end; }
 .production-sector-controls {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  display: grid; grid-template-columns: minmax(0, 156px) minmax(0, 1fr);
   align-items: start; gap: 8px 12px;
 }
 .production-sector-controls.has-rain {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  grid-template-columns: repeat(2, minmax(0, 156px)) minmax(0, 1fr);
 }
 .production-sector-controls .field { min-width: 0; }
 .production-sector-rows { display: grid; gap: 10px; }
@@ -482,7 +489,7 @@
 .production-modal-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .production-modal-subtitle { margin: 5px 0 0; color: #5d6a71; font-size: 12px; }
 .production-modal-subtitle[hidden] { display: none; }
-.production-editor-modal.is-editing { width: min(640px, calc(100vw - 30px)); }
+.production-editor-modal.is-editing { --production-entry-width: 640px; }
 .production-entry-form.is-editing .production-location-grid { grid-template-columns: minmax(0, .8fr) minmax(0, .8fr) minmax(0, 1.4fr); }
 @media (max-width: 760px) {
   .production-entry-form.is-editing .production-location-grid { grid-template-columns: 1fr 1fr; }
@@ -776,7 +783,10 @@
 /* Coluna Operação da tabela e campo de operações do popup de editar. */
 .production-operation-codes { display: flex; flex-wrap: wrap; gap: 4px; }
 .production-operation-codes span { padding: 2px 8px; border: 1px solid #c9d8f0; border-radius: 999px; background: #f1f6fd; color: #24508f; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.production-entry-operations-field .production-sheet-operations { margin-top: 2px; }
+.production-entry-operations-field .production-sheet-operations {
+  flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px 4px;
+}
+.production-entry-operations-field .production-sheet-operation { flex-shrink: 0; }
 .production-entry-operations-field .production-sheet-operation input { min-height: 38px; }
 
 .production-os-state.is-no-operation { color: #a8680d; }

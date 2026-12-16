@@ -405,7 +405,16 @@ function sectorRow(sector, operation = '') {
   assert.deepEqual(updatedSectors.map(item => item.operation), ['101', '205']);
   assert.equal(updatedSectors[1].id, 8);
 
+  const modalOperationCount = new Map();
+  element('#production-entry-modal .production-editor-modal').style = {
+    setProperty(name, value) { modalOperationCount.set(name, value); }
+  };
+  editedSecond.operations.push({ value: '206' }, { value: '207' });
   context.updateProductionSectorRows();
+  assert.equal(modalOperationCount.get('--production-entry-operation-count'), '3');
+  editedSecond.operations.splice(1);
+  context.updateProductionSectorRows();
+  assert.equal(modalOperationCount.get('--production-entry-operation-count'), '1');
   assert.equal(editedFirst.querySelector('[data-remove-sector]').hidden, false);
   sectorEvents.click({ target: { closest: selector => editedFirst.querySelector(selector)
     || (selector === '[data-production-sector-row]' ? editedFirst : null) } });
