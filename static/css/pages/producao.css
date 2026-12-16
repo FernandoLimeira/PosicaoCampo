@@ -138,15 +138,24 @@
 .production-entry-unit-context strong { color: #243a41; font-size: 12px; }
 .production-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 12px; }
 .production-location-grid { grid-template-columns: minmax(110px, .72fr) minmax(120px, .72fr) minmax(220px, 1.56fr); }
-/* Chuva opcional do setor (turno atual) no Adicionar frente. */
-.production-rain-field { max-width: 220px; }
+.production-form-section-heading.production-sector-heading {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(135px, .9fr) auto;
+  align-items: end; gap: 10px 14px;
+}
+.production-sector-actions { display: flex; justify-content: flex-end; }
+.production-sector-controls {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: start; gap: 8px 12px;
+}
+.production-sector-controls.has-rain {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+}
+.production-sector-controls .field { min-width: 0; }
 .production-sector-rows { display: grid; gap: 10px; }
-.production-sector-row { display: grid; min-width: 0; gap: 6px; }
+.production-sector-row { display: grid; min-width: 0; gap: 8px; }
 .production-sector-row + .production-sector-row { border-top: 1px solid var(--line); padding-top: 10px; }
 .production-sector-row > [data-remove-sector] { justify-self: end; }
 #production-remove-front[hidden], #production-entry-removal-note:empty { display: none; }
-.production-sector-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.production-form-section > .production-status-field { margin: 0 0 14px; }
 .production-sector-row [data-sector-field="section"] { min-width: 0; }
 .production-sector-row .field[hidden] { display: none; }
 .production-sector-scan { display: grid; gap: 6px; font-size: 12px; }
@@ -481,6 +490,15 @@
 .production-sector-row:not(.shows-section) .production-location-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 @media (max-width: 520px) {
   .production-sector-row:not(.shows-section) .production-location-grid { grid-template-columns: 1fr; }
+  .production-form-section-heading.production-sector-heading { grid-template-columns: minmax(0, 1fr) auto; }
+  .production-sector-heading > div:first-child { grid-column: 1 / -1; }
+  .production-sector-controls.has-rain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .production-sector-controls.has-rain .production-entry-operations-field { grid-column: 1 / -1; }
+}
+@media (max-width: 370px) {
+  .production-form-section-heading.production-sector-heading,
+  .production-sector-controls,
+  .production-sector-controls.has-rain { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ===== Página Cadastros ===== */
@@ -500,7 +518,6 @@
 .production-status-select.is-wet { border-left-color: #d5a326; }
 .production-status-select.is-stopped { border-left-color: #e8731a; }
 .production-status-select:focus-visible { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(61, 105, 118, .15); }
-.production-status-field { margin-top: 12px; }
 
 
 /* ===== Página Cadastros (abas, listas e formulários) ===== */

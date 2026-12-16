@@ -14,6 +14,7 @@ const confirmations = [];
 const groupEvents = {};
 const sheetEvents = {};
 const detailClicks = [];
+const frontStatusEvents = {};
 let dashboardGroupClick;
 function element(selector) {
   if (!elements.has(selector)) elements.set(selector, {
@@ -22,6 +23,7 @@ function element(selector) {
       if (selector === '#production-groups-list') groupEvents[type] = listener;
       if (selector === '#production-sheet-rows') sheetEvents[type] = listener;
       if (selector === '#production-sector-rows') sectorEvents[type] = listener;
+      if (selector === '#production-status-options') frontStatusEvents[type] = listener;
       if (selector === '#production-front-detail-body' && type === 'click') detailClicks.push(listener);
       if (selector === '#production-group-tabs' && type === 'click') dashboardGroupClick = listener;
     },
@@ -99,7 +101,8 @@ assert.equal(vm.runInContext('productionEditingItemId', context), 2);
 assert.equal(element('#production-item-id').value, '2');
 const productionTemplate = fs.readFileSync(path.join(__dirname, '../templates/producao.html'), 'utf8');
 assert.match(productionTemplate, /id="production-item-id"\s+type="hidden"/);
-assert.match(productionTemplate, /Status da frente\s*<\/span>\s*<div id="production-status-options"[^>]*><\/div>\s*<\/label>\s*<div id="production-sector-rows"/);
+assert.match(productionTemplate, /production-sector-heading[\s\S]*Status da frente[\s\S]*id="production-add-sector"[\s\S]*id="production-sector-rows"/);
+assert.match(productionTemplate, /data-production-sector-row[\s\S]*Status do setor[\s\S]*data-sector-field="status" required/);
 assert.match(productionTemplate, /data-production-sector-row[\s\S]+data-entry-operation-inputs[\s\S]+data-remove-sector/);
 assert.match(productionTemplate, /id="production-remove-front"[^>]*>Remover frente inteira/);
 assert.doesNotMatch(productionTemplate, /production-sector-number/);
@@ -318,12 +321,16 @@ context.renderProductionItems();
 assert.equal(element('#production-empty').hidden, false);
 
 function sectorRow(sector, operation = '') {
-  const fields = { sector: { value: sector, focus() {} }, section: { value: '', focus() {} }, farm: { value: '' } };
+  const fields = {
+    sector: { value: sector, focus() {} }, section: { value: '', focus() {} }, farm: { value: '' },
+    status: { value: '', focus() {} }
+  };
   const scan = { innerHTML: '', textContent: '' };
   const suggestions = { innerHTML: '' };
   const removeButton = { hidden: true };
   const operations = [{ value: operation }];
   return { fields, scan, operations, suggestions, dataset: {},
+    cloneNode() { return sectorRow(fields.sector.value, operations[0].value); },
     remove() { sectorRows.splice(sectorRows.indexOf(this), 1); },
     querySelectorAll(selector) { return selector === '[data-entry-op]' ? operations : []; },
     querySelector(selector) {
@@ -370,10 +377,21 @@ function sectorRow(sector, operation = '') {
 
   context.refreshProductionPage = async () => {};
   element('#production-front-input').value = '7';
-  element('[data-production-status-select]').value = 'UMIDO';
+  const frontStatus = element('[data-production-status-select]');
+  frontStatus.options = ['', 'ATIVO', 'UMIDO'].map(value => ({ value }));
+  frontStatus.value = 'UMIDO';
   const editedFirst = sectorRow('42', '101');
   const editedSecond = sectorRow('43', '205');
   sectorRows.push(editedFirst, editedSecond);
+  element('#production-sector-rows').append = row => sectorRows.push(row);
+  context.setProductionSectorStatus(editedFirst, 'UMIDO');
+  context.setProductionSectorStatus(editedSecond, 'ATIVO');
+  context.syncProductionFrontStatus();
+  assert.equal(frontStatus.value, '', 'Setores com status distintos aparecem como Varia por setor no topo');
+  context.addProductionSector();
+  const addedSector = sectorRows.at(-1);
+  assert.equal(addedSector.fields.status.value, 'UMIDO', 'O novo setor começa com o status da frente');
+  addedSector.remove();
   editedFirst.dataset.linkedItemId = '2';
   editedSecond.dataset.linkedItemId = '8';
   await context.submitProductionEntry({ preventDefault() {} });
@@ -383,7 +401,7 @@ function sectorRow(sector, operation = '') {
   const updatedSectors = JSON.parse(update.options.body).sectors;
   // A edição não envia as anotações: o servidor mantém a observação e a previsão já salvas.
   assert.ok(!('observation' in updatedSectors[0]) && !('changes' in updatedSectors[0]));
-  assert.deepEqual(updatedSectors.map(item => item.status), ['UMIDO', 'UMIDO']);
+  assert.deepEqual(updatedSectors.map(item => item.status), ['UMIDO', 'ATIVO']);
   assert.deepEqual(updatedSectors.map(item => item.operation), ['101', '205']);
   assert.equal(updatedSectors[1].id, 8);
 
@@ -404,6 +422,9 @@ function sectorRow(sector, operation = '') {
   sectorRows.unshift(editedFirst);
   delete editedFirst.dataset.linkedItemId;
   delete editedSecond.dataset.linkedItemId;
+  frontStatus.value = 'UMIDO';
+  frontStatusEvents.change({ target: frontStatus });
+  assert.deepEqual(sectorRows.map(row => row.fields.status.value), ['UMIDO', 'UMIDO']);
 
   await context.removeProductionItem(2);
   assert.equal(requests.at(-1).url, '/api/production/my-items/2');

@@ -125,7 +125,7 @@ function setSelectedStatus(value) {
   const select = document.querySelector('[data-production-status-select]');
   if (!select?.options) return;
   if ([...select.options].some(option => option.value === value)) select.value = value;
-  select.className = `production-status-select ${statusMeta(select.value).className}`;
+  styleProductionStatusSelect(select);
 }
 
 function selectedStatus() {
@@ -145,6 +145,25 @@ function productionSectorField(row, field) {
 
 function productionSectorRows() {
   return [...document.querySelectorAll('[data-production-sector-row]')];
+}
+
+function styleProductionStatusSelect(select) {
+  select.className = `production-status-select ${statusMeta(select.value).className}`;
+}
+
+function setProductionSectorStatus(row, code) {
+  const select = productionSectorField(row, 'status');
+  if (!select) return;
+  const selected = productionStatuses.some(status => status.code === code) ? code : defaultStatusCode();
+  select.innerHTML = productionStatusOptionsHtml(selected);
+  select.value = selected;
+  styleProductionStatusSelect(select);
+}
+
+function syncProductionFrontStatus() {
+  const statuses = productionSectorRows().map(row => productionSectorField(row, 'status')?.value);
+  const first = statuses[0];
+  setSelectedStatus(first && statuses.every(code => code === first) ? first : '');
 }
 
 function updateProductionSectorRows() {
@@ -175,6 +194,8 @@ function addProductionSector(item = null) {
     fillProductionSectorRow(row, item);
     return;
   }
+  setProductionSectorStatus(row, selectedStatus() || productionSectorField(rows[0], 'status')?.value);
+  syncProductionFrontStatus();
   productionSectorField(row, 'sector').value = '';
   productionSectorField(row, 'farm').value = '';
   const rain = productionSectorField(row, 'rain');
@@ -444,13 +465,17 @@ function clearEntryForm(defaultUnit = selectedNavbarProductionUnit()) {
   applyProductionLocationMode();
   renderEntryGroups();
   setSelectedStatus(defaultStatusCode());
-  if (first) resetSectorFields(first);
+  if (first) {
+    setProductionSectorStatus(first, defaultStatusCode());
+    resetSectorFields(first);
+  }
   renderEntryOperations(first);
   setProductionEntryEditMode(false);
 }
 
 function fillProductionSectorRow(row, item) {
   const entry = item.entry || {};
+  setProductionSectorStatus(row, entry.status);
   if (row !== document) {
     row.dataset.linkedItemId = String(item.id);
     const operations = splitProductionOperations(entry.operation);
@@ -494,11 +519,11 @@ function openEditProductionItem(itemId) {
   renderEntryGroups(item.group_id, item.service_front_id, item);
   const [row = document] = productionSectorRows();
   fillProductionSectorRow(row, item);
-  setSelectedStatus(entry.status || defaultStatusCode());
   if (item.sector_group_id) {
     productionItems.filter(other => other.id !== item.id && other.service_front_id === item.service_front_id
       && other.sector_group_id === item.sector_group_id && other.entry).forEach(addProductionSector);
   }
+  syncProductionFrontStatus();
   setProductionEntryEditMode(true);
   // O nome da frente em edição fica em destaque no topo do popup.
   document.querySelector('#production-modal-title').textContent = item.service_name || 'Frente';
@@ -578,8 +603,6 @@ async function submitProductionEntry(event) {
 
 function collectProductionSectors() {
   const rows = productionSectorRows();
-  const status = selectedStatus();
-  if (!status) throw new Error('Selecione o status da frente.');
   const usesSection = productionEntryUsesSection();
   const seen = new Set();
   return rows.map(row => {
@@ -601,6 +624,12 @@ function collectProductionSectors() {
       throw new Error(`O setor ${sector} está repetido nesta frente.`);
     }
     seen.add(location);
+    const statusField = productionSectorField(row, 'status');
+    const status = statusField?.value;
+    if (!status) {
+      statusField?.focus();
+      throw new Error(`Selecione o status do setor ${sector}.`);
+    }
     const linkedItemId = row.dataset?.linkedItemId;
     const operation = productionEntryOperationValues(row).map(value => value.trim()).filter(Boolean).join(', ');
     // Chuva opcional do setor no turno atual (em branco = não lança).
@@ -658,7 +687,11 @@ async function removeProductionFront() {
 }
 
 document.querySelector('#production-entry-form')?.addEventListener('submit', submitProductionEntry);
-document.querySelector('#production-status-options')?.addEventListener('change', event => setSelectedStatus(event.target.value));
+document.querySelector('#production-status-options')?.addEventListener('change', event => {
+  const status = event.target.value;
+  setSelectedStatus(status);
+  productionSectorRows().forEach(row => setProductionSectorStatus(row, status));
+});
 
 document.querySelector('#production-group-input')?.addEventListener('change', () => renderEntryFronts());
 
@@ -675,6 +708,7 @@ document.querySelector('#production-sector-rows')?.addEventListener('click', eve
     clearProductionSectorScan(row);
     row.remove();
     updateProductionSectorRows();
+    syncProductionFrontStatus();
     productionSectorField(productionSectorRows()[0], 'sector')?.focus();
     return;
   }
@@ -718,6 +752,11 @@ document.querySelector('#production-sector-rows')?.addEventListener('change', as
   if (!row) return;
   const field = event.target.dataset.sectorField;
   const value = event.target.value;
+  if (field === 'status') {
+    styleProductionStatusSelect(event.target);
+    syncProductionFrontStatus();
+    return;
+  }
   if (field === 'sector' || field === 'section') clearProductionSectorScan(row);
   if (productionEntryUsesSection()) {
     // Polo MS: a seção digitada refaz a lista de setores; o setor escolhido traz a fazenda.

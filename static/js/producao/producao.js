@@ -180,6 +180,10 @@ function statusMeta(code) {
   };
 }
 
+function productionStatusOptionsHtml(selected) {
+  return productionStatuses.map(status => `<option value="${escapeHtml(status.code)}"${status.code === selected ? ' selected' : ''}>${escapeHtml(status.name)}</option>`).join('');
+}
+
 function renderStatusOptions(selectedCode = selectedStatus()) {
   const container = document.querySelector('#production-status-options');
   if (!container) return;
@@ -188,9 +192,9 @@ function renderStatusOptions(selectedCode = selectedStatus()) {
     return;
   }
   const selected = productionStatuses.some(status => status.code === selectedCode) ? selectedCode : defaultStatusCode();
-  container.innerHTML = `<select class="production-status-select ${statusMeta(selected).className}" data-production-status-select aria-label="Status da frente">${
-    productionStatuses.map(status => `<option value="${escapeHtml(status.code)}" ${status.code === selected ? 'selected' : ''}>${escapeHtml(status.name)}</option>`).join('')
-  }</select>`;
+  container.innerHTML = `<select class="production-status-select ${statusMeta(selected).className}" data-production-status-select
+    aria-labelledby="production-front-status-label" title="Aplica o status a todos os setores">
+    <option value="" disabled hidden>Varia por setor</option>${productionStatusOptionsHtml(selected)}</select>`;
 }
 
 function visibleProductionItems() {
