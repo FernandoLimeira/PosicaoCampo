@@ -122,17 +122,6 @@ function renderEntryFronts(selectedFrontId = null, fallbackItem = null) {
     : '<option value="">Nenhuma frente/serviço cadastrada neste grupo</option>';
 }
 
-function setSelectedStatus(value) {
-  const select = document.querySelector('[data-production-status-select]');
-  if (!select?.options) return;
-  if ([...select.options].some(option => option.value === value)) select.value = value;
-  styleProductionStatusSelect(select);
-}
-
-function selectedStatus() {
-  return document.querySelector('[data-production-status-select]')?.value || '';
-}
-
 function defaultStatusCode() {
   return productionStatuses.find(status => status.code === 'EM ATIVIDADE')?.code
     || productionStatuses[0]?.code
@@ -162,15 +151,11 @@ function setProductionSectorStatus(row, code) {
   const select = productionSectorField(row, 'status');
   if (!select) return;
   const selected = productionStatuses.some(status => status.code === code) ? code : defaultStatusCode();
-  select.innerHTML = productionStatusOptionsHtml(selected);
+  select.innerHTML = productionStatuses.map(status =>
+    `<option value="${escapeHtml(status.code)}"${status.code === selected ? ' selected' : ''}>${escapeHtml(status.name)}</option>`
+  ).join('');
   select.value = selected;
   styleProductionStatusSelect(select);
-}
-
-function syncProductionFrontStatus() {
-  const statuses = productionSectorRows().map(row => productionSectorField(row, 'status')?.value);
-  const first = statuses[0];
-  setSelectedStatus(first && statuses.every(code => code === first) ? first : '');
 }
 
 function updateProductionSectorRows() {
@@ -202,8 +187,7 @@ function addProductionSector(item = null) {
     fillProductionSectorRow(row, item);
     return;
   }
-  setProductionSectorStatus(row, selectedStatus() || productionSectorField(rows[0], 'status')?.value);
-  syncProductionFrontStatus();
+  setProductionSectorStatus(row, productionSectorField(rows[0], 'status')?.value);
   productionSectorField(row, 'sector').value = '';
   productionSectorField(row, 'farm').value = '';
   const rain = productionSectorField(row, 'rain');
@@ -472,7 +456,6 @@ function clearEntryForm(defaultUnit = selectedNavbarProductionUnit()) {
   }
   applyProductionLocationMode();
   renderEntryGroups();
-  setSelectedStatus(defaultStatusCode());
   if (first) {
     setProductionSectorStatus(first, defaultStatusCode());
     resetSectorFields(first);
@@ -531,7 +514,6 @@ function openEditProductionItem(itemId) {
     productionItems.filter(other => other.id !== item.id && other.service_front_id === item.service_front_id
       && other.sector_group_id === item.sector_group_id && other.entry).forEach(addProductionSector);
   }
-  syncProductionFrontStatus();
   setProductionEntryEditMode(true);
   // O nome da frente em edição fica em destaque no topo do popup.
   document.querySelector('#production-modal-title').textContent = item.service_name || 'Frente';
@@ -695,11 +677,6 @@ async function removeProductionFront() {
 }
 
 document.querySelector('#production-entry-form')?.addEventListener('submit', submitProductionEntry);
-document.querySelector('#production-status-options')?.addEventListener('change', event => {
-  const status = event.target.value;
-  setSelectedStatus(status);
-  productionSectorRows().forEach(row => setProductionSectorStatus(row, status));
-});
 
 document.querySelector('#production-group-input')?.addEventListener('change', () => renderEntryFronts());
 
@@ -716,7 +693,6 @@ document.querySelector('#production-sector-rows')?.addEventListener('click', eve
     clearProductionSectorScan(row);
     row.remove();
     updateProductionSectorRows();
-    syncProductionFrontStatus();
     productionSectorField(productionSectorRows()[0], 'sector')?.focus();
     return;
   }
@@ -762,7 +738,6 @@ document.querySelector('#production-sector-rows')?.addEventListener('change', as
   const value = event.target.value;
   if (field === 'status') {
     styleProductionStatusSelect(event.target);
-    syncProductionFrontStatus();
     return;
   }
   if (field === 'sector' || field === 'section') clearProductionSectorScan(row);

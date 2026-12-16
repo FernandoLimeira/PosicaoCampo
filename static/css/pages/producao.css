@@ -146,8 +146,8 @@
 .production-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 12px; }
 .production-location-grid { grid-template-columns: minmax(110px, .72fr) minmax(120px, .72fr) minmax(220px, 1.56fr); }
 .production-form-section-heading.production-sector-heading {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(135px, .9fr) auto;
-  align-items: end; gap: 10px 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 10px 14px;
 }
 .production-sector-actions { display: flex; justify-content: flex-end; }
 .production-sector-controls {
@@ -173,19 +173,6 @@
 .production-remove-sector { color: #a12d35; }
 .production-remove-sector:hover { color: #81242c; }
 .production-form-grid-full { grid-column: 1 / -1; }
-.production-status-field { margin: 0; padding: 0; border: 0; }
-.production-status-field legend { margin-bottom: 7px; color: #697479; font-size: 9px; font-weight: 800; letter-spacing: .55px; text-transform: uppercase; }
-.production-status-field .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.production-status-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.production-status-option { --status-color: #879094; min-width: 0; min-height: 48px; padding: 9px 10px; display: flex; align-items: center; gap: 8px; border: 1px solid #d9e0e3; border-left: 3px solid var(--status-color); border-radius: var(--control-radius); background: #fff; cursor: pointer; transition: background-color .15s ease, border-color .15s ease; }
-.production-status-option input { width: 15px; height: 15px; flex: 0 0 auto; accent-color: var(--status-color); }
-.production-status-option span { color: #435259; font-size: 11px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
-.production-status-option.is-active { --status-color: #188a45; }
-.production-status-option.is-wet { --status-color: #b88a0c; }
-.production-status-option.is-waiting { --status-color: #879094; }
-.production-status-option.is-stopped { --status-color: #e8731a; }
-.production-status-option:hover { background: #f6f9f7; }
-.production-status-option:has(input:checked) { background: #f6f9f7; border-color: var(--status-color); }
 
 .production-config-pane { min-height: 0; overflow-y: auto; padding: 20px 24px 24px; }
 #production-front-editor:not([open]) { overflow: hidden; }
@@ -243,7 +230,6 @@
 @media (max-width: 900px) {
   .production-page { padding: 18px 16px 30px; }
   .production-config-grid { grid-template-columns: 1fr; }
-  .production-status-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 620px) {
@@ -252,7 +238,6 @@
   .production-entry-unit-context { width: 100%; align-items: flex-start; }
   .production-form-grid, .production-location-grid { grid-template-columns: 1fr; }
   .production-form-grid-full { grid-column: 1; }
-  .production-status-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .production-editor-modal > .modal-header { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
   .production-editor-modal > .modal-header > div:first-child { grid-column: 1; grid-row: 1; }
   .production-modal-header-actions { display: contents; }
@@ -497,8 +482,6 @@
 .production-sector-row:not(.shows-section) .production-location-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 @media (max-width: 520px) {
   .production-sector-row:not(.shows-section) .production-location-grid { grid-template-columns: 1fr; }
-  .production-form-section-heading.production-sector-heading { grid-template-columns: minmax(0, 1fr) auto; }
-  .production-sector-heading > div:first-child { grid-column: 1 / -1; }
   .production-sector-controls.has-rain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .production-sector-controls.has-rain .production-entry-operations-field { grid-column: 1 / -1; }
 }
@@ -512,10 +495,8 @@
 .production-catalog-panel.is-readonly .production-config-list-actions:not([data-responsibility-actions]) { display: none; }
 .production-operation-active { display: flex; align-items: center; gap: 6px; color: #405159; font-size: 11px; font-weight: 700; }
 .production-operation-active input { width: 16px; height: 16px; min-height: 0; }
-.production-entry-form.is-editing .production-status-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* Status do setor: barra seletora simples com a cor do status. */
-.production-status-options, .production-entry-form.is-editing .production-status-options { display: block; }
 .production-status-select {
   width: 100%; min-height: 40px; padding: 0 12px 0 14px;
   border: 1px solid #d3dbe0; border-left: 5px solid #9aa3a7; border-radius: 8px;
@@ -1054,7 +1035,6 @@ button.pdash-kpi.is-amber.is-active { box-shadow: 0 0 0 3px rgba(213, 163, 38, .
 
 /* ===== Status com as cores harmonizadas da paleta (cartões, barras, resumo, selos) ===== */
 .production-status-dot.is-waiting { background: var(--status-wait); }
-.production-status-option.is-waiting { --status-color: var(--status-wait); }
 .pdash-bar-segment.is-active, .pdash-legend-item.is-active i { background: var(--status-ok); }
 .pdash-bar-segment.is-wet, .pdash-legend-item.is-wet i { background: var(--status-wet); }
 .pdash-bar-segment.is-waiting, .pdash-legend-item.is-waiting i { background: var(--status-wait); }

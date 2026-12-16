@@ -14,7 +14,6 @@ const confirmations = [];
 const groupEvents = {};
 const sheetEvents = {};
 const detailClicks = [];
-const frontStatusEvents = {};
 let dashboardGroupClick;
 function element(selector) {
   if (!elements.has(selector)) elements.set(selector, {
@@ -23,7 +22,6 @@ function element(selector) {
       if (selector === '#production-groups-list') groupEvents[type] = listener;
       if (selector === '#production-sheet-rows') sheetEvents[type] = listener;
       if (selector === '#production-sector-rows') sectorEvents[type] = listener;
-      if (selector === '#production-status-options') frontStatusEvents[type] = listener;
       if (selector === '#production-front-detail-body' && type === 'click') detailClicks.push(listener);
       if (selector === '#production-group-tabs' && type === 'click') dashboardGroupClick = listener;
     },
@@ -101,7 +99,8 @@ assert.equal(vm.runInContext('productionEditingItemId', context), 2);
 assert.equal(element('#production-item-id').value, '2');
 const productionTemplate = fs.readFileSync(path.join(__dirname, '../templates/producao.html'), 'utf8');
 assert.match(productionTemplate, /id="production-item-id"\s+type="hidden"/);
-assert.match(productionTemplate, /production-sector-heading[\s\S]*Status da frente[\s\S]*id="production-add-sector"[\s\S]*id="production-sector-rows"/);
+assert.match(productionTemplate, /production-sector-heading[\s\S]*id="production-add-sector"[\s\S]*id="production-sector-rows"/);
+assert.doesNotMatch(productionTemplate, /id="production-status-options"/);
 assert.match(productionTemplate, /data-production-sector-row[\s\S]*Status do setor[\s\S]*data-sector-field="status" required/);
 assert.match(productionTemplate, /data-production-sector-row[\s\S]+data-entry-operation-inputs[\s\S]+data-remove-sector/);
 assert.match(productionTemplate, /id="production-remove-front"[^>]*>Remover frente inteira/);
@@ -377,17 +376,12 @@ function sectorRow(sector, operation = '') {
 
   context.refreshProductionPage = async () => {};
   element('#production-front-input').value = '7';
-  const frontStatus = element('[data-production-status-select]');
-  frontStatus.options = ['', 'ATIVO', 'UMIDO'].map(value => ({ value }));
-  frontStatus.value = 'UMIDO';
   const editedFirst = sectorRow('42', '101');
   const editedSecond = sectorRow('43', '205');
   sectorRows.push(editedFirst, editedSecond);
   element('#production-sector-rows').append = row => sectorRows.push(row);
   context.setProductionSectorStatus(editedFirst, 'UMIDO');
   context.setProductionSectorStatus(editedSecond, 'ATIVO');
-  context.syncProductionFrontStatus();
-  assert.equal(frontStatus.value, '', 'Setores com status distintos aparecem como Varia por setor no topo');
   context.addProductionSector();
   const addedSector = sectorRows.at(-1);
   assert.equal(addedSector.fields.status.value, 'UMIDO', 'O novo setor começa com o status da frente');
@@ -431,9 +425,6 @@ function sectorRow(sector, operation = '') {
   sectorRows.unshift(editedFirst);
   delete editedFirst.dataset.linkedItemId;
   delete editedSecond.dataset.linkedItemId;
-  frontStatus.value = 'UMIDO';
-  frontStatusEvents.change({ target: frontStatus });
-  assert.deepEqual(sectorRows.map(row => row.fields.status.value), ['UMIDO', 'UMIDO']);
 
   await context.removeProductionItem(2);
   assert.equal(requests.at(-1).url, '/api/production/my-items/2');
@@ -445,7 +436,7 @@ function sectorRow(sector, operation = '') {
   const batch = requests.at(-1);
   assert.equal(batch.url, '/api/production/my-items/batch');
   assert.deepEqual(JSON.parse(batch.options.body).sectors.map(item => [item.sector, item.status, item.operation]),
-    [['42', 'UMIDO', '101'], ['43', 'UMIDO', '205']]);
+    [['42', 'UMIDO', '101'], ['43', 'ATIVO', '205']]);
   sectorRows[1].fields.sector.value = ' 42 ';
   const requestCount = requests.length;
   await context.submitProductionEntry({ preventDefault() {} });
@@ -474,8 +465,8 @@ function sectorRow(sector, operation = '') {
   await context.loadProductionConfigStatuses();
   await context.loadProductionStatuses();
   assert.doesNotMatch(element('#production-status-list').innerHTML, /Status excluído/);
-  context.renderStatusOptions();
-  assert.doesNotMatch(element('#production-status-options').innerHTML, /Status excluído/);
+  context.setProductionSectorStatus(editedFirst, 'ANTIGO');
+  assert.doesNotMatch(editedFirst.fields.status.innerHTML, /Status excluído/);
   assert.match(context.statusBadge('ANTIGO'), /is-wet.*Status excluído/);
   await context.deleteProductionStatus(9, 'Status excluído');
   assert(requests.some(request => request.url === '/api/production/statuses/9' && request.options?.method === 'DELETE'));

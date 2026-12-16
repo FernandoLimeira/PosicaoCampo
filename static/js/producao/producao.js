@@ -180,23 +180,6 @@ function statusMeta(code) {
   };
 }
 
-function productionStatusOptionsHtml(selected) {
-  return productionStatuses.map(status => `<option value="${escapeHtml(status.code)}"${status.code === selected ? ' selected' : ''}>${escapeHtml(status.name)}</option>`).join('');
-}
-
-function renderStatusOptions(selectedCode = selectedStatus()) {
-  const container = document.querySelector('#production-status-options');
-  if (!container) return;
-  if (!productionStatuses.length) {
-    container.innerHTML = '<div class="production-empty"><span>Nenhum status configurado.</span></div>';
-    return;
-  }
-  const selected = productionStatuses.some(status => status.code === selectedCode) ? selectedCode : defaultStatusCode();
-  container.innerHTML = `<select class="production-status-select ${statusMeta(selected).className}" data-production-status-select
-    aria-labelledby="production-front-status-label" title="Aplica o status a todos os setores">
-    <option value="" disabled hidden>Varia por setor</option>${productionStatusOptionsHtml(selected)}</select>`;
-}
-
 function visibleProductionItems() {
   const items = consolidateProductionItems(productionItems, { withSectorPair: productionUnitUsesSection(currentProductionUnit()) });
   // Sem a barra de filtros na página (painel gerencial), filtros salvos não escondem frentes.
@@ -584,7 +567,6 @@ async function refreshProductionPage(unit = currentProductionUnit(), { keepFilte
     await Promise.all([loadProductionCatalog(unit, epoch), loadProductionStatuses()]);
     if (!isCurrentProductionRequest(unit, epoch)) return;
     if (page !== 'production_catalog') {
-      renderStatusOptions(defaultStatusCode());
       await loadProductionItems(unit, epoch);
     }
   } catch (error) {

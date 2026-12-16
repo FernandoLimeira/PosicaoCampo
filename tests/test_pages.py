@@ -639,7 +639,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(page["status"], 200)
         for marker in (
             'id="production-entry-modal"', 'id="production-entry-form"', 'id="production-item-id"',
-            'id="production-status-options"',
+            'data-sector-field="status"',
             'id="production-dashboard"', 'id="production-front-cards"',
             'id="production-front-detail-modal"', 'id="production-group-tabs"',
         ):

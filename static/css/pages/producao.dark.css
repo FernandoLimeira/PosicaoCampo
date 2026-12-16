@@ -36,15 +36,6 @@
 .production-entry-unit-context strong { color: #d2d2d2; }
 .production-remove-sector { color: #d4666e; }
 .production-remove-sector:hover { color: #dd868d; }
-.production-status-field legend { color: #999999; }
-.production-status-option { --status-color: #3d3d3d; border: 1px solid #464646; background: #2a2a2a; }
-.production-status-option span { color: #b6b6b6; }
-.production-status-option.is-active { --status-color: #2c9656; }
-.production-status-option.is-wet { --status-color: #987b2c; }
-.production-status-option.is-waiting { --status-color: #3d3d3d; }
-.production-status-option.is-stopped { --status-color: #c6783c; }
-.production-status-option:hover { background: #262626; }
-.production-status-option:has(input:checked) { background: #262626; }
 .production-config-heading h3 { color: #d2d2d2; }
 .production-config-heading p { color: #999999; }
 .production-config-card-title strong { color: #d1d1d1; }

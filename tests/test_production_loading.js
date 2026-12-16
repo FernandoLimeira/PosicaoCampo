@@ -23,7 +23,6 @@ function setup(page = '/producao') {
   vm.runInContext(`productionAccess = {enabled: true, units: ['PPT','NRD'], permissions: {summary: true}};
     renderProductionFilters = () => {};
     renderProductionItems = () => {};
-    renderStatusOptions = () => {};
     saoPauloIsoDate = () => '2026-10-23';`, context);
   return {context, pending, elements, select(value) { unit = value; },
     state() { return JSON.parse(vm.runInContext('JSON.stringify({productionItems, productionCatalog})', context)); }};
