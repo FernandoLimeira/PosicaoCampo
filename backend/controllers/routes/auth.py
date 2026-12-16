@@ -1,7 +1,7 @@
 """Login, logout e sessão atual (rotas avaliadas antes da checagem global de permissão)."""
 from http import HTTPStatus
 
-from ...config import SESSION_COOKIE
+from ...config import SESSION_COOKIE, STATIC_DIR
 from ...models.module_access import get_module_access, landing_page
 from ...models.production import get_user_access as get_production_user_access
 from ...models.users import change_initial_password, delete_session, login_user
@@ -13,7 +13,7 @@ from ..auth import (
     _login_blocked,
     _record_login_failure,
 )
-from ..http import _cookies, _page, _redirect
+from ..http import _cookies, _file, _page, _redirect
 
 
 def _login_response(req, user, token, remember_me):
@@ -34,6 +34,10 @@ def handle(req):
         if user:
             return _redirect(req.start_response, user.get("home_path", "/"))
         return _page(req.start_response, "login.html")
+
+    # A imagem passa pelo aplicativo para receber o tipo WebP mesmo quando /assets/ é servido pela hospedagem.
+    if path == "/login/imagem.webp" and method == "GET":
+        return _file(req.start_response, STATIC_DIR / "assets" / "login-field-sunrise-v1.webp")
 
     if path == PASSWORD_CHANGE_PATH and method == "GET":
         if not user or not user["require_password_change"]:

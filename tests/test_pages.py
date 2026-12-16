@@ -984,7 +984,7 @@ class PageTests(unittest.TestCase):
         self.assertIn('Use seu usuário e senha', response["body"])
         self.assertIn('class="auth-leaf-mark"', response["body"])
         self.assertIn('class="auth-input-icon"', response["body"])
-        self.assertIn('/assets/login-field-sunrise-v1.webp', response["body"])
+        self.assertIn('src="/login/imagem.webp"', response["body"])
         self.assertNotIn('aria-label="Navegação principal"', response["body"])
         self.assertIn('id="remember-me"', response["body"])
         self.assertIn('id="toggle-password"', response["body"])
@@ -994,10 +994,11 @@ class PageTests(unittest.TestCase):
         parser.feed(response["body"])
         for asset in parser.assets:
             self.assertEqual(self.request(asset)["status"], 200, asset)
-        photo = self.request("/assets/login-field-sunrise-v1.webp")
+        photo = self.request("/login/imagem.webp")
         self.assertEqual(photo["headers"]["Content-Type"], "image/webp")
         self.assertEqual(photo["body"][:4], b"RIFF")
         self.assertEqual(photo["body"][8:12], b"WEBP")
+        self.assertEqual(photo["body"], self.request("/assets/login-field-sunrise-v1.webp")["body"])
 
     def login(self, *, remember_me=False, cookie=None, overrides=None):
         response = self.request("/api/auth/login", method="POST", body={

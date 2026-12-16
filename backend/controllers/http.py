@@ -11,6 +11,7 @@ from ..views.templates import render_template
 
 # Fonte do sistema (Inter, WOFF2): versões antigas do Python não conhecem o tipo.
 mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("image/webp", ".webp")
 
 AUTH_REQUIRED_MESSAGE = "Autenticação necessária."
 
