@@ -7,6 +7,8 @@ from datetime import date
 from typing import Any
 
 from ...services.operational_shifts import SHIFT_MINUTES
+from ...services.front_identifiers import normalize_label
+from ...services.pagination import PageRequest
 from ..constants import ALLOWED_UNIT_CODES
 from ..storage import DEFAULT_PRODUCTION_RESPONSIBILITY_ROLE_ID, connection, validate_actor
 from .common import _clean_text, _normalize_unit, _normalize_work_date
@@ -66,7 +68,8 @@ def _require_responsibility_edit(conn: sqlite3.Connection, user_id: int, action:
         raise PermissionError("Você não possui permissão para alterar este cadastro.")
 
 
-def get_responsibility_catalog(user_id: int, unit_code: Any) -> dict[str, Any]:
+def get_responsibility_catalog(user_id: int, unit_code: Any, *,
+                               page: PageRequest | None = None, search: str = "") -> dict[str, Any]:
     unit = _normalize_unit(unit_code)
     with connection() as conn:
         access = _require_access(conn, user_id, unit=unit)
@@ -82,7 +85,22 @@ def get_responsibility_catalog(user_id: int, unit_code: Any) -> dict[str, Any]:
                ORDER BY r.work_date DESC,f.name COLLATE NOCASE,r.shift,r.id""",
             (unit,),
         )]
-        return {"rules": rules, "roles": roles, "permissions": _responsibility_permissions(access)}
+        pagination = {}
+        if page:
+            batches = {}
+            for rule in rules:
+                key = tuple(rule[field] for field in _SCHEDULE_FIELDS)
+                batches.setdefault(key, []).append(rule)
+            groups = sorted(batches.values(), key=lambda group: normalize_label(group[0]["responsible_name"]))
+            term = search.lower().strip()
+            if term:
+                groups = [group for group in groups if term in " ".join(
+                    str(rule[field] or "") for rule in group
+                    for field in ("responsible_name", "relief_name", "role_name", "service_name", "shift")
+                ).lower()]
+            window, pagination = page.window(len(groups))
+            rules = [rule for group in groups[window] for rule in group]
+        return {"rules": rules, "roles": roles, "permissions": _responsibility_permissions(access), **pagination}
 
 
 def save_responsibility_role(user_id: int, payload: Any, *, role_id: int | None = None) -> int:

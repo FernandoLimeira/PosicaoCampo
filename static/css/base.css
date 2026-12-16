@@ -188,6 +188,32 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   flex-direction: column;
 }
 
+.list-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding-block: 12px 2px; color: var(--muted); font-size: 12px; }
+.list-pagination > div { display: flex; gap: 8px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+
+  .app-content { view-transition-name: app-page; }
+
+  ::view-transition-group(root),
+  ::view-transition-group(app-page),
+  ::view-transition-new(root) { animation: none; }
+
+  ::view-transition-old(root),
+  ::view-transition-old(app-page) { display: none; }
+
+  ::view-transition-new(app-page) {
+    mix-blend-mode: normal;
+    animation: app-page-enter 140ms ease-out both;
+  }
+
+  @keyframes app-page-enter {
+    from { opacity: .8; }
+    to { opacity: 1; }
+  }
+}
+
 .has-section-header .app-navbar,
 .section-header {
   background: var(--deep);

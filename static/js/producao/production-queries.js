@@ -3,6 +3,8 @@
 // consultas e atualizar as existentes (o comando não é executado aqui).
 let productionQueries = [];
 let productionQueriesEditable = false;
+let productionQueriesPage = 1;
+let productionQueriesRequest = 0;
 
 const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
 
@@ -39,11 +41,16 @@ function renderProductionQueries() {
     productionQueriesEditable ? 'Use “+ Nova consulta” para guardar o SELECT das ordens de serviço.' : 'Peça a quem configura a Produção para cadastrar a consulta.'}</span></div>`;
 }
 
-async function loadProductionQueries() {
-  const data = await apiRequest('/api/production/queries');
+async function loadProductionQueries(page = productionQueriesPage) {
+  const request = ++productionQueriesRequest;
+  const data = await apiRequest(`/api/production/queries?${new URLSearchParams({ page, page_size: 6 })}`);
+  if (request !== productionQueriesRequest) return;
+  productionQueriesPage = data.page;
   productionQueries = Array.isArray(data?.queries) ? data.queries : [];
   productionQueriesEditable = Boolean(data?.can_configure);
   renderProductionQueries();
+  renderListPagination('production-queries-pagination', data,
+    number => loadProductionQueries(number).catch(error => showToast(error.message, true)));
 }
 
 function openProductionQueryModal(query = null) {

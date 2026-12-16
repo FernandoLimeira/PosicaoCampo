@@ -279,6 +279,14 @@ class ServiceOrderTests(unittest.TestCase):
             {"number": "5503", "sector": "999", "operation": "338"},
         ], filename="ordens.xlsx")
         self.assertEqual((result["imported"], result["removed"]), (2, 0))
+        first_page = service_orders.list_service_orders(self.user["id"], "PPT", summary=True, page=1, page_size=1)
+        second_page = service_orders.list_service_orders(self.user["id"], "PPT", summary=True, page=2, page_size=1)
+        self.assertEqual((first_page["total"], first_page["filtered_total"]), (2, 2))
+        self.assertEqual([item["number"] for item in first_page["orders"] + second_page["orders"]], ["5503", "5501"])
+        filtered = service_orders.list_service_orders(self.user["id"], "PPT", "tratos",
+                                                      summary=True, page=2, page_size=1)
+        self.assertEqual((filtered["total"], filtered["filtered_total"], filtered["page"]), (2, 1, 1))
+        self.assertEqual([item["number"] for item in filtered["orders"]], ["5501"])
         # Sem operação informada: "Sem operação", mesmo com O.S. no setor (o "Ver" mostra as O.S.).
         order = production.list_my_items(self.user["id"], "PPT", "2026-11-10")["items"][0]["service_order"]
         self.assertEqual(order["status"], "no_operation")

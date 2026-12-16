@@ -33,6 +33,22 @@ async function apiRequest(path, options = {}) {
   return data;
 }
 
+function renderListPagination(id, data, loadPage) {
+  const nav = document.querySelector(`#${id}`);
+  if (!nav) return;
+  const { page, page_size: size, filtered_total: total } = data;
+  const pages = Math.max(1, Math.ceil(total / size));
+  nav.hidden = pages <= 1;
+  if (nav.hidden) return;
+  nav.innerHTML = `<span aria-live="polite">${(page - 1) * size + 1}–${Math.min(page * size, total)} de ${total} · Página ${page} de ${pages}</span>
+    <div><button type="button" data-page-offset="-1"${page <= 1 ? ' disabled' : ''}>Anterior</button>
+    <button type="button" data-page-offset="1"${page >= pages ? ' disabled' : ''}>Próxima</button></div>`;
+  nav.onclick = event => {
+    const button = event.target.closest('[data-page-offset]');
+    if (button) loadPage(page + Number(button.dataset.pageOffset));
+  };
+}
+
 // Importação do Excel de pesagem da balança (Posição de Campo e Entrega CTT).
 // Cada importação substitui a base inteira: vale sempre o último SELECT importado.
 async function importWeighingFile(file) {

@@ -117,8 +117,10 @@ async function initializeApp() {
   setupEvents();
 
   try {
-    await loadServerState();
-    if (await loadWeighingSummary()) renderDashboard();
+    const position = loadServerState();
+    const weighing = loadWeighingSummary();
+    await position;
+    if (await weighing) renderDashboard();
     try {
       await loadSectorBase({ render: true });
     } catch (sectorError) {

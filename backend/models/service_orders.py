@@ -26,6 +26,7 @@ import time
 from typing import Any
 
 from ..services.front_identifiers import natural_key, normalize_label
+from ..services.pagination import PageRequest
 from .production import _normalize_unit, _require_access, split_operations
 from .production import _require_configure as _require_production_configure
 from .storage import connection, validate_actor
@@ -155,10 +156,12 @@ def import_service_orders(user_id: int, unit_code: Any, records: list[dict[str, 
 
 
 def list_service_orders(user_id: int, unit_code: Any, search: Any = None, *, summary: bool = False,
-                        sector: Any = None, section: Any = None, all_sections: bool = False) -> dict[str, Any]:
+                        sector: Any = None, section: Any = None, all_sections: bool = False,
+                        page: int | None = None, page_size: int = 12) -> dict[str, Any]:
     """O.S. da base única (todas as unidades). A busca é aplicada antes de ler o detalhe
     de cada O.S.; ``summary`` devolve só o resumo (sem as linhas do arquivo)."""
     unit = _normalize_unit(unit_code)
+    pagination_request = PageRequest(page, page_size) if page is not None else None
     columns = "*" if not summary else SUMMARY_COLUMNS
     with connection() as conn:
         access = _require_access(conn, user_id, unit=unit)
@@ -178,16 +181,20 @@ def list_service_orders(user_id: int, unit_code: Any, search: Any = None, *, sum
     term = normalize_label(search)
     selected = [row for row in rows if not term or term in normalize_label(" ".join(str(row[field] or "") for field in (
         "order_number", "sector", "section", "operation", "operation_name", "cost_center")))]
-    orders = [_order_payload(row, full=not summary) for row in selected]
-    orders.sort(key=lambda order: (natural_key(order["sector"]), natural_key(order["section"]),
-                                   natural_key(order["operation"]), natural_key(order["number"])))
+    selected.sort(key=lambda row: (natural_key(row["sector"]), natural_key(row["section"]),
+                                   natural_key(row["operation"]), natural_key(row["order_number"])))
+    pagination = {}
+    if pagination_request:
+        window, pagination = pagination_request.window(len(selected))
+        selected = selected[window]
     return {
-        "unit": unit, "orders": orders, "total": int(total),
+        "unit": unit, "orders": [_order_payload(row, full=not summary) for row in selected], "total": int(total),
         "last_import": {
             "file": last["import_file"], "imported_at": int(last["imported_at"]),
             "imported_by": last["imported_by_name"],
         } if last else None,
         "can_import": bool(access["can_configure"]),
+        **pagination,
     }
 
 
@@ -317,7 +324,8 @@ def _operation_payload(row: sqlite3.Row, used: set[str]) -> dict[str, Any]:
     }
 
 
-def list_operations(user_id: int, *, include_inactive: bool = False, usage: bool = True) -> dict[str, Any]:
+def list_operations(user_id: int, *, include_inactive: bool = False, usage: bool = True,
+                    page: PageRequest | None = None, search: str = "") -> dict[str, Any]:
     with connection() as conn:
         access = _require_access(conn, user_id)
         # Operações inativas só aparecem para quem configura (como no catálogo de frentes).
@@ -329,9 +337,18 @@ def list_operations(user_id: int, *, include_inactive: bool = False, usage: bool
         ).fetchall()
         # "Em uso" percorre os lançamentos; quem só precisa da lista (popup) dispensa.
         used = _operations_in_use(conn) if usage else set()
-    operations = [_operation_payload(row, used) for row in rows]
-    operations.sort(key=lambda item: (item["position"], natural_key(item["code"])))
-    return {"operations": operations, "can_configure": bool(access["can_configure"])}
+    pagination = {}
+    if page and (term := search.strip().lower()):
+        rows = [row for row in rows if term in " ".join((
+            row["code"], row["name"], row["front_name"] or "Sem frente vinculada",
+            "em uso" if row["code_key"] in used else "", "" if row["is_active"] else "inativa",
+        )).lower()]
+    rows.sort(key=lambda row: (row["position"], natural_key(row["code"]), row["id"]))
+    if page:
+        window, pagination = page.window(len(rows))
+        rows = rows[window]
+    return {"operations": [_operation_payload(row, used) for row in rows],
+            "can_configure": bool(access["can_configure"]), **pagination}
 
 
 def save_operation(user_id: int, payload: Any, *, operation_id: int | None = None) -> dict[str, Any]:
@@ -419,14 +436,17 @@ def _query_payload(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def list_sql_queries(user_id: int) -> dict[str, Any]:
+def list_sql_queries(user_id: int, *, page: PageRequest | None = None) -> dict[str, Any]:
+    query = """SELECT q.*, u.name AS updated_by_name FROM production_sql_queries q
+               LEFT JOIN auth.users u ON u.id=q.updated_by ORDER BY q.position, q.name COLLATE NOCASE, q.id"""
+    pagination = {}
     with connection() as conn:
         access = _require_access(conn, user_id)
-        rows = conn.execute(
-            """SELECT q.*, u.name AS updated_by_name FROM production_sql_queries q
-               LEFT JOIN auth.users u ON u.id=q.updated_by ORDER BY q.position, q.name COLLATE NOCASE""",
-        ).fetchall()
-    return {"queries": [_query_payload(row) for row in rows], "can_configure": bool(access["can_configure"])}
+        if page:
+            rows, pagination = page.fetch(conn, query, "SELECT COUNT(*) FROM production_sql_queries")
+        else:
+            rows = conn.execute(query).fetchall()
+    return {"queries": [_query_payload(row) for row in rows], "can_configure": bool(access["can_configure"]), **pagination}
 
 
 def save_sql_query(user_id: int, payload: Any, *, query_id: int | None = None) -> dict[str, Any]:

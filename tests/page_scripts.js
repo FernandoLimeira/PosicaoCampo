@@ -31,7 +31,7 @@ const PAGE_SCRIPTS = {
   '/emitir-posicao-global': [...BASE_SCRIPTS, 'core/field-fronts.js', 'core/field-indicators.js', 'core/field-rain.js', 'reports-export/shared-drawing.js',
     'reports-export/field-report-data.js', 'reports-export/global-report.js', 'reports-export/sacarose-export.js', 'reports-export/rain-export.js',
     'producao/production-status-groups.js', 'producao/production-consolidation.js', 'producao/production-export.js', 'emissao/emissao.js'],
-  '/setores': [...BASE_SCRIPTS, 'core/sector-base.js', 'setores/setores.js'],
+  '/setores': [...BASE_SCRIPTS, 'setores/setores.js'],
   '/retornos': [...BASE_SCRIPTS, 'retornos/return-analysis.js'],
   '/historico': [...BASE_SCRIPTS, 'historico/historico.js'],
   '/entrega-ctt/consultas': [...BASE_SCRIPTS, 'entrega/entrega.js'],

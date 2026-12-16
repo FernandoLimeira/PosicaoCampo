@@ -206,9 +206,12 @@ def handle(req):
         if not user:
             return req.unauthorized()
         def orders():
+            page = req.param("page")
             data = list_service_orders(user["id"], req.param("unit", ""), req.param("search"),
                                        summary=req.param("summary") == "1", sector=req.param("sector"),
-                                       section=req.param("section"), all_sections=req.param("all_sections") == "1")
+                                       section=req.param("section"), all_sections=req.param("all_sections") == "1",
+                                       page=int(page) if page is not None else None,
+                                       page_size=int(req.param("page_size", "12")) if page is not None else 12)
             if not _can_view_area(user, "production_orders"):
                 data = {"unit": data["unit"], "orders": data["orders"]}
             return req.json(HTTPStatus.OK, data)
@@ -233,7 +236,7 @@ def handle(req):
         if not user:
             return req.unauthorized()
         if method == "GET":
-            return req.guarded(lambda: req.json(HTTPStatus.OK, list_sql_queries(user["id"])))
+            return req.guarded(lambda: req.json(HTTPStatus.OK, list_sql_queries(user["id"], page=req.page_request(6))))
         if method == "POST":
             return req.guarded(lambda: req.json(HTTPStatus.CREATED, {"ok": True, "query": save_sql_query(user["id"], req.body())}))
 
@@ -256,7 +259,7 @@ def handle(req):
         if method == "GET":
             return req.guarded(lambda: req.json(HTTPStatus.OK, list_operations(
                 user["id"], include_inactive=req.param("include_inactive", "0") == "1",
-                usage=req.param("usage", "1") != "0")))
+                usage=req.param("usage", "1") != "0", page=req.page_request(12), search=req.param("search", ""))))
         if method == "POST":
             return req.guarded(lambda: req.json(HTTPStatus.CREATED, {
                 "ok": True, "operation": save_operation(user["id"], req.body()),
@@ -334,7 +337,8 @@ def handle(req):
         if not user:
             return req.unauthorized()
         if method == "GET":
-            return req.guarded(lambda: req.json(HTTPStatus.OK, get_responsibility_catalog(user["id"], req.param("unit", ""))))
+            return req.guarded(lambda: req.json(HTTPStatus.OK, get_responsibility_catalog(
+                user["id"], req.param("unit", ""), page=req.page_request(12), search=req.param("search", ""))))
         if method == "PUT":
             return req.guarded(lambda: req.json(HTTPStatus.OK, {"ids": update_responsibility_rules(user["id"], req.body())}))
         def create_responsibility():

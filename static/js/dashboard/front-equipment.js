@@ -30,13 +30,26 @@ function canDeleteEquipment() {
     || (typeof moduleAccess !== 'undefined' && Boolean(moduleAccess.equipment_delete?.view)));
 }
 
-async function loadFrontEquipment(code = currentEquipmentUnit()) {
+function equipmentPageParams(code, { page, loosePage } = {}) {
+  const data = frontEquipmentData[code];
+  const params = new URLSearchParams({
+    page: page ?? data?.page ?? 1, page_size: 15,
+    loose_page: loosePage ?? data?.unregistered_pagination?.page ?? 1,
+    search: equipmentFilter.search.trim(), kind: equipmentFilter.kind, down: equipmentFilter.down ? '1' : '0',
+  });
+  if (equipmentFilter.front === '') params.set('reserve', '1');
+  else if (equipmentFilter.front !== null) params.set('front', equipmentFilter.front);
+  return params;
+}
+
+async function loadFrontEquipment(code = currentEquipmentUnit(), pages) {
   if (!code) return null;
   const request = {};
   frontEquipmentRequests.set(code, request);
   let result;
   try {
-    result = await apiRequest(`/api/front-equipment?unit=${encodeURIComponent(code)}`, { cache: 'no-store' });
+    const query = equipmentPageActive() ? `&${equipmentPageParams(code, pages)}` : '';
+    result = await apiRequest(`/api/front-equipment?unit=${encodeURIComponent(code)}${query}`, { cache: 'no-store' });
   } catch (error) {
     console.warn('Não foi possível consultar os equipamentos das frentes.', error);
     result = { ...frontEquipmentData[code], error: true };
@@ -47,7 +60,6 @@ async function loadFrontEquipment(code = currentEquipmentUnit()) {
   return frontEquipmentData[code];
 }
 
-// Resposta de salvar/excluir/situação: a lista completa da unidade.
 function storeEquipmentResult(code, result) {
   frontEquipmentRequests.delete(code);
   frontEquipmentData[code] = result;
@@ -57,8 +69,14 @@ async function writeEquipment(code, endpoint, options) {
   if (frontEquipmentSaving.has(code)) throw new Error('Aguarde a alteração em andamento nesta unidade.');
   frontEquipmentSaving.add(code);
   try {
-    const result = await apiRequest(endpoint, options);
-    storeEquipmentResult(code, result);
+    const query = equipmentPageActive() ? String(equipmentPageParams(code)) : '';
+    const suffix = query ? `${endpoint.includes('?') ? '&' : '?'}${query}` : '';
+    const result = await apiRequest(endpoint + suffix, options);
+    if (query && code === currentEquipmentUnit() && query !== String(equipmentPageParams(code))) {
+      await loadFrontEquipment(code);
+    } else {
+      storeEquipmentResult(code, result);
+    }
     return result;
   } finally {
     frontEquipmentSaving.delete(code);
@@ -180,11 +198,7 @@ function equipmentTableHtml(code, items, kind) {
   const editable = canEditModule('equipment');
   const hasImplement = kind !== 'COLHEDORA';
   const rows = items.map(item => {
-    const frontLabel = item.front ? `Frente ${item.front}` : 'Reserva';
-    const search = [frontLabel, item.fleet, item.kind, item.implement, item.status,
-      ...(item.orders?.length ? item.orders : [item.bo]).flatMap(order => [order?.number, order?.description])]
-      .filter(Boolean).join(' ').toLocaleLowerCase('pt-BR');
-    return `<tr class="eq-row is-${equipmentTone(item.group)}" data-eq-search="${escapeHtml(search)}" data-eq-group="${equipmentTone(item.group)}">
+    return `<tr class="eq-row is-${equipmentTone(item.group)}">
       <td class="eq-col-fleet"><button type="button" class="eq-fleet-link" data-eq-detail="${escapeHtml(item.fleet)}" title="Ver detalhe do ${escapeHtml(item.fleet)}">${escapeHtml(item.fleet)}</button></td>
       ${hasImplement ? `<td class="eq-col-implement"${item.implement ? ' data-eq-implement' : ''}>${escapeHtml(item.implement || '—')}</td>` : ''}
       <td class="eq-col-status">${equipmentStatusControl(code, item)}</td>
@@ -201,9 +215,10 @@ function equipmentTableHtml(code, items, kind) {
     <tbody>${rows}</tbody></table></div>`;
 }
 
-function equipmentSummaryChips(items) {
+function equipmentSummaryChips(items, totals) {
   const counts = { active: 0, waiting: 0, maintenance: 0, stopped: 0 };
-  items.forEach(item => { counts[equipmentTone(item.group)] += 1; });
+  if (totals) Object.assign(counts, totals);
+  else items.forEach(item => { counts[equipmentTone(item.group)] += 1; });
   return Object.entries(counts).filter(([, count]) => count)
     .map(([group, count]) => `<span class="eq-chip is-${group}"><b>${count}</b> ${EQUIPMENT_GROUP_LABELS[group]}</span>`).join('');
 }
@@ -302,7 +317,7 @@ function equipmentKindGroupsHtml(code, groups) {
 }
 
 function equipmentFrontOptions(data, items) {
-  const fronts = new Map((data?.fronts || []).map(front => [front.key, front.label]));
+  const fronts = new Map((data?.front_options || data?.fronts || []).map(front => [front.key, front.label]));
   for (const item of items) if (!fronts.has(item.front_key)) fronts.set(item.front_key, item.front);
   return fronts;
 }
@@ -317,10 +332,12 @@ function frontEquipmentPageHtml(code) {
   const editable = canEditModule('equipment') && data && !data.error;
   const loose = data?.orders_unregistered || [];
   const fronts = equipmentFrontOptions(data, items);
-  const selected = selectedEquipmentFront(fronts, items);
+  const selected = data?.page ? data.selected_front : selectedEquipmentFront(fronts, items);
   const frontItems = items.filter(item => item.front_key === selected);
   const [first] = frontItems;
   const typeGroups = groupEquipmentBy(frontItems, 'kind');
+  const frontTotal = data?.front_total ?? frontItems.length;
+  const kindTotals = data?.front_kind_counts || Object.fromEntries([...typeGroups].map(([kind, entries]) => [kind, entries.length]));
   const kinds = [...new Set([...(data?.kinds || []), ...frontItems.map(item => item.kind)])];
   const lastImport = data?.last_import ? `O.S. importadas ${escapeHtml(formatServerTimestamp(data.last_import.at, 'America/Sao_Paulo'))} · ${escapeHtml(data.last_import.by)}` : '';
   const filters = fronts.size ? `<div class="eq-filters" role="search" aria-label="Filtrar equipamentos">
@@ -334,21 +351,22 @@ function frontEquipmentPageHtml(code) {
     </div>` : '';
   const frontGroup = frontItems.length ? `<section class="eq-front-group" data-eq-front-group="${escapeHtml(selected)}">
       <header class="eq-front-heading"><strong>${escapeHtml(equipmentGroupLabel(fronts.get(selected)))}</strong>
-        ${first.front && !first.front_in_position ? '<span class="eq-tag">Fora da posição</span>' : ''}
-        <span class="eq-group-count">${frontItems.length} ${frontItems.length === 1 ? 'equipamento' : 'equipamentos'}</span>
-        <span class="eq-summary">${[...typeGroups].map(([kind, equipment]) =>
-          `<span class="eq-chip">${escapeHtml(EQUIPMENT_KIND_GROUPS[kind] || kind)} <b>${equipment.length}</b></span>`).join('')}</span>
+        ${first.front && !(data?.front_in_position ?? first.front_in_position) ? '<span class="eq-tag">Fora da posição</span>' : ''}
+        <span class="eq-group-count">${frontTotal} ${frontTotal === 1 ? 'equipamento' : 'equipamentos'}</span>
+        <span class="eq-summary">${Object.entries(kindTotals).map(([kind, total]) =>
+          `<span class="eq-chip">${escapeHtml(EQUIPMENT_KIND_GROUPS[kind] || kind)} <b>${total}</b></span>`).join('')}</span>
       </header>
       <div class="eq-kind-groups">${equipmentKindGroupsHtml(code, typeGroups)}</div>
     </section>` : '';
   const looseHtml = loose.length ? `<div class="eq-loose" role="note">
-      <strong>Frotas com O.S. e sem cadastro (${loose.length})</strong>
+      <strong>Frotas com O.S. e sem cadastro (${data?.unregistered_pagination?.filtered_total ?? loose.length})</strong>
       <span>${loose.map(entry => editable
         ? `<button type="button" class="eq-loose-item" data-eq-new-fleet="${escapeHtml(entry.fleet)}" title="${escapeHtml(`O.S. ${entry.number} · ${entry.description || ''}`)}">${escapeHtml(entry.fleet)}</button>`
         : `<span class="eq-tag">${escapeHtml(entry.fleet)}</span>`).join('')}</span>
+      <nav id="equipment-unregistered-pagination" class="list-pagination" aria-label="Páginas de frotas sem cadastro" hidden></nav>
     </div>` : '';
   return `<div class="eq-page-top">
-      <div class="eq-summary">${equipmentSummaryChips(frontItems)}</div>
+      <div class="eq-summary">${equipmentSummaryChips(frontItems, data?.front_status_counts)}</div>
       <div class="eq-page-actions">
         ${lastImport ? `<small>${lastImport}</small>` : ''}
         <button type="button" class="modal-button secondary" data-eq-reload>Atualizar lista</button>
@@ -361,43 +379,13 @@ function frontEquipmentPageHtml(code) {
     ${looseHtml}
     ${data?.error ? '<p class="eq-empty">Não foi possível consultar os equipamentos.</p>'
       : !data ? '<p class="eq-empty">Carregando…</p>'
-        : `${filters}${frontGroup}${frontItems.length ? '<p class="eq-filter-empty" hidden>Nenhum equipamento para este filtro.</p>'
-          : `<p class="eq-empty">${selected === null ? 'Nenhum equipamento cadastrado nesta unidade.' : 'Nenhum equipamento cadastrado na frente selecionada.'}</p>`}`}`;
+        : `${filters}${frontGroup}${frontTotal ? `<p class="eq-filter-empty"${frontItems.length ? ' hidden' : ''}>Nenhum equipamento para este filtro.</p>`
+          : `<p class="eq-empty">${selected === null ? 'Nenhum equipamento cadastrado nesta unidade.' : 'Nenhum equipamento cadastrado na frente selecionada.'}</p>`}
+          <nav id="equipment-pagination" class="list-pagination" aria-label="Páginas de equipamentos" hidden></nav>`}`;
 }
 
 const equipmentFilter = { search: '', front: null, kind: '', down: false };
-
-function applyEquipmentFilter() {
-  const groups = document.querySelectorAll('#front-equipment-content [data-eq-front-group]');
-  if (!groups.length) return;
-  const search = equipmentFilter.search.trim().toLocaleLowerCase('pt-BR');
-  const filtering = search || equipmentFilter.kind || equipmentFilter.down;
-  let visible = 0;
-  let total = 0;
-  groups.forEach(group => {
-    let count = 0;
-    group.querySelectorAll('[data-eq-kind-group]').forEach(kindGroup => {
-      const matchesGroup = !equipmentFilter.kind || kindGroup.dataset.eqKindGroup === equipmentFilter.kind;
-      let kindCount = 0;
-      kindGroup.querySelectorAll('.eq-row').forEach(row => {
-        const show = matchesGroup && (!search || row.dataset.eqSearch.includes(search))
-          && (!equipmentFilter.down || ['maintenance', 'stopped'].includes(row.dataset.eqGroup));
-        row.hidden = !show;
-        total += 1;
-        if (show) kindCount += 1;
-      });
-      kindGroup.hidden = kindCount === 0;
-      kindGroup.querySelector('.eq-kind-count').textContent = kindCount;
-      count += kindCount;
-    });
-    group.hidden = count === 0;
-    visible += count;
-  });
-  const count = document.querySelector('#eq-filter-count');
-  if (count) count.textContent = filtering ? `${visible} de ${total}` : '';
-  const empty = document.querySelector('#front-equipment-content .eq-filter-empty');
-  if (empty) empty.hidden = visible > 0;
-}
+let equipmentSearchTimer;
 
 // Edição e transferência na página de equipamentos.
 let equipmentFormState = null;
@@ -569,10 +557,25 @@ function renderFrontEquipmentPage() {
   const code = currentEquipmentUnit();
   const editor = equipmentFormState && !equipmentFormState.modal && content.querySelector('#front-equipment-editor')?.firstElementChild;
   const items = unitEquipment(code);
-  equipmentFilter.front = selectedEquipmentFront(equipmentFrontOptions(frontEquipmentData[code], items), items);
+  const data = frontEquipmentData[code];
+  equipmentFilter.front = data?.page ? data.selected_front : selectedEquipmentFront(equipmentFrontOptions(data, items), items);
+  const focused = document.activeElement;
+  const focusedFilter = focused?.matches?.('#eq-filter-front, #eq-filter-kind, #eq-only-down, #eq-search');
+  const cursor = focusedFilter && focused.id === 'eq-search' ? [focused.selectionStart, focused.selectionEnd] : null;
   content.innerHTML = frontEquipmentPageHtml(code);
   if (editor) content.querySelector('#front-equipment-editor').replaceChildren(editor);
-  applyEquipmentFilter();
+  if (focusedFilter) {
+    const input = document.getElementById(focused.id);
+    input?.focus({ preventScroll: true });
+    if (cursor) input?.setSelectionRange(...cursor);
+  }
+  if (!data?.page) return;
+  const count = document.querySelector('#eq-filter-count');
+  if (count) count.textContent = equipmentFilter.search || equipmentFilter.kind || equipmentFilter.down
+    ? `${data.filtered_total} de ${data.front_total}` : '';
+  renderListPagination('equipment-pagination', data, page => loadFrontEquipment(code, { page }));
+  renderListPagination('equipment-unregistered-pagination', data.unregistered_pagination,
+    loosePage => loadFrontEquipment(code, { loosePage }));
 }
 
 function renderEquipmentEditor() {
@@ -724,8 +727,8 @@ function setupFrontEquipmentEvents() {
       equipmentFilter.front = event.target.value;
       equipmentFilter.search = '';
       equipmentFilter.kind = '';
-      renderFrontEquipmentPage();
-      document.querySelector('#eq-filter-front')?.focus();
+      clearTimeout(equipmentSearchTimer);
+      loadFrontEquipment(undefined, { page: 1 });
       return;
     }
     else if (event.target?.id === 'eq-filter-kind') equipmentFilter.kind = event.target.value;
@@ -738,7 +741,8 @@ function setupFrontEquipmentEvents() {
       event.target.form.querySelector('[data-eq-form-bo]').hidden = group !== 'maintenance';
       return;
     } else return;
-    applyEquipmentFilter();
+    clearTimeout(equipmentSearchTimer);
+    loadFrontEquipment(undefined, { page: 1 });
   });
   document.addEventListener('submit', event => {
     if (event.target?.id === 'front-equipment-form') {
@@ -755,7 +759,9 @@ function setupFrontEquipmentEvents() {
   document.addEventListener('input', event => {
     if (event.target?.id === 'eq-search') {
       equipmentFilter.search = event.target.value;
-      applyEquipmentFilter();
+      frontEquipmentRequests.delete(currentEquipmentUnit());
+      clearTimeout(equipmentSearchTimer);
+      equipmentSearchTimer = setTimeout(() => loadFrontEquipment(undefined, { page: 1 }), 200);
     } else if (event.target.matches?.('#front-equipment-form [name="fleet"]')) updateEquipmentKindFields(event.target.form);
   });
   document.addEventListener('click', async event => {
@@ -824,6 +830,7 @@ function setupFrontEquipmentEvents() {
 if (typeof document !== 'undefined' && equipmentPageActive()) {
   setupFrontEquipmentEvents();
   document.addEventListener('report-unit-change', () => {
+    clearTimeout(equipmentSearchTimer);
     equipmentFormState = null;
     Object.assign(equipmentFilter, { search: '', front: null, kind: '', down: false });
     closeModal('front-equipment-detail-modal');
@@ -831,7 +838,7 @@ if (typeof document !== 'undefined' && equipmentPageActive()) {
     closeModal('front-equipment-status-modal');
     document.querySelector('#front-equipment-content').replaceChildren();
     renderFrontEquipmentPage();
-    loadFrontEquipment();
+    loadFrontEquipment(undefined, { page: 1, loosePage: 1 });
   });
   renderFrontEquipmentPage();
   loadFrontEquipment();

@@ -6,6 +6,7 @@ from typing import Any
 from .constants import MAX_SECTOR_LENGTH
 from .storage import connection, validate_actor
 from ..services.front_identifiers import natural_key
+from ..services.pagination import PageRequest
 
 
 def _normalize_sector_code(value: Any, field: str = "Setor") -> str:
@@ -32,9 +33,20 @@ _sector_sort_key = natural_key
 
 
 def list_sector_base(search: str | None = None) -> list[dict[str, Any]]:
+    return _sector_base_results(search)["items"]
+
+
+def list_sector_base_page(search: str | None, page: PageRequest) -> dict[str, Any]:
+    return _sector_base_results(search, page)
+
+
+def _sector_base_results(search: str | None, page: PageRequest | None = None) -> dict[str, Any]:
     params: list[Any] = []
     where = ""
-    if search:
+    if page and search:
+        where = "WHERE instr(pt_lower(s.sector), ?) OR instr(pt_lower(s.section), ?) OR instr(pt_lower(s.description), ?)"
+        params.extend([str(search).strip().lower()] * 3)
+    elif search:
         # Escapa curingas: "_1" busca o texto literal, não "qualquer caractere + 1".
         escaped = str(search).strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         term = f"%{escaped}%"
@@ -43,6 +55,8 @@ def list_sector_base(search: str | None = None) -> list[dict[str, Any]]:
         params.extend([term, term, term])
 
     with connection() as conn:
+        if page and search:
+            conn.create_function("pt_lower", 1, str.lower, deterministic=True)
         rows = conn.execute(
             f"""
             SELECT s.sector, s.section, s.description, s.source, s.updated_at,
@@ -53,7 +67,13 @@ def list_sector_base(search: str | None = None) -> list[dict[str, Any]]:
             """,
             params,
         ).fetchall()
+        total = conn.execute("SELECT COUNT(*) FROM sector_base").fetchone()[0] if page and search else len(rows)
 
+    rows.sort(key=lambda row: (_sector_sort_key(row["sector"]), _sector_sort_key(row["section"])))
+    pagination = {}
+    if page:
+        window, pagination = page.window(len(rows))
+        rows = rows[window]
     items = [
         {
             "sector": row["sector"],
@@ -65,8 +85,7 @@ def list_sector_base(search: str | None = None) -> list[dict[str, Any]]:
         }
         for row in rows
     ]
-    items.sort(key=lambda item: (_sector_sort_key(item["sector"]), _sector_sort_key(item["section"])))
-    return items
+    return {"items": items, "count": total, **pagination}
 
 
 def save_sector_base_item(

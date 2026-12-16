@@ -18,6 +18,7 @@ from ...models.units import (
     UnitConflictError,
     initialize_units,
     list_history,
+    list_history_page,
     list_unit_versions,
     list_units_payload,
     save_unit,
@@ -27,6 +28,7 @@ from ...models.front_equipment import (
     delete_front_equipment,
     import_equipment_orders,
     list_front_equipment,
+    paginate_equipment,
     save_equipment_status_option,
     save_front_equipment,
     set_front_equipment_status,
@@ -40,10 +42,12 @@ from ...models.weighings import (
     delete_unit_weighings,
     import_weighings,
     list_delivery_queries,
+    list_delivery_queries_page,
     save_delivery_query,
     weighing_summary,
 )
 from ...services.operational_shifts import shift_at
+from ...services.pagination import PageRequest
 from ...services.front_equipment_import import MAX_EQUIPMENT_UPLOAD_BYTES, parse_equipment_file
 from ...services.weighing_import import MAX_WEIGHING_UPLOAD_BYTES, parse_weighing_file
 from ..http import _multipart_file, _respond
@@ -118,20 +122,33 @@ def handle(req):
     if path.startswith("/api/front-equipment"):
         if not user:
             return req.unauthorized()
+
+        def equipment_response(load, status=HTTPStatus.OK):
+            def run():
+                page = req.page_request(15)
+                loose_page = PageRequest(int(req.param("loose_page", "1")), 15) if page else None
+                data = load()
+                if page:
+                    data = paginate_equipment(
+                        data, page, loose_page, front="" if req.param("reserve") == "1" else req.param("front"), search=req.param("search", ""),
+                        kind=req.param("kind", ""), down=req.param("down") == "1",
+                    )
+                return req.json(status, data)
+            return req.guarded(run)
+
         if path == "/api/front-equipment" and method == "GET":
-            return req.guarded(lambda: req.json(HTTPStatus.OK, list_front_equipment(req.param("unit"))))
+            return equipment_response(lambda: list_front_equipment(req.param("unit")))
         if path == "/api/front-equipment" and method in {"POST", "PUT"}:
-            return req.guarded(lambda: req.json(HTTPStatus.CREATED if method == "POST" else HTTPStatus.OK,
-                                                {"ok": True, **save_front_equipment(user, req.body())}))
+            return equipment_response(lambda: {"ok": True, **save_front_equipment(user, req.body())},
+                                      HTTPStatus.CREATED if method == "POST" else HTTPStatus.OK)
         if path == "/api/front-equipment" and method == "DELETE":
-            return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **delete_front_equipment(
-                user, req.param("unit"), req.param("fleet"))}))
+            return equipment_response(lambda: {"ok": True, **delete_front_equipment(user, req.param("unit"), req.param("fleet"))})
         if path == "/api/front-equipment/status" and method == "PUT":
-            return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **set_front_equipment_status(user, req.body())}))
+            return equipment_response(lambda: {"ok": True, **set_front_equipment_status(user, req.body())})
         if path == "/api/front-equipment/statuses" and method in {"POST", "PUT"}:
-            return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **save_equipment_status_option(user, req.body())}))
+            return equipment_response(lambda: {"ok": True, **save_equipment_status_option(user, req.body())})
         if path == "/api/front-equipment/transfer" and method == "PUT":
-            return req.guarded(lambda: req.json(HTTPStatus.OK, {"ok": True, **transfer_front_equipment(user, req.body())}))
+            return equipment_response(lambda: {"ok": True, **transfer_front_equipment(user, req.body())})
         if path == "/api/front-equipment/import" and method == "POST":
             def import_equipment():
                 filename, file_bytes = _multipart_file(req.environ, max_file_bytes=MAX_EQUIPMENT_UPLOAD_BYTES)
@@ -224,8 +241,12 @@ def handle(req):
         if not user:
             return req.unauthorized()
         if method == "GET":
-            return req.json(HTTPStatus.OK, {"queries": list_delivery_queries(),
-                                            "can_configure": user_can(user, "dashboard", "edit")})
+            def queries():
+                page = req.page_request(6)
+                data = list_delivery_queries_page(page) if page else {"queries": list_delivery_queries()}
+                return req.json(HTTPStatus.OK, {**data, "can_configure": user_can(user, "dashboard", "edit")})
+
+            return req.guarded(queries, bad_request=ValueError)
         if method == "POST":
             return req.guarded(lambda: req.json(HTTPStatus.CREATED,
                                                 {"ok": True, "query": save_delivery_query(user["id"], req.body())}))
@@ -297,6 +318,12 @@ def handle(req):
             limit = int(req.param("limit", 100))
         except ValueError:
             limit = 100
-        return req.json(HTTPStatus.OK, {"history": list_history(limit, req.param("unit"))})
+        def history():
+            unit = req.param("unit")
+            page = req.page_request(6)
+            data = list_history_page(limit, unit, page) if page else {"history": list_history(limit, unit)}
+            return req.json(HTTPStatus.OK, data)
+
+        return req.guarded(history, bad_request=ValueError)
 
     return None

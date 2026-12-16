@@ -2,12 +2,18 @@
 // status e operações. Grupos, frentes e status usam producao/production-config.js;
 // aqui ficam a abertura da página e o cadastro de operações (código da O.S.).
 let productionOperations = [];
+let productionOperationsPage = 1;
+let productionOperationsRequest = 0;
+let productionOperationsSearchTimer;
 let productionResponsibilities = [];
 let productionResponsibilityRoles = [];
 let productionResponsibilityPermissions = {};
 let productionResponsibilityUnit = '';
 let productionResponsibilityState = 'loading';
 let productionResponsibilityBatch = [];
+let productionResponsibilityPage = 1;
+let productionResponsibilityRequest = 0;
+let productionResponsibilitySearchTimer;
 const RESPONSIBILITY_SCHEDULE_FIELDS = ['kind', 'role_id', 'shift', 'work_date', 'responsible_name', 'relief_name',
   'responsible_whatsapp', 'relief_whatsapp'];
 
@@ -40,10 +46,19 @@ function renderProductionOperations() {
     </div>`).join('') || '<div class="production-empty"><span>Nenhuma operação cadastrada. Importe as O.S. ou cadastre manualmente.</span></div>';
 }
 
-async function loadProductionOperations() {
-  const data = await apiRequest('/api/production/operations?include_inactive=1');
+async function loadProductionOperations(page = productionOperationsPage) {
+  const request = ++productionOperationsRequest;
+  const search = document.querySelector('[data-catalog-search="operations"]')?.value?.trim() || '';
+  const query = new URLSearchParams({ include_inactive: 1, page, page_size: 12, search });
+  const data = await apiRequest(`/api/production/operations?${query}`);
+  if (request !== productionOperationsRequest) return;
+  productionOperationsPage = data.page;
   productionOperations = Array.isArray(data?.operations) ? data.operations : [];
   renderProductionOperations();
+  const count = document.querySelector('[data-catalog-count="operations"]');
+  if (count) count.textContent = String(data.filtered_total);
+  renderListPagination('production-operations-pagination', data,
+    number => loadProductionOperations(number).catch(error => showToast(error.message, true)));
 }
 
 function clearOperationForm({ keepOpen = false } = {}) {
@@ -235,8 +250,9 @@ function renderProductionResponsibilities() {
   }).join('') || '<p class="production-empty">Nenhuma escala cadastrada nesta unidade.</p>';
 }
 
-async function loadProductionResponsibilities(unit = currentProductionUnit()) {
+async function loadProductionResponsibilities(unit = currentProductionUnit(), page) {
   if (unit !== currentProductionUnit()) return;
+  const request = ++productionResponsibilityRequest;
   const epoch = productionPageEpoch;
   productionResponsibilityState = 'loading';
   if (productionResponsibilityUnit !== unit) {
@@ -244,13 +260,16 @@ async function loadProductionResponsibilities(unit = currentProductionUnit()) {
     productionResponsibilityRoles = [];
     productionResponsibilityPermissions = {};
     productionResponsibilityUnit = '';
+    productionResponsibilityPage = 1;
   }
   renderProductionResponsibilityControls();
   renderProductionResponsibilityRoles();
   renderProductionResponsibilities();
   try {
-    const data = await apiRequest(`/api/production/catalog/responsibilities?unit=${encodeURIComponent(unit)}`);
-    if (!isCurrentProductionRequest(unit, epoch)) return;
+    const search = document.querySelector('[data-catalog-search="responsibilities"]')?.value?.trim() || '';
+    const query = new URLSearchParams({ unit, page: page ?? productionResponsibilityPage, page_size: 12, search });
+    const data = await apiRequest(`/api/production/catalog/responsibilities?${query}`);
+    if (request !== productionResponsibilityRequest || !isCurrentProductionRequest(unit, epoch)) return;
     if (!Array.isArray(data?.rules) || !Array.isArray(data?.roles)
       || typeof data.permissions?.edit_schedules !== 'boolean' || typeof data.permissions?.edit_roles !== 'boolean') {
       throw new Error('Resposta incompleta do cadastro de responsáveis.');
@@ -260,8 +279,13 @@ async function loadProductionResponsibilities(unit = currentProductionUnit()) {
     productionResponsibilityPermissions = data.permissions;
     productionResponsibilityUnit = unit;
     productionResponsibilityState = 'ready';
+    productionResponsibilityPage = data.page || 1;
+    const count = document.querySelector('[data-catalog-count="responsibilities"]');
+    if (count) count.textContent = String(data.filtered_total ?? groupedResponsibilityRules().length);
+    if (data.page) renderListPagination('production-responsibilities-pagination', data,
+      number => loadProductionResponsibilities(unit, number));
   } catch (error) {
-    if (!isCurrentProductionRequest(unit, epoch)) return;
+    if (request !== productionResponsibilityRequest || !isCurrentProductionRequest(unit, epoch)) return;
     console.warn(error);
     productionResponsibilityState = 'error';
   }
@@ -335,7 +359,7 @@ async function changeProductionResponsibilityUnit(event) {
       const query = encodeURIComponent(unit);
       const [catalog, schedules] = await Promise.all([
         apiRequest(`/api/production/catalog?unit=${query}`),
-        apiRequest(`/api/production/catalog/responsibilities?unit=${query}`)
+        apiRequest(`/api/production/catalog/responsibilities?unit=${query}&page=1&page_size=1`)
       ]);
       if (request !== productionResponsibilityFrontRequest || form.dataset.unit !== currentProductionUnit()) return;
       if (!schedules.permissions?.edit_schedules) {
@@ -530,6 +554,19 @@ function selectCatalogTab(tab) {
 
 // Busca simples sobre os itens já desenhados de cada lista.
 function applyCatalogSearch(key) {
+  if (key === 'operations') {
+    productionOperationsRequest += 1;
+    clearTimeout(productionOperationsSearchTimer);
+    productionOperationsSearchTimer = setTimeout(() => loadProductionOperations(1)
+      .catch(error => showToast(error.message, true)), 200);
+    return;
+  }
+  if (key === 'responsibilities') {
+    productionResponsibilityRequest += 1;
+    clearTimeout(productionResponsibilitySearchTimer);
+    productionResponsibilitySearchTimer = setTimeout(() => loadProductionResponsibilities(currentProductionUnit(), 1), 200);
+    return;
+  }
   if (key === 'groups') {
     renderProductionConfigGroups();
     return;
@@ -664,6 +701,7 @@ if (productionCatalogPageActive()) {
   if (typeof MutationObserver === 'function') {
     document.querySelectorAll('[data-catalog-list]').forEach(list => {
       const key = list.dataset.catalogList;
+      if (key === 'operations' || key === 'responsibilities') return;
       new MutationObserver(() => { updateCatalogCount(key); applyCatalogSearch(key); }).observe(list, { childList: true });
     });
   }

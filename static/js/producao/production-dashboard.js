@@ -623,7 +623,8 @@ function renderProductionDashboard() {
   const blocks = dashboardFrontGroups(dashboardSortTiles(items), dashboardCardKey);
   const total = blocks.length;
   if (!total) {
-    cards.innerHTML = '<p class="production-empty">Nenhuma frente lançada nesta unidade.</p>';
+    cards.innerHTML = productionItemsState === 'ready'
+      ? '<p class="production-empty">Nenhuma frente lançada nesta unidade.</p>' : '';
     return;
   }
   const options = [...new Map(blocks.map(([item]) => [String(item.service_front_id ?? item.id), item.service_name]))]

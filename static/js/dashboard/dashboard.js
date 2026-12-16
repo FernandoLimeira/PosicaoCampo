@@ -145,14 +145,6 @@ async function refreshUnitsAfterSave() {
 }
 
 async function loadServerState() {
-  const auth = await apiRequest('/api/auth/me');
-  const userLabel = document.querySelector('#current-user');
-  currentUser = auth.user || null;
-  const isAdmin = currentUser?.role === 'admin';
-  if (userLabel) userLabel.textContent = isAdmin
-    ? `${currentUser?.name || 'Administrador'} · Admin`
-    : (currentUser?.name || 'Usuário');
-
   const data = await apiRequest('/api/units');
   if (!applyServerPayload(data)) throw new Error('Resposta de unidades inválida.');
 }

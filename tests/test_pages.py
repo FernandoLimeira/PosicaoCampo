@@ -593,7 +593,7 @@ class PageTests(unittest.TestCase):
                 "reports-export/global-report.js", "reports-export/sacarose-export.js", "reports-export/rain-export.js",
                 "producao/production-status-groups.js", "producao/production-consolidation.js",
                 "producao/production-export.js", "emissao/emissao.js"],
-            "/setores": core + ["core/sector-base.js", "setores/setores.js"],
+            "/setores": core + ["setores/setores.js"],
             "/retornos": core + ["retornos/return-analysis.js"],
             "/historico": core + ["historico/historico.js"],
             "/usuarios": core + ["usuarios/usuarios.js"],
@@ -707,6 +707,37 @@ class PageTests(unittest.TestCase):
         self.assertEqual(access["units"], ["PPT", "NRD"])
         self.assertTrue(access["permissions"]["fill"])
         self.assertEqual(self.request("/api/production/catalog", cookie=cookie, overrides={"QUERY_STRING": "unit=RBR"})["status"], 403)
+
+    def test_list_pages_limit_the_response_and_validate_pagination(self):
+        for path, key, query in (
+            ("/api/sector-base", "items", "search=101"),
+            ("/api/history", "history", "unit=PPT&limit=150"),
+            ("/api/users", "users", ""),
+            ("/api/front-equipment", "equipment", "unit=PPT"),
+            ("/api/production/operations", "operations", "include_inactive=1"),
+            ("/api/production/catalog/responsibilities", "rules", "unit=PPT"),
+            ("/api/delivery/queries", "queries", ""),
+            ("/api/production/queries", "queries", ""),
+        ):
+            with self.subTest(path=path):
+                params = f"{query}&page=1&page_size=1".lstrip("&")
+                response = self.request(path, role="admin", overrides={"QUERY_STRING": params})
+                self.assertEqual(response["status"], 200)
+                data = json.loads(response["body"])
+                self.assertEqual((data["page"], data["page_size"]), (1, 1))
+                self.assertLessEqual(len(data[key]), 1)
+                invalid = self.request(path, role="admin", overrides={"QUERY_STRING": params.replace("page_size=1", "page_size=51")})
+                self.assertEqual(invalid["status"], 400)
+
+        path = "/api/sector-base"
+        first = json.loads(self.request(path, role="admin", overrides={
+            "QUERY_STRING": "search=101&page=1&page_size=1"
+        })["body"])
+        last = json.loads(self.request(path, role="admin", overrides={
+            "QUERY_STRING": "search=101&page=999&page_size=1"
+        })["body"])
+        self.assertEqual((first["filtered_total"], last["page"]), (2, 2))
+        self.assertEqual([first["items"][0]["section"], last["items"][0]["section"]], ["10", "20"])
 
     def test_users_page_denies_non_admin_direct_access(self):
         self.assertEqual(self.request("/usuarios", role="member")["status"], 403)

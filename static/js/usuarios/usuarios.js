@@ -6,39 +6,9 @@ function canManageUsers() {
   return currentUser?.role === 'admin' || (typeof moduleAccess !== 'undefined' && Boolean(moduleAccess.users?.edit));
 }
 
-function normalizeUserSearch(value) {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
-
-function filterUsersList() {
-  const input = document.querySelector('#users-search');
-  const list = document.querySelector('#users-list');
-  const count = document.querySelector('#users-search-count');
-  const empty = document.querySelector('#users-search-empty');
-  if (!list) return;
-
-  const items = Array.from(list.querySelectorAll('.user-list-item'));
-  const term = normalizeUserSearch(input?.value);
-  let visible = 0;
-
-  items.forEach(item => {
-    const matches = !term || normalizeUserSearch(item.textContent).includes(term);
-    item.hidden = !matches;
-    if (matches) visible += 1;
-  });
-
-  if (count) {
-    if (!items.length) count.textContent = '';
-    else if (term) count.textContent = `${visible} de ${items.length} ${items.length === 1 ? 'usuário' : 'usuários'}`;
-    else count.textContent = `${items.length} ${items.length === 1 ? 'usuário' : 'usuários'}`;
-  }
-
-  if (empty) empty.hidden = !term || visible > 0 || items.length === 0;
-}
+let usersPage = 1;
+let usersRequest = 0;
+let usersSearchTimer;
 
 function userItemHtml(user) {
   const isCurrent = Number(user.id) === Number(currentUser?.id);
@@ -46,8 +16,7 @@ function userItemHtml(user) {
   if (isAdmin && !isCurrent) return '';
   const isActive = user.is_active !== false;
   const roleLabel = { admin: 'Administrador', coordinator: 'Coordenador', analyst: 'Analista', user: 'Usuário padrão' }[user.role] || 'Usuário padrão';
-  const visibleModules = Object.entries(user.module_access || {})
-    .filter(([key, access]) => access?.view && !(key in DEPENDENT_MODULE_PERMISSIONS)).length;
+  const visibleModules = user.visible_module_count ?? 0;
   const canOpen = !isCurrent && !isAdmin;
   const canEdit = canOpen && canManageUsers();
   const userId = escapeHtml(user.id);
@@ -75,28 +44,32 @@ function userItemHtml(user) {
     </article>`;
 }
 
-async function loadUsers() {
+async function loadUsers(page = usersPage) {
   const list = document.querySelector('#users-list');
   if (!list) return;
   if (!canViewUsers()) {
     list.innerHTML = '<div class="history-empty">Sem acesso ao módulo Usuários.</div>';
     return;
   }
-  list.innerHTML = '<div class="history-loading">Carregando usuários...</div>';
+  const request = ++usersRequest;
+  const search = document.querySelector('#users-search')?.value.trim() || '';
+  if (!list.innerHTML) list.innerHTML = '<div class="history-loading">Carregando usuários...</div>';
   const count = document.querySelector('#users-search-count');
   const empty = document.querySelector('#users-search-empty');
   if (count) count.textContent = '';
   if (empty) empty.hidden = true;
   try {
-    const data = await apiRequest('/api/users');
-    const usersList = Array.isArray(data.users)
-      ? data.users.filter(user => user.role !== 'admin' || Number(user.id) === Number(currentUser?.id))
-      : [];
-    list.innerHTML = usersList.length
-      ? usersList.map(userItemHtml).join('')
+    const query = new URLSearchParams({ page, page_size: 12, search });
+    const data = await apiRequest(`/api/users?${query}`);
+    if (request !== usersRequest) return;
+    usersPage = data.page;
+    list.innerHTML = data.total ? data.users.map(userItemHtml).join('')
       : '<div class="history-empty">Nenhum usuário cadastrado.</div>';
-    filterUsersList();
+    if (empty) empty.hidden = !search || data.filtered_total > 0 || data.total === 0;
+    if (count && data.total) count.textContent = `${search ? `${data.filtered_total} de ` : ''}${data.total} ${data.total === 1 ? 'usuário' : 'usuários'}`;
+    renderListPagination('users-pagination', data, loadUsers);
   } catch (error) {
+    if (request !== usersRequest) return;
     console.error(error);
     list.innerHTML = `<div class="history-empty">${escapeHtml(error.message || 'Não foi possível carregar os usuários.')}</div>`;
     if (count) count.textContent = '';
@@ -607,7 +580,11 @@ async function saveAccessForm(form) {
 
 document.querySelector('#quick-user-form')?.addEventListener('submit', createQuickUser);
 document.querySelector('#open-user-create')?.addEventListener('click', openCreateUserModal);
-document.querySelector('#users-search')?.addEventListener('input', filterUsersList);
+document.querySelector('#users-search')?.addEventListener('input', () => {
+  usersRequest += 1;
+  clearTimeout(usersSearchTimer);
+  usersSearchTimer = setTimeout(() => loadUsers(1), 200);
+});
 document.querySelector('#quick-user-base-unit')?.addEventListener('change', event => {
   const form = document.querySelector('#quick-user-form');
   const previous = form.dataset.baseUnit;

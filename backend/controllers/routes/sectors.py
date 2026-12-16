@@ -9,6 +9,7 @@ from ...models.sectors import (
     delete_sector_base_item,
     import_sector_base_items,
     list_sector_base,
+    list_sector_base_page,
     save_sector_base_item,
 )
 from ...services.sector_base_import import MAX_SECTOR_BASE_UPLOAD_BYTES, parse_sector_base_excel_details
@@ -23,8 +24,15 @@ def handle(req):
     if path == "/api/sector-base" and method == "GET":
         if not user:
             return req.unauthorized()
-        items = list_sector_base(req.param("search"))
-        return req.json(HTTPStatus.OK, {"items": items, "count": len(items)})
+        def list_sectors():
+            search = req.param("search")
+            page = req.page_request(9)
+            if page:
+                return req.json(HTTPStatus.OK, list_sector_base_page(search, page))
+            items = list_sector_base(search)
+            return req.json(HTTPStatus.OK, {"items": items, "count": len(items)})
+
+        return req.guarded(list_sectors, bad_request=ValueError)
 
     if path == "/api/sector-base" and method == "POST":
         if not user:

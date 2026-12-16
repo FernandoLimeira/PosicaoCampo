@@ -3,7 +3,7 @@ from http import HTTPStatus
 
 from ...models.module_access import get_full_user_access, save_full_user_access, user_can
 from ...models.production import save_user_access as save_production_user_access
-from ...models.users import create_user, delete_user, list_users, reset_user_password, set_user_active
+from ...models.users import create_user, delete_user, list_users, list_users_page, reset_user_password, set_user_active
 
 
 def _user_path_parts(path):
@@ -18,7 +18,12 @@ def handle(req):
             return req.unauthorized()
         if not user_can(user, "users", "view"):
             return req.error(HTTPStatus.FORBIDDEN, "Sem acesso ao módulo Usuários.")
-        return req.json(HTTPStatus.OK, {"users": list_users(user["id"])})
+        def users():
+            page = req.page_request(12)
+            data = list_users_page(user["id"], page, req.param("search", "")) if page else {"users": list_users(user["id"])}
+            return req.json(HTTPStatus.OK, data)
+
+        return req.guarded(users, bad_request=ValueError)
 
     if path == "/api/users" and method == "POST":
         if not user:

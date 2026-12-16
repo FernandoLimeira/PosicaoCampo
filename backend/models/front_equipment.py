@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import json
 import time
+from collections import Counter
 from typing import Any
 
 from .module_access import module_access_from_conn
 from .storage import FIELD_EQUIPMENT_STATUSES_SQL, connection
 from ..services.front_identifiers import natural_key, normalize_label, validated_position_front_key
+from ..services.pagination import PageRequest
 
 UNIT_CODES = ("PPT", "NRD", "RBR", "PST")
 EQUIPMENT_KINDS = ("COLHEDORA", "TRATOR TRANSBORDO", "CAMINHÃO", "APOIO", "OUTRO")
@@ -276,6 +278,48 @@ def list_front_equipment(unit: Any) -> dict[str, Any]:
     code = _unit(unit)
     with connection() as conn:
         return _payload(conn, code)
+
+
+def paginate_equipment(data: dict[str, Any], page: PageRequest, loose_page: PageRequest, *,
+                       front: str | None = None, search: str = "", kind: str = "", down: bool = False) -> dict[str, Any]:
+    equipment = data["equipment"]
+    fronts = {item["key"]: item["label"] for item in data["fronts"]}
+    for item in equipment:
+        fronts.setdefault(item["front_key"], item["front"])
+    if front not in fronts:
+        front = equipment[0]["front_key"] if equipment else next(iter(fronts), None)
+    front_items = [item for item in equipment if item["front_key"] == front]
+    term = search.strip().lower()
+
+    def matches(item):
+        if kind and item["kind"] != kind:
+            return False
+        if down and item["group"] not in {"maintenance", "stopped"}:
+            return False
+        if not term:
+            return True
+        label = f'Frente {item["front"]}' if item["front"] else "Reserva"
+        orders = item["orders"] or [item["bo"] or {}]
+        values = [label, item["fleet"], item["kind"], item["implement"], item["status"]]
+        values.extend(order.get(field) for order in orders for field in ("number", "description"))
+        return term in " ".join(str(value) for value in values if value).lower()
+
+    selected = [item for item in front_items if matches(item)]
+    window, pagination = page.window(len(selected))
+    loose = data["orders_unregistered"]
+    loose_window, loose_pagination = loose_page.window(len(loose))
+    return {
+        **data, **pagination,
+        "equipment": selected[window],
+        "orders_unregistered": loose[loose_window],
+        "unregistered_pagination": loose_pagination,
+        "front_options": [{"key": key, "label": label} for key, label in fronts.items()],
+        "selected_front": front,
+        "front_total": len(front_items),
+        "front_kind_counts": Counter(item["kind"] for item in front_items),
+        "front_status_counts": Counter(item["group"] for item in front_items),
+        "front_in_position": not front_items or front_items[0]["front_in_position"],
+    }
 
 
 def save_equipment_status_option(actor: dict, payload: Any) -> dict[str, Any]:

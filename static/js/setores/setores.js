@@ -1,7 +1,8 @@
 // Cadastro de setores: listagem paginada, edição manual e importação da planilha.
-// O estado e a indexação da base ficam em core/sector-base.js.
 const SECTOR_BASE_PAGE_SIZE = 9;
-let sectorBasePage = 1;
+let sectorBaseList = { items: [], count: 0, page: 1, filtered_total: 0 };
+let sectorBaseRequest = 0;
+let sectorBaseSearchTimer;
 
 // Apagar/substituir a base inteira exige a permissão própria "Apagar base de setores".
 function canPurgeSectorBase() {
@@ -32,24 +33,13 @@ function renderSectorBaseList() {
   const nextButton = document.querySelector('#sector-base-page-next');
   if (!tbody) return;
 
-  const query = String(document.querySelector('#sector-base-search')?.value || '').trim().toLocaleLowerCase('pt-BR');
-  const filtered = sectorBaseItems.filter(item => {
-    if (!query) return true;
-    return [item.sector, item.section, item.description]
-      .some(value => String(value || '').toLocaleLowerCase('pt-BR').includes(query));
-  });
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / SECTOR_BASE_PAGE_SIZE));
-  sectorBasePage = Math.max(1, Math.min(sectorBasePage, totalPages));
-  const startIndex = (sectorBasePage - 1) * SECTOR_BASE_PAGE_SIZE;
-  const pageItems = filtered.slice(startIndex, startIndex + SECTOR_BASE_PAGE_SIZE);
-  const visibleStart = filtered.length ? startIndex + 1 : 0;
-  const visibleEnd = Math.min(startIndex + pageItems.length, filtered.length);
-
-  if (count) count.textContent = String(sectorBaseItems.length);
+  const { items, count: total, page, filtered_total: filtered } = sectorBaseList;
+  const totalPages = Math.max(1, Math.ceil(filtered / SECTOR_BASE_PAGE_SIZE));
+  const startIndex = (page - 1) * SECTOR_BASE_PAGE_SIZE;
+  if (count) count.textContent = String(total);
   const purgeButton = document.querySelector('#sector-base-purge');
-  if (purgeButton) purgeButton.disabled = sectorBaseItems.length === 0;
-  tbody.innerHTML = pageItems.map(item => `
+  if (purgeButton) purgeButton.disabled = total === 0;
+  tbody.innerHTML = items.map(item => `
     <tr data-sector="${escapeHtml(item.sector)}" data-section="${escapeHtml(item.section || '')}">
       <td><strong>${escapeHtml(item.sector)}</strong></td>
       <td>${escapeHtml(item.section || '-')}</td>
@@ -65,17 +55,29 @@ function renderSectorBaseList() {
     </tr>
   `).join('');
 
-  if (empty) empty.hidden = filtered.length > 0;
-  if (pagination) pagination.hidden = filtered.length === 0;
-  if (pageInfo) pageInfo.textContent = `${visibleStart}–${visibleEnd} de ${filtered.length} · Página ${sectorBasePage} de ${totalPages}`;
-  if (prevButton) prevButton.disabled = sectorBasePage <= 1;
-  if (nextButton) nextButton.disabled = sectorBasePage >= totalPages;
+  if (empty) empty.hidden = filtered > 0;
+  if (pagination) pagination.hidden = filtered === 0;
+  if (pageInfo) pageInfo.textContent = `${startIndex + 1}–${startIndex + items.length} de ${filtered} · Página ${page} de ${totalPages}`;
+  if (prevButton) prevButton.disabled = page <= 1;
+  if (nextButton) nextButton.disabled = page >= totalPages;
 }
 
-async function loadSectorBase({ render = true } = {}) {
-  await fetchSectorBase();
-  if (render) renderSectorBaseList();
-  return sectorBaseItems;
+async function loadSectorBase(page = sectorBaseList.page) {
+  const id = ++sectorBaseRequest;
+  const search = document.querySelector('#sector-base-search')?.value.trim() || '';
+  const query = new URLSearchParams({ page, page_size: SECTOR_BASE_PAGE_SIZE, search });
+  try {
+    const result = await apiRequest(`/api/sector-base?${query}`);
+    if (id !== sectorBaseRequest) return;
+    sectorBaseList = result;
+    renderSectorBaseList();
+  } catch (error) {
+    if (id === sectorBaseRequest) showToast(error.message || 'Não foi possível carregar a base de setores.', true);
+  }
+}
+
+function visibleSector(sector, section) {
+  return sectorBaseList.items.find(item => item.sector === sector && (item.section || '') === section);
 }
 
 function clearSectorBaseManualForm() {
@@ -90,7 +92,7 @@ function clearSectorBaseManualForm() {
 }
 
 function editSectorBaseItem(sector, section = '') {
-  const item = getSectorBaseItem(sector, section);
+  const item = visibleSector(sector, section);
   if (!item) return;
   const sectorInput = document.querySelector('#sector-base-sector');
   const sectionInput = document.querySelector('#sector-base-section');
@@ -123,7 +125,7 @@ async function saveSectorBaseManual(event) {
 
   if (button) button.disabled = true;
   try {
-    const payload = await apiRequest('/api/sector-base', {
+    await apiRequest('/api/sector-base', {
       method: 'POST',
       body: JSON.stringify({
         sector,
@@ -132,26 +134,7 @@ async function saveSectorBaseManual(event) {
         ...(editingSection !== undefined ? { original_section: editingSection } : {})
       })
     });
-    const saved = payload?.item;
-    if (saved) {
-      const key = normalizeSectorLookupKey(saved.sector);
-      const matches = sectionValue => item => normalizeSectorLookupKey(item.sector) === key
-        && normalizeSectionLookupKey(item.section) === normalizeSectionLookupKey(sectionValue);
-      // Ao trocar a seção na edição, o servidor remove o registro original; reflete isso na lista.
-      if (editingSection !== undefined
-        && normalizeSectionLookupKey(editingSection) !== normalizeSectionLookupKey(saved.section)) {
-        sectorBaseItems = sectorBaseItems.filter(item => !matches(editingSection)(item));
-      }
-      const index = sectorBaseItems.findIndex(matches(saved.section));
-      if (index >= 0) sectorBaseItems[index] = saved;
-      else sectorBaseItems.push(saved);
-      sectorBaseItems.sort((a, b) => compareFrontLabels(a.sector, b.sector)
-        || compareFrontLabels(a.section || '', b.section || ''));
-      rebuildSectorBaseMap();
-      renderSectorBaseList();
-    } else {
-      await loadSectorBase({ render: true });
-    }
+    await loadSectorBase();
     clearSectorBaseManualForm();
     showToast(`Setor ${sector} salvo na base.`);
   } catch (error) {
@@ -191,7 +174,7 @@ async function importSectorBaseExcel(event) {
       if (error.status && !error.payload?.error) error.message = 'Não foi possível importar a planilha.';
       throw error;
     }
-    await loadSectorBase({ render: true });
+    await loadSectorBase();
     if (fileInput) fileInput.value = '';
     const fileName = document.querySelector('#sector-base-file-name');
     if (fileName) fileName.textContent = 'Nenhum arquivo selecionado';
@@ -207,7 +190,7 @@ async function importSectorBaseExcel(event) {
 async function deleteSectorBaseItemFromList(sector, section = '') {
   if (!sector) return;
   const sectionLabel = section || '(sem seção)';
-  const item = getSectorBaseItem(sector, section);
+  const item = visibleSector(sector, section);
   const accepted = await askConfirmation({
     kicker: 'Cadastro de setores',
     title: `Excluir o setor ${sector}?`,
@@ -218,15 +201,7 @@ async function deleteSectorBaseItemFromList(sector, section = '') {
   try {
     const url = `/api/sector-base/${encodeURIComponent(sector)}?section=${encodeURIComponent(section)}`;
     await apiRequest(url, { method: 'DELETE' });
-    const sectorKey = normalizeSectorLookupKey(sector);
-    const sectionKey = String(section || '').trim().toLocaleLowerCase('pt-BR');
-    sectorBaseItems = sectorBaseItems.filter(item => {
-      const sameSector = normalizeSectorLookupKey(item.sector) === sectorKey;
-      const sameSection = String(item.section || '').trim().toLocaleLowerCase('pt-BR') === sectionKey;
-      return !(sameSector && sameSection);
-    });
-    rebuildSectorBaseMap();
-    renderSectorBaseList();
+    await loadSectorBase();
     showToast(`Setor ${sector} da seção ${sectionLabel} removido da base.`);
   } catch (error) {
     console.error(error);
@@ -236,7 +211,7 @@ async function deleteSectorBaseItemFromList(sector, section = '') {
 
 async function purgeSectorBase() {
   if (!canPurgeSectorBase()) return;
-  const total = sectorBaseItems.length;
+  const total = sectorBaseList.count;
   if (!total) {
     showToast('A base de setores já está vazia.');
     return;
@@ -257,32 +232,27 @@ async function purgeSectorBase() {
   if (button) button.disabled = true;
   try {
     const payload = await apiRequest('/api/sector-base', { method: 'DELETE', body: JSON.stringify({ confirm: 'APAGAR' }) });
-    sectorBaseItems = [];
-    rebuildSectorBaseMap();
-    sectorBasePage = 1;
     clearSectorBaseManualForm();
-    renderSectorBaseList();
+    await loadSectorBase(1);
     showToast(`Base de setores apagada: ${sectorCountLabel(payload?.removed ?? total)} removidos.`);
   } catch (error) {
     console.error(error);
     showToast(error.message || 'Não foi possível apagar a base de setores.', true);
-    await loadSectorBase({ render: true }).catch(() => {});
+    await loadSectorBase();
   }
 }
 
   document.querySelector('#sector-base-purge')?.addEventListener('click', purgeSectorBase);
   document.querySelector('#sector-base-search')?.addEventListener('input', () => {
-    sectorBasePage = 1;
-    renderSectorBaseList();
+    sectorBaseRequest += 1;
+    clearTimeout(sectorBaseSearchTimer);
+    sectorBaseSearchTimer = setTimeout(() => loadSectorBase(1), 200);
   });
   document.querySelector('#sector-base-page-prev')?.addEventListener('click', () => {
-    if (sectorBasePage <= 1) return;
-    sectorBasePage -= 1;
-    renderSectorBaseList();
+    if (sectorBaseList.page > 1) loadSectorBase(sectorBaseList.page - 1);
   });
   document.querySelector('#sector-base-page-next')?.addEventListener('click', () => {
-    sectorBasePage += 1;
-    renderSectorBaseList();
+    loadSectorBase(sectorBaseList.page + 1);
   });
   document.querySelector('#sector-base-import-form')?.addEventListener('submit', importSectorBaseExcel);
   document.querySelector('#sector-base-manual-form')?.addEventListener('submit', saveSectorBaseManual);
@@ -302,4 +272,4 @@ async function purgeSectorBase() {
   });
 
 
-loadSectorBase().catch(error => showToast(error.message || 'Não foi possível carregar a base de setores.', true));
+loadSectorBase();

@@ -19,6 +19,7 @@ from .weighings import WeighingBatchConflictError
 from ..services.field_status import field_status, field_unit_border
 from ..services.front_identifiers import position_front_key, standardize_rain_labels
 from ..services.operational_shifts import shift_at, shift_period
+from ..services.pagination import PageRequest
 
 
 class UnitConflictError(Exception):
@@ -706,15 +707,31 @@ def save_unit(
 
 
 def list_history(limit: int = 100, unit_code: str | None = None) -> list[dict[str, Any]]:
+    return _history_results(limit, unit_code)["history"]
+
+
+def list_history_page(limit: int, unit_code: str | None, page: PageRequest) -> dict[str, Any]:
+    return _history_results(limit, unit_code, page)
+
+
+def _history_results(limit: int, unit_code: str | None, page: PageRequest | None = None) -> dict[str, Any]:
     safe_limit = min(max(int(limit), 1), 300)
     params: list[Any] = []
     where = ""
     if unit_code:
         where = "WHERE h.unit_code = ?"
         params.append(unit_code.strip().upper())
-    params.append(safe_limit)
-
+    pagination = {}
+    offset = 0
     with connection() as conn:
+        if page:
+            conn.execute("BEGIN")
+            count_where = "WHERE unit_code = ?" if unit_code else ""
+            total = sum(conn.execute(f"SELECT COUNT(*) FROM {table} {count_where}", params).fetchone()[0]
+                        for table in ("unit_history", "field_front_notes"))
+            window, pagination = page.window(min(total, safe_limit))
+            offset = window.start
+            safe_limit = min(window.stop - offset, pagination["filtered_total"] - offset)
         rows = conn.execute(
             f"""
             SELECT h.* FROM (
@@ -737,9 +754,9 @@ def list_history(limit: int = 100, unit_code: str | None = None) -> list[dict[st
             ) h
             {where}
             ORDER BY h.created_at DESC, h.id DESC, h.kind DESC
-            LIMIT ?
+            LIMIT ? OFFSET ?
             """,
-            params,
+            [*params, safe_limit, offset],
         ).fetchall()
 
     result = []
@@ -771,4 +788,4 @@ def list_history(limit: int = 100, unit_code: str | None = None) -> list[dict[st
             "shift": period['shift'],
             "work_date": period['work_date'],
         })
-    return result
+    return {"history": result, **pagination}

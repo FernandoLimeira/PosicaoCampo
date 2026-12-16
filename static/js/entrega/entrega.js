@@ -4,6 +4,8 @@
 const DELIVERY_COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
 let deliveryQueries = [];
 let deliveryQueriesEditable = false;
+let deliveryQueriesPage = 1;
+let deliveryQueriesRequest = 0;
 
 function deliveryTime(timestamp) {
   return new Date(timestamp * 1000).toLocaleString('pt-BR', {
@@ -35,11 +37,16 @@ function renderDeliveryQueries() {
     deliveryQueriesEditable ? 'Use “+ Nova consulta” para guardar o SELECT da pesagem.' : 'Peça a quem edita a Posição de Campo para cadastrar a consulta.'}</p>`;
 }
 
-async function loadDeliveryQueries() {
-  const data = await apiRequest('/api/delivery/queries');
+async function loadDeliveryQueries(page = deliveryQueriesPage) {
+  const request = ++deliveryQueriesRequest;
+  const data = await apiRequest(`/api/delivery/queries?${new URLSearchParams({ page, page_size: 6 })}`);
+  if (request !== deliveryQueriesRequest) return;
+  deliveryQueriesPage = data.page;
   deliveryQueries = Array.isArray(data?.queries) ? data.queries : [];
   deliveryQueriesEditable = Boolean(data?.can_configure);
   renderDeliveryQueries();
+  renderListPagination('delivery-queries-pagination', data,
+    number => loadDeliveryQueries(number).catch(error => showToast(error.message, true)));
 }
 
 function openDeliveryQueryModal(query = null) {

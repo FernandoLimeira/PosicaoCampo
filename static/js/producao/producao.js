@@ -19,6 +19,7 @@ let productionStatuses = [];
 let productionConfigStatuses = [];
 let productionArchivedStatuses = [];
 let productionItems = [];
+let productionItemsState = 'loading';
 let productionEditingItemId = null;
 let productionFilterGroup = '';
 let productionFilterFront = '';
@@ -29,6 +30,13 @@ let productionItemsRequest = 0;
 
 function isCurrentProductionRequest(unit, epoch) {
   return unit === currentProductionUnit() && epoch === productionPageEpoch;
+}
+
+function setProductionItemsState(state) {
+  productionItemsState = state;
+  const loading = document.querySelector('#production-front-loading');
+  if (loading) loading.hidden = state !== 'loading';
+  document.querySelector('#production-front-cards')?.setAttribute('aria-busy', String(state === 'loading'));
 }
 
 // Mensagem para quando a gravação deu certo, mas a recarga da tela falhou.
@@ -115,9 +123,9 @@ function setProductionConfigUnit(unit = selectedNavbarProductionUnit()) {
   return selected;
 }
 
-async function loadProductionAccess() {
-  const data = await apiRequest('/api/production/access');
-  productionAccess = data.access || { enabled: false, permissions: {}, units: [] };
+function initializeProductionAccess() {
+  const access = document.querySelector('.production-page')?.dataset.productionAccess;
+  productionAccess = JSON.parse(access || '{}');
   const addButton = document.querySelector('#production-add-button');
   if (addButton) addButton.hidden = !canFillProduction();
   const configButton = document.querySelector('#production-config-toggle');
@@ -153,6 +161,7 @@ async function loadProductionItems(unit, epoch = productionPageEpoch) {
   const data = await apiRequest(`/api/production/my-items?unit=${encodeURIComponent(unit)}&date=${encodeURIComponent(workDate)}&scope=all`);
   if (request !== productionItemsRequest || !isCurrentProductionRequest(unit, epoch) || workDate !== saoPauloIsoDate()) return null;
   productionItems = Array.isArray(data.items) ? data.items : [];
+  setProductionItemsState('ready');
   renderProductionFilters();
   saveProductionFilters(unit);
   renderProductionItems(data);
@@ -561,6 +570,7 @@ async function refreshProductionPage(unit = currentProductionUnit(), { keepFilte
   const page = document.body?.dataset?.page;
   if (page && page !== 'production' && page !== 'production_catalog') return;
   const epoch = ++productionPageEpoch;
+  if (page === 'production') setProductionItemsState('loading');
   productionItems = [];
   productionCatalog = { groups: [] };
   // Ao salvar, remover ou atualizar a página, os filtros escolhidos não voltam para "Todos".
@@ -575,6 +585,7 @@ async function refreshProductionPage(unit = currentProductionUnit(), { keepFilte
     }
   } catch (error) {
     if (!isCurrentProductionRequest(unit, epoch)) return;
+    if (page === 'production') setProductionItemsState('error');
     throw error;
   }
 }
@@ -586,7 +597,7 @@ async function initializeProductionPage() {
   }
   const accessMessage = document.querySelector('#production-access-message');
   try {
-    const unit = await loadProductionAccess();
+    const unit = initializeProductionAccess();
     const initialShift = document.body?.dataset?.page === 'production' ? dashboardCurrentShift() : null;
     restoreProductionFilters(unit);
     await refreshProductionPage(unit, { keepFilters: true });
@@ -596,6 +607,7 @@ async function initializeProductionPage() {
     }
   } catch (error) {
     console.error(error);
+    if (document.body?.dataset?.page === 'production') setProductionItemsState('error');
     if (accessMessage) {
       accessMessage.hidden = false;
       accessMessage.textContent = error.message || 'Não foi possível carregar a Produção Agrícola.';

@@ -2,12 +2,15 @@
 import re
 import sqlite3
 import time
+import unicodedata
 from typing import Any
 
 from ..config import MIN_PASSWORD_LENGTH, REMEMBER_SESSION_TTL_SECONDS, SESSION_TTL_SECONDS
+from ..services.pagination import PageRequest
 from .constants import ALLOWED_ROLES, ALLOWED_UNIT_CODES, ROLE_ADMIN, ROLE_USER
 from .module_access import (
-    PRODUCTION_SCOPE_KEYS, legacy_emission_scope, legacy_module_access, legacy_production_scope, module_access_from_conn, normalize_module_access,
+    MODULE_EDIT_DEPENDENCIES, PRODUCTION_SCOPE_KEYS, legacy_emission_scope, legacy_module_access, legacy_production_scope,
+    module_access_from_conn, normalize_module_access,
     validate_delegated_grants, validate_delegated_target, write_module_access,
 )
 from .production import (
@@ -153,17 +156,48 @@ def has_admin() -> bool:
 
 
 def list_users(current_user_id: int) -> list[dict[str, Any]]:
+    return _users_list(current_user_id)["users"]
+
+
+def list_users_page(current_user_id: int, page: PageRequest, search: str = "") -> dict[str, Any]:
+    return _users_list(current_user_id, page, search)
+
+
+def _user_search_text(value: str) -> str:
+    return "".join(char for char in unicodedata.normalize("NFD", value.lower()) if not unicodedata.combining(char))
+
+
+def _users_list(current_user_id: int, page: PageRequest | None = None, search: str = "") -> dict[str, Any]:
     with auth_connection() as conn:
         rows = conn.execute(
             f"SELECT {USER_COLUMNS} FROM users WHERE role <> 'admin' OR id = ? "
             "ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, name COLLATE NOCASE ASC, id ASC",
             (current_user_id,),
         ).fetchall()
+        total = len(rows)
+        pagination = {}
+        if page:
+            term = _user_search_text(search.strip())
+            if term:
+                roles = {"admin": "Administrador", "coordinator": "Coordenador",
+                         "analyst": "Analista", "user": "Usuário padrão"}
+                rows = [row for row in rows if term in _user_search_text(" ".join((
+                    row["name"], row["email"] or "Não informado", row["base_unit"] or "PPT",
+                    roles.get(row["role"], "Usuário padrão"), "Ativo" if row["is_active"] else "Inativo",
+                )))]
+            window, pagination = page.window(len(rows))
+            rows = rows[window]
         users = [_user_payload(row) for row in rows]
         for payload in users:
             decorate_user_payload(conn, payload)
-            payload["module_access"] = module_access_from_conn(conn, payload["id"], role=payload["role"])
-    return users
+            modules = module_access_from_conn(conn, payload["id"], role=payload["role"])
+            if page:
+                payload["visible_module_count"] = sum(1 for key, flags in modules.items()
+                                                      if flags["view"] and key not in MODULE_EDIT_DEPENDENCIES)
+                del payload["production_access"]
+            else:
+                payload["module_access"] = modules
+    return {"users": users, "total": total, **pagination}
 
 
 def _editable_user(conn: sqlite3.Connection, user_id: int, current_user_id: int) -> sqlite3.Row:

@@ -221,8 +221,15 @@ assert.doesNotMatch(cards.innerHTML, /data-panel-front-card="9"/);
 // indicador escolhidos continuam os mesmos quando os lançamentos voltam.
 vm.runInContext(`Object.assign(dashboardPanelFilter, { group: '2', front: '9', flag: 'today' });
   savedItemsForReload = productionItems; productionItems = [];`, context);
+context.setProductionItemsState('loading');
 context.renderProductionDashboard();
+assert.equal(element('#production-front-loading').hidden, false);
+assert.equal(cards.innerHTML, '');
 assert.deepEqual({ ...vm.runInContext('dashboardPanelFilter', context) }, { group: '2', front: '9', flag: 'today' });
+context.setProductionItemsState('ready');
+context.renderProductionDashboard();
+assert.equal(element('#production-front-loading').hidden, true);
+assert.match(cards.innerHTML, /Nenhuma frente lançada nesta unidade/);
 vm.runInContext('productionItems = savedItemsForReload;', context);
 context.renderProductionDashboard();
 assert.equal(vm.runInContext('dashboardPanelFilter.group + "|" + dashboardPanelFilter.front', context), '2|9');

@@ -13,7 +13,9 @@
 {% endblock %}
 
 {% block content %}
-<section class="production-page" aria-label="Produção Agrícola" data-can-launch-rain="{{ 'true' if can_launch_rain else 'false' }}">
+<section class="production-page" aria-label="Produção Agrícola"
+         data-production-access="{{ dict(user.production_access, areas=production_pages|map(attribute=0)|list)|tojson|forceescape }}"
+         data-can-launch-rain="{{ 'true' if can_launch_rain else 'false' }}">
   <div id="production-access-message" class="production-access-message" hidden></div>
 
 {% if show_fronts %}
@@ -40,7 +42,8 @@
       </div>
       <section id="production-sector-card" class="pdash-sector-card" aria-label="Resultado da consulta por setor" aria-live="polite" hidden></section>
     </header>
-    <div id="production-front-cards"></div>
+    <p id="production-front-loading" class="production-empty" role="status">Carregando frentes…</p>
+    <div id="production-front-cards" aria-busy="true"></div>
   </section>
 
   </div>
@@ -83,6 +86,7 @@
           <tbody id="production-orders-body"></tbody>
         </table>
       </div>
+      <p id="production-orders-loading" class="production-empty" role="status" hidden>Carregando ordens de serviço…</p>
       <div id="production-orders-pagination" class="production-orders-pagination" hidden>
         <span id="production-orders-page-info"></span>
         <div class="production-orders-pagination-actions">
@@ -220,6 +224,7 @@
         <div id="production-responsibility-roles-list" class="production-config-list catalog-list" data-catalog-list="responsibility-roles"></div>
       </details>
       <div class="catalog-toolbar"><input type="search" data-catalog-search="responsibilities" autocomplete="off" placeholder="Buscar responsável, frente ou cargo" aria-label="Buscar responsável, frente ou cargo" /></div>
+      <nav id="production-responsibilities-pagination" class="list-pagination" aria-label="Páginas de escalas" hidden></nav>
       <div id="production-responsibilities-list" class="production-config-list catalog-list" data-catalog-list="responsibilities"></div>
     </section>
 
@@ -248,6 +253,7 @@
       </details>
       <div class="catalog-toolbar"><input type="search" data-catalog-search="operations" autocomplete="off" placeholder="Buscar código, descrição ou frente" aria-label="Buscar operação" /></div>
       <div id="production-operations-list" class="production-config-list catalog-list" data-catalog-list="operations"></div>
+      <nav id="production-operations-pagination" class="list-pagination" aria-label="Páginas de operações" hidden></nav>
     </section>
 
     <section id="production-status-config-pane" class="catalog-section" data-catalog-section="status" role="tabpanel" hidden>
@@ -318,6 +324,7 @@
         <button id="production-query-new" class="production-primary-button lookup-action" type="button" hidden>Nova consulta</button>
       </header>
       <div id="production-queries-list" class="production-queries-list"></div>
+      <nav id="production-queries-pagination" class="list-pagination" aria-label="Páginas de consultas" hidden></nav>
     </section>
   </div>
 {% endif %}

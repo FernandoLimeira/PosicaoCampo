@@ -10,11 +10,13 @@ function setup(page = '/producao') {
   const elements = new Map();
   const document = {
     querySelector(selector) {
-      if (!elements.has(selector)) elements.set(selector, {value: '', hidden: false, disabled: false, textContent: '', addEventListener() {}});
+      if (!elements.has(selector)) elements.set(selector, {
+        value: '', hidden: false, disabled: false, textContent: '', addEventListener() {}, setAttribute() {}
+      });
       return elements.get(selector);
     }, querySelectorAll() { return []; }, addEventListener() {}
   };
-  const context = vm.createContext({document, console, getReportUnit: () => unit,
+  const context = vm.createContext({document, console, URLSearchParams, getReportUnit: () => unit,
     apiRequest(url) { return new Promise((resolve, reject) => pending.push({url, resolve, reject})); }});
   loadScripts(context, ['core/format.js', ...pageScripts(page)],
     source => source.replace(/initializeProductionPage\(\);\s*$/, ''));

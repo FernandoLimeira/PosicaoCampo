@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from ..config import MAX_BODY_BYTES
+from ..services.pagination import PageRequest
 from ..views.templates import render_template
 
 # Fonte do sistema (Inter, WOFF2): versões antigas do Python não conhecem o tipo.
@@ -196,6 +197,15 @@ class Request:
     def param(self, name, default=None):
         """Primeiro valor do parâmetro de query (``default`` quando ausente ou vazio)."""
         return (self.query.get(name) or [default])[0]
+
+    def page_request(self, default_size: int) -> PageRequest | None:
+        page = self.param("page")
+        if page is None:
+            return None
+        try:
+            return PageRequest(int(page), int(self.param("page_size", default_size)))
+        except ValueError as exc:
+            raise ValueError("Paginação inválida.") from exc
 
     def body(self):
         return _json_body(self.environ)

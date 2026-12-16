@@ -1,9 +1,10 @@
 // Aba "Ordem de serviço" da Produção Agrícola: importação e consulta das O.S.
 // (base única para todas as unidades), e o detalhe ("Ver") com todas as O.S. abertas de um setor.
 let serviceOrdersData = null;
-let serviceOrdersLoadedUnit = '';
+let serviceOrdersLoadedKey = '';
+let serviceOrdersRequest = null;
 let serviceOrdersSearchTimer = null;
-let serviceOrdersPage = 1;
+let serviceOrdersSectorRequest = 0;
 
 // Linhas por página conforme a altura da tela: a tabela cabe sem rolar a página.
 let serviceOrdersRowHeight = 50;
@@ -43,28 +44,25 @@ function renderServiceOrders() {
   const empty = document.querySelector('#production-orders-empty');
   const meta = document.querySelector('#production-orders-meta');
   const importCard = document.querySelector('#production-orders-import');
-  if (!body) return;
-  const data = serviceOrdersData || { orders: [], total: 0 };
+  if (!body || !serviceOrdersData) return;
+  const data = serviceOrdersData;
   if (importCard) importCard.hidden = !data.can_import;
-  const pageSize = serviceOrdersPageSize();
-  const totalPages = Math.max(1, Math.ceil(data.orders.length / pageSize));
-  serviceOrdersPage = Math.min(Math.max(1, serviceOrdersPage), totalPages);
-  const start = (serviceOrdersPage - 1) * pageSize;
-  const pageOrders = data.orders.slice(start, start + pageSize);
+  const totalPages = Math.max(1, Math.ceil(data.filtered_total / data.page_size));
+  const start = (data.page - 1) * data.page_size;
   const pagination = document.querySelector('#production-orders-pagination');
   if (pagination) {
-    pagination.hidden = data.orders.length <= pageSize;
+    pagination.hidden = totalPages <= 1;
     const info = document.querySelector('#production-orders-page-info');
-    if (info) info.textContent = `${start + 1}–${start + pageOrders.length} de ${data.orders.length} · Página ${serviceOrdersPage} de ${totalPages}`;
+    if (info) info.textContent = `${start + 1}–${start + data.orders.length} de ${data.filtered_total} · Página ${data.page} de ${totalPages}`;
     const prev = document.querySelector('#production-orders-prev');
     const next = document.querySelector('#production-orders-next');
-    if (prev) prev.disabled = serviceOrdersPage <= 1;
-    if (next) next.disabled = serviceOrdersPage >= totalPages;
+    if (prev) prev.disabled = data.page <= 1;
+    if (next) next.disabled = data.page >= totalPages;
   }
   const showSection = productionUnitUsesSection(data.unit || currentProductionUnit());
   const sectionHeading = document.querySelector('#production-orders-section-heading');
   if (sectionHeading) sectionHeading.hidden = !showSection;
-  body.innerHTML = pageOrders.map(order => `<tr>
+  body.innerHTML = data.orders.map(order => `<tr>
       <td><strong>${escapeHtml(order.number)}</strong></td>
       <td class="production-cell-number">${escapeHtml(order.sector || '-')}</td>
       ${showSection ? `<td class="production-cell-number">${escapeHtml(order.section || '-')}</td>` : ''}
@@ -88,24 +86,45 @@ function renderServiceOrders() {
   }
 }
 
-async function loadServiceOrders({ force = false } = {}) {
+function serviceOrdersSearch() {
+  return document.querySelector('#production-orders-search')?.value.trim() || '';
+}
+
+async function loadServiceOrders({ page = 1, force = false } = {}) {
   const unit = currentProductionUnit();
-  const search = document.querySelector('#production-orders-search')?.value.trim() || '';
-  if (!force && serviceOrdersLoadedUnit === `${unit}|${search}` && serviceOrdersData) {
-    renderServiceOrders();
+  const search = serviceOrdersSearch();
+  const params = new URLSearchParams({ unit, summary: '1', page, page_size: serviceOrdersPageSize() });
+  if (search) params.set('search', search);
+  serviceOrdersRequest?.abort();
+  serviceOrdersRequest = null;
+  const loading = document.querySelector('#production-orders-loading');
+  const table = document.querySelector('.production-orders-table');
+  if (!force && serviceOrdersLoadedKey === params.toString()) {
+    if (loading) loading.hidden = true;
+    table?.setAttribute('aria-busy', 'false');
     return;
   }
+  const request = new AbortController();
+  serviceOrdersRequest = request;
+  if (loading) loading.hidden = Boolean(serviceOrdersData);
+  table?.setAttribute('aria-busy', 'true');
   try {
-    // Só o resumo: a tabela e o "Ver" não usam as linhas do arquivo de cada O.S.
-    const params = new URLSearchParams({ unit, summary: '1' });
-    if (search) params.set('search', search);
-    serviceOrdersData = await apiRequest(`/api/production/service-orders?${params}`);
-    serviceOrdersPage = 1;
-    serviceOrdersLoadedUnit = `${unit}|${search}`;
+    const data = await apiRequest(`/api/production/service-orders?${params}`, { signal: request.signal });
+    if (request.signal.aborted || currentProductionUnit() !== unit || serviceOrdersSearch() !== search) return;
+    serviceOrdersData = data;
+    params.set('page', data.page);
+    serviceOrdersLoadedKey = params.toString();
     renderServiceOrders();
   } catch (error) {
+    if (request.signal.aborted) return;
     console.error(error);
     showToast(error.message || 'Não foi possível carregar as ordens de serviço.', true);
+  } finally {
+    if (serviceOrdersRequest === request) {
+      serviceOrdersRequest = null;
+      if (loading) loading.hidden = true;
+      table?.setAttribute('aria-busy', 'false');
+    }
   }
 }
 
@@ -212,9 +231,28 @@ function openProductionItemOrders(itemId) {
 }
 
 // "Ver setor" da aba Ordem de serviço.
-function openSectorOrders(sector) {
-  const orders = (serviceOrdersData?.orders || []).filter(order => order.sector === sector);
-  showServiceOrdersModal(`Setor ${sector}`, orders);
+async function openSectorOrders(sector) {
+  const modal = document.querySelector('#production-order-modal');
+  const body = document.querySelector('#production-order-modal-body');
+  if (!modal || !body) return;
+  const request = ++serviceOrdersSectorRequest;
+  const unit = serviceOrdersData.unit;
+  const params = new URLSearchParams({ unit, summary: '1', sector, all_sections: '1' });
+  const search = new URLSearchParams(serviceOrdersLoadedKey).get('search');
+  if (search) params.set('search', search);
+  document.querySelector('#production-order-modal-context').textContent = `Setor ${sector}`;
+  body.innerHTML = '<p class="production-empty" role="status">Carregando ordens de serviço…</p>';
+  openModal('production-order-modal');
+  try {
+    const data = await apiRequest(`/api/production/service-orders?${params}`);
+    if (request !== serviceOrdersSectorRequest || modal.hidden) return;
+    const orders = data.orders.filter(order => order.sector === sector);
+    body.innerHTML = orders.length ? serviceOrdersPanelHtml(orders)
+      : '<p class="production-empty">Nenhuma O.S. aberta para este setor.</p>';
+  } catch (error) {
+    if (request !== serviceOrdersSectorRequest || modal.hidden) return;
+    body.innerHTML = `<p class="production-empty" role="alert">${escapeHtml(error.message || 'Não foi possível carregar as ordens de serviço.')}</p>`;
+  }
 }
 
 document.querySelector('#production-orders-body')?.addEventListener('click', event => {
@@ -222,13 +260,13 @@ document.querySelector('#production-orders-body')?.addEventListener('click', eve
   if (button) openSectorOrders(button.dataset.orderSector);
 });
 document.querySelector('#production-orders-form')?.addEventListener('submit', importServiceOrders);
-document.querySelector('#production-orders-prev')?.addEventListener('click', () => { serviceOrdersPage -= 1; renderServiceOrders(); });
-document.querySelector('#production-orders-next')?.addEventListener('click', () => { serviceOrdersPage += 1; renderServiceOrders(); });
+document.querySelector('#production-orders-prev')?.addEventListener('click', () => loadServiceOrders({ page: serviceOrdersData.page - 1 }));
+document.querySelector('#production-orders-next')?.addEventListener('click', () => loadServiceOrders({ page: serviceOrdersData.page + 1 }));
 let serviceOrdersResizeTimer = null;
 globalThis.addEventListener?.('resize', () => {
-  if (!serviceOrdersPageActive()) return;
+  if (!serviceOrdersPageActive() || !serviceOrdersData) return;
   clearTimeout(serviceOrdersResizeTimer);
-  serviceOrdersResizeTimer = setTimeout(renderServiceOrders, 150);
+  serviceOrdersResizeTimer = setTimeout(() => loadServiceOrders({ page: serviceOrdersData.page }), 150);
 });
 document.querySelector('#production-orders-file')?.addEventListener('change', event => {
   const label = document.querySelector('#production-orders-file-name');

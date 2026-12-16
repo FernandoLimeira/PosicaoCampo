@@ -108,6 +108,7 @@ function context(role = 'admin') {
     },
     apiRequest: async (url, options) => { requests.push({ url, options }); return {}; },
     showToast() {},
+    renderListPagination() {},
     escapeHtml: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
     formatServerTimestamp: () => '06/10/2026',
   });
@@ -236,12 +237,17 @@ async function main() {
   }
   const list = {innerHTML:'',querySelectorAll:()=>[]};
   elements.set('#users-list', list);
-  ctx.apiRequest = async () => ({users:[
+  ctx.apiRequest = async url => {
+    const query = new URL(url, 'https://test.invalid').searchParams;
+    assert.equal(query.get('page'), '1');
+    assert.equal(query.get('page_size'), '12');
+    return { page: 1, total: 2, filtered_total: 2, users: [
     {id:1,role:'admin',name:'MeuAdmin'},
     {id:2,role:'admin',name:'OutroAdmin',email:'oculto@example.com'},
     {id:3,role:'admin',name:'AdminInativo',is_active:false},
     {id:4,role:'analyst',name:'AnalistaVisivel'},
-  ]});
+    ] };
+  };
   await ctx.loadUsers();
   assert(list.innerHTML.includes('MeuAdmin'));
   assert(list.innerHTML.includes('AnalistaVisivel'));
@@ -273,7 +279,7 @@ async function main() {
     accessRequests.push({url, options});
     if (url.endsWith('/access') && !options) return {access:{modules:configuredModules, production:{enabled:true, permissions:{view:true,fill:false,configure:false,summary:true},
       units:['NRD','RBR'],unit_permissions:{NRD:{view:true,fill:false,summary:true},RBR:{view:true,fill:false,summary:true}}}}};
-    if (url === '/api/users') return {users:[]};
+    if (url.startsWith('/api/users?')) return { users: [], total: 0, page: 1, filtered_total: 0 };
     return {};
   };
   await ctx.openAccessModal({dataset:{userId:'2'}, closest:() => ({dataset:{userBaseUnit:'NRD'},querySelector:() => ({textContent:'Analista'})})});

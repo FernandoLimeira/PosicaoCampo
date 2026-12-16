@@ -50,6 +50,7 @@ from .. import config
 from ..services import atr_estimation
 from ..services.front_identifiers import front_key, natural_key
 from ..services.operational_shifts import FIELD_TIMEZONE, MS_UNIT_CODES, unit_timezone
+from ..services.pagination import PageRequest
 from .constants import ALLOWED_UNIT_CODES, WEIGHING_BATCH_KEY
 from .storage import connection, validate_actor
 
@@ -616,9 +617,22 @@ _QUERY_SELECT = """SELECT q.*, u.name AS updated_by_name FROM field_sql_queries 
 
 
 def list_delivery_queries() -> list[dict[str, Any]]:
+    return _delivery_queries()["queries"]
+
+
+def list_delivery_queries_page(page: PageRequest) -> dict[str, Any]:
+    return _delivery_queries(page)
+
+
+def _delivery_queries(page: PageRequest | None = None) -> dict[str, Any]:
+    query = f"{_QUERY_SELECT} ORDER BY q.position, q.name COLLATE NOCASE, q.id"
+    pagination = {}
     with connection() as conn:
-        rows = conn.execute(f"{_QUERY_SELECT} ORDER BY q.position, q.name COLLATE NOCASE").fetchall()
-    return [_query_payload(row) for row in rows]
+        if page:
+            rows, pagination = page.fetch(conn, query, "SELECT COUNT(*) FROM field_sql_queries")
+        else:
+            rows = conn.execute(query).fetchall()
+    return {"queries": [_query_payload(row) for row in rows], **pagination}
 
 
 def save_delivery_query(user_id: int, payload: Any, *, query_id: int | None = None) -> dict[str, Any]:
