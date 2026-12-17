@@ -25,8 +25,6 @@ const PRODUCTION_EXPORT_PILL_BACKGROUNDS = {
 const PRODUCTION_EXPORT_PILL_BORDERS = {
   active: '#76b82a', wet: '#e6b800', waiting: '#a9b0b3', stopped: '#ef7d1a'
 };
-// Resumo de status de cada cartão (ex.: "16 em atividade · 1 parado / oficina").
-const PRODUCTION_EXPORT_STATE_LABELS = Object.fromEntries(PRODUCTION_STATUS_GROUPS.map(group => [group.key, group.summary]));
 const PRODUCTION_EXPORT_HEADER = '#33495a';
 const PRODUCTION_EXPORT_BODY = '#eef1f2';
 const PRODUCTION_EXPORT_CARD = '#ffffff';
@@ -197,27 +195,6 @@ function productionExportWrap(ctx, text, width, font) {
   return lines.length ? lines : ['-'];
 }
 
-// Linha(s) de resumo do cartão: ponto colorido, quantidade em negrito e rótulo.
-function productionExportStatusLines(ctx, counts) {
-  const lines = [];
-  let used = 0;
-  for (const { key: state } of PRODUCTION_STATUS_GROUPS) {
-    if (!counts[state]) continue;
-    const number = String(counts[state]);
-    const label = PRODUCTION_EXPORT_STATE_LABELS[state];
-    const numberWidth = productionExportMeasure(ctx, number, `bold 17px ${PRODUCTION_EXPORT_FONT}`);
-    const labelWidth = productionExportMeasure(ctx, label, `16px ${PRODUCTION_EXPORT_FONT}`);
-    const width = 16 + numberWidth + 5 + labelWidth;
-    if (!lines.length || (used && used + width > 472)) {
-      lines.push([]);
-      used = 0;
-    }
-    lines.at(-1).push({ state, number, label, numberWidth, width });
-    used += width + 18;
-  }
-  return lines;
-}
-
 function productionExportPillLayout(ctx, pill, pillArea) {
   const labelWidth = Math.ceil(productionExportMeasure(ctx, pill.label, PRODUCTION_EXPORT_PILL_FONT));
   const noteText = pill.note ? `· ${pill.note}` : '';
@@ -337,15 +314,13 @@ function productionExportCardPlan(ctx, report, statusByCode, minHeight) {
   if (!changeLines.length && !report.continuation && report.changeLinesOverride == null) {
     changeLines.push('• Sem mudanças previstas.');
   }
-  const statusLines = productionExportStatusLines(ctx, counts);
-  // Topo do cartão: identificação da unidade, resumo de status e linha divisória.
-  const headerHeight = 99 + statusLines.length * 25;
+  const headerHeight = 99;
   // Todas as seções são medidas com os mesmos espaçamentos usados no desenho.
   // A altura cresce com dados reais, sem cortar observações ou deixar lacunas fixas.
   const contentHeight = headerHeight + rows.reduce((sum, row) => sum + row.height, 0)
     + 8 + 26 + noteLines.length * 21 + 13
     + 26 + changeLines.length * 21 + 26;
-  return { rows, noteLines, changeLines, statusLines, headerHeight,
+  return { rows, noteLines, changeLines, headerHeight,
     counts, contentHeight, height: Math.max(minHeight, contentHeight) };
 }
 
@@ -429,19 +404,6 @@ function drawProductionExportCard(ctx, report, plan, x, y) {
   ctx.letterSpacing = '0px';
   ctx.restore();
 
-  plan.statusLines.forEach((line, lineIndex) => {
-    const baseY = y + 106 + lineIndex * 25;
-    let itemX = x + 17;
-    for (const item of line) {
-      ctx.beginPath(); ctx.arc(itemX + 6, baseY - 6, 6, 0, Math.PI * 2);
-      ctx.fillStyle = PRODUCTION_EXPORT_COLORS[item.state]; ctx.fill();
-      productionExportText(ctx, item.number, itemX + 16, baseY, item.numberWidth + 2,
-        `bold 17px ${PRODUCTION_EXPORT_FONT}`);
-      productionExportText(ctx, item.label, itemX + 21 + item.numberWidth, baseY,
-        Math.max(1, item.width - item.numberWidth - 21), `16px ${PRODUCTION_EXPORT_FONT}`, PRODUCTION_EXPORT_MUTED);
-      itemX += item.width + 18;
-    }
-  });
   productionExportRule(ctx, x + 17, y + plan.headerHeight - 9, x + 489, '#d5dcdf');
 
   let cursor = y + plan.headerHeight;

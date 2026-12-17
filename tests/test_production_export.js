@@ -183,7 +183,10 @@ context.loadImageAsset = async path => path === '/assets/rain-report-logo.png' ?
       assert.equal(JSON.stringify(report), original, 'Nenhum dado cadastrado deve ser alterado');
     }
   }
+  const cardLabelStart = labels.length;
   context.drawProductionExportCard(paint, mixedReport, mixedPlan, 26, 370);
+  assert.ok(labels.slice(cardLabelStart).every(label =>
+    !['em atividade', 'solo úmido / mudança', 'aguardando', 'parado / oficina'].includes(label)));
   for (const color of ['#76b82a', '#e6b800', '#a9b0b3', '#ef7d1a']) {
     assert.ok(strokes.some(stroke => stroke.color === color && !stroke.dash.length));
   }
@@ -365,7 +368,6 @@ context.loadImageAsset = async path => path === '/assets/rain-report-logo.png' ?
   assert.ok(labels.some(value => /^Turno [ABC]$/.test(value)));
   assert.deepEqual(logos, [headerLogo]);
   assert.ok(labels.some(value => value.startsWith('· Status')), 'Etiqueta fora de atividade mostra o status');
-  assert.ok(labels.includes('em atividade'));
   // A imagem de produção não exibe mais informações de chuva, mesmo com volume lançado.
   assert.ok(!labels.some(value => /chuva/i.test(value)));
   assert.ok(!labels.some(value => value.includes('dados não enviados')));
