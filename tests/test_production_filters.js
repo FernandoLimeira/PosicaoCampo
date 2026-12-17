@@ -547,13 +547,38 @@ function sectorRow(sector, operation = '') {
   assert.equal(second.fields.farm.value, 'Fazenda 300');
 
   const ambiguous = sectorRow('1608');
+  const sectionLabel = { hidden: true };
+  ambiguous.fields.section.closest = () => sectionLabel;
+  ambiguous.fields.section.value = '380';
+  const sections = [{ section: '515', farm: 'MUTUM' }, { section: '516', farm: 'MUTUM II' }];
+  const adding = context.resolveSectorFromBase(ambiguous);
+  pending.at(-1).resolve({ items: sections });
+  await adding;
+  assert.equal(ambiguous.fields.section.required, false);
+  assert.equal(sectionLabel.hidden, true);
+  assert.doesNotMatch(ambiguous.fields.section.innerHTML, /515|516/);
+
+  const previousEditingId = vm.runInContext('productionEditingItemId', context);
+  vm.runInContext('productionEditingItemId = 1', context);
   ambiguous.fields.section.value = '380';
   const lookup = context.resolveSectorFromBase(ambiguous, { keep: true });
-  pending.at(-1).resolve({ items: [{ section: '515', farm: 'MUTUM' }, { section: '516', farm: 'MUTUM II' }] });
+  pending.at(-1).resolve({ items: sections });
   await lookup;
   assert.equal(ambiguous.fields.section.required, true);
+  assert.equal(sectionLabel.hidden, false);
   assert.equal(ambiguous.fields.section.value, '');
   assert.match(ambiguous.fields.section.innerHTML, /Confirme a seção/);
+  vm.runInContext('productionEditingItemId = null', context);
+  element('#production-unit-input').value = 'PPT';
+  const unique = context.resolveSectorFromBase(ambiguous);
+  assert.match(pending.at(-1).url, /unit=PPT/);
+  pending.at(-1).resolve({ items: [sections[0]] });
+  await unique;
+  assert.equal(sectionLabel.hidden, true);
+  assert.equal(ambiguous.fields.section.value, '515');
+  assert.equal(ambiguous.fields.farm.value, 'MUTUM');
+  element('#production-unit-input').value = 'NRD';
+  vm.runInContext(`productionEditingItemId = ${previousEditingId}`, context);
   assert.match(context.dashboardSectionWarning({ section_warning: { saved: '380', choices: ['515'] } }),
     /Seção gravada 380 · Cadastro 515/);
 

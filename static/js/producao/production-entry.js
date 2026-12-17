@@ -247,11 +247,14 @@ async function resolveSectorFromBase(row = document, { keep = false } = {}) {
     const sections = options.filter(item => item.section);
     productionSectorOptions.set(row, sections);
     if (!section) return;
-    showProductionSectionChoice(row, section, sections.length > 1);
+    const canChooseSection = productionEditingItemId !== null && sections.length > 1;
+    showProductionSectionChoice(row, section, canChooseSection);
     if (sections.length) {
       const selected = sections.length === 1 ? sections[0] : sections.find(item => item.section === previous);
-      section.innerHTML = productionRegisteredSectionOptions(sections, selected?.section);
-      section.value = selected?.section || '';
+      const value = selected?.section || '';
+      section.innerHTML = canChooseSection ? productionRegisteredSectionOptions(sections, value)
+        : `<option value="${escapeHtml(value)}">${escapeHtml(value || 'Sem seção')}</option>`;
+      section.value = value;
       if (farm && (selected?.section !== previous || !farm.value)) farm.value = selected?.farm || '';
     } else if (farm && !farm.value) {
       farm.value = options[0]?.farm || '';
