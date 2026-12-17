@@ -182,7 +182,7 @@ vm.runInContext(`Object.assign(productionItems[0].entry, { sector: '4', farm: 'I
   Object.assign(productionItems[1].entry, { sector: '6', farm: 'IZAURA' });`, context);
 context.renderProductionDashboard();
 assert.match(element('#production-summary').innerHTML, /title="Em atividade: 1"/);
-assert.match(element('#production-summary').innerHTML, /title="Solo úmido: 0"/);
+assert.match(element('#production-summary').innerHTML, /title="Solo úmido: 1"/);
 const cards = element('#production-front-cards');
 const separateCards = cards.innerHTML.match(/<article[^>]*data-panel-front-card="7"[^>]*>.*?<\/article>/gs) || [];
 assert.equal(separateCards.length, 2);
@@ -216,7 +216,8 @@ assert.doesNotMatch(cards.innerHTML, /data-panel-front-card="7"/);
 assert.doesNotMatch(cards.innerHTML, /pdash-sector-notes/);
 assert.equal(vm.runInContext('dashboardPanelFilter.front || dashboardPanelFilter.flag', context), '');
 selectDashboardGroup('1');
-assert.match(element('#production-summary').innerHTML, /title="Em atividade: 1"[\s\S]*?<small>100%<\/small>/);
+assert.match(element('#production-summary').innerHTML, /title="Em atividade: 1"[\s\S]*?<small>50%<\/small>/);
+assert.match(element('#production-summary').innerHTML, /title="Solo úmido: 1"[\s\S]*?<small>50%<\/small>/);
 assert.match(cards.innerHTML, /data-panel-front-card="7"/);
 assert.doesNotMatch(cards.innerHTML, /data-panel-front-card="9"/);
 // Depois de salvar, a página recarrega com a lista vazia por um instante: o grupo, a frente e o
@@ -244,6 +245,8 @@ vm.runInContext(`productionItems[0].sector_group_id = productionItems[1].sector_
 context.renderProductionDashboard();
 const frontCard = cards.innerHTML.match(/<article[^>]*data-panel-front-card="7"[^>]*>.*?<\/article>/s)?.[0];
 assert.ok(frontCard);
+assert.match(element('#production-summary').innerHTML, /title="Em atividade: 1"[\s\S]*?<small>100%<\/small>/);
+assert.match(element('#production-summary').innerHTML, /title="Solo úmido: 0"/);
 assert.match(frontCard, /aria-label="Setor 4 · IZAURA".*aria-label="Setor 6 · IZAURA".*class="pdash-status is-wet"/s);
 const frontSectorRows = frontCard.match(/<section class="pdash-sector-row".*?<\/section>/gs);
 assert.equal(frontSectorRows.length, 2);
@@ -465,6 +468,7 @@ function sectorRow(sector, operation = '') {
     }
     return { statuses: [{ id: 1, code: 'ATIVO', name: 'Em atividade', style_key: 'active', is_active: true }],
       groups: [{ id: 1, name: 'Em atividade', style_key: 'active', is_default: 1 }],
+      inactive_statuses: [{ id: 8, code: 'OFICINA', name: 'Em oficina', style_key: 'stopped', is_active: false }],
       archived_statuses: [{ id: 9, code: 'ANTIGO', name: 'Status excluído', style_key: 'wet', is_active: false }] };
   };
   await context.loadProductionConfigStatuses();
@@ -473,6 +477,21 @@ function sectorRow(sector, operation = '') {
   context.setProductionSectorStatus(editedFirst, 'ANTIGO');
   assert.doesNotMatch(editedFirst.fields.status.innerHTML, /Status excluído/);
   assert.match(context.statusBadge('ANTIGO'), /is-wet.*Status excluído/);
+  assert.match(context.statusBadge(' oficina '), /is-stopped.*Em oficina/);
+  const workshop = { ...secondSector, entry: { ...secondSector.entry, status: 'OFICINA' } };
+  assert.equal(context.dashboardFrontStatus([{ ...firstSector, entry: null }, workshop]), workshop);
+  const statusBlocks = [
+    [{ ...firstSector, entry: { ...firstSector.entry, status: ' antigo ' } }],
+    [workshop],
+    [{ ...firstSector, is_current_day: false, entry: { ...firstSector.entry, status: 'ATIVO' } }],
+    [{ ...firstSector, entry: null }]
+  ];
+  context.renderProductionSummary(statusBlocks);
+  assert.match(element('#production-summary').innerHTML, /title="Status excluído: 1"[\s\S]*?<small>50%<\/small>/);
+  assert.match(element('#production-summary').innerHTML, /title="Em oficina: 1"[\s\S]*?<small>50%<\/small>/);
+  assert.match(element('#production-summary').innerHTML, /title="Em atividade: 0"/);
+  assert.match(context.dashboardStatusBar(statusBlocks), /pdash-bar-segment is-stopped[^>]*title="Em oficina: 1"/s);
+  assert.doesNotMatch(context.dashboardStatusBar(statusBlocks), /Sem status/);
   await context.deleteProductionStatus(9, 'Status excluído');
   assert(requests.some(request => request.url === '/api/production/statuses/9' && request.options?.method === 'DELETE'));
   assert.match(confirmations.at(-1), /histórico serão preservados/);

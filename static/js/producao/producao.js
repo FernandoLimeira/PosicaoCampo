@@ -18,6 +18,7 @@ let productionCatalog = { groups: [] };
 let productionStatuses = [];
 let productionConfigStatuses = [];
 let productionStatusGroups = [];
+let productionInactiveStatuses = [];
 let productionArchivedStatuses = [];
 let productionItems = [];
 let productionItemsState = 'loading';
@@ -152,7 +153,10 @@ async function loadProductionStatuses({ includeInactive = false } = {}) {
   productionArchivedStatuses = Array.isArray(data.archived_statuses) ? data.archived_statuses : [];
   if (Array.isArray(data.groups)) productionStatusGroups = data.groups;
   if (includeInactive) productionConfigStatuses = statuses;
-  else productionStatuses = statuses;
+  else {
+    productionStatuses = statuses;
+    productionInactiveStatuses = Array.isArray(data.inactive_statuses) ? data.inactive_statuses : [];
+  }
   return statuses;
 }
 
@@ -170,13 +174,18 @@ async function loadProductionItems(unit, epoch = productionPageEpoch) {
   return data;
 }
 
+function productionStatusCodeKey(code) {
+  return String(code ?? '').trim().toLocaleUpperCase('pt-BR');
+}
+
 function statusMeta(code) {
-  const statuses = [...productionStatuses, ...productionConfigStatuses, ...productionArchivedStatuses];
-  const status = statuses.find(item => item.code === code);
+  const statuses = [...productionStatuses, ...productionConfigStatuses, ...productionInactiveStatuses, ...productionArchivedStatuses];
+  const key = productionStatusCodeKey(code);
+  const status = statuses.find(item => productionStatusCodeKey(item.code) === key);
   const style = PRODUCTION_STATUS_STYLES[status?.style_key] || PRODUCTION_STATUS_STYLES.waiting;
   return {
     code: code || '',
-    name: status?.name || code || 'Sem status',
+    name: status?.name || String(code ?? '').trim() || 'Sem status',
     className: style.className,
     styleLabel: style.label
   };
@@ -258,26 +267,19 @@ function fitProductionSummaryColumns() {
   if (summary.style.getPropertyValue('--summary-cols') !== columns) summary.style.setProperty('--summary-cols', columns);
 }
 
-function renderProductionSummary(items) {
+function renderProductionSummary(blocks) {
   const summary = document.querySelector('#production-summary');
   if (!summary) return;
-  const counts = Object.fromEntries(productionStatuses.map(status => [status.code, 0]));
-  const currentFronts = dashboardFrontGroups(items.filter(item => item.is_current_day));
-  currentFronts.forEach(sectors => {
-    const code = dashboardFrontStatus(sectors).entry?.status;
-    if (Object.hasOwn(counts, code)) counts[code] += 1;
-  });
-  const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
-  summary.innerHTML = productionStatuses.map(status => {
-    const style = PRODUCTION_STATUS_STYLES[status.style_key] || PRODUCTION_STATUS_STYLES.waiting;
-    const count = counts[status.code] || 0;
+  const counts = dashboardStatusCounts(blocks.map(sectors => sectors.filter(item => item.is_current_day)));
+  const total = counts.reduce((sum, entry) => sum + entry.count, 0);
+  summary.innerHTML = counts.map(({ status, count }) => {
     const percent = total ? Math.round(count * 100 / total) : 0;
-    return `<div class="production-summary-item ${style.className}${count ? '' : ' is-zero'}" title="${escapeHtml(status.name)}: ${count}">
+    return `<div class="production-summary-item ${status.className}${count ? '' : ' is-zero'}" title="${escapeHtml(status.name)}: ${count}">
       <span>${escapeHtml(status.name)}</span>
       <strong>${count}<small>${percent}%</small></strong>
     </div>`;
   }).join('');
-  summary.hidden = productionStatuses.length === 0;
+  summary.hidden = counts.length === 0;
   fitProductionSummaryColumns();
 }
 

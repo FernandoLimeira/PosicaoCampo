@@ -19,10 +19,10 @@ function dashboardFrontMatchesFlag(sectors, flag, shift) {
   });
 }
 
-function dashboardFrontGroups(items, groupKey = item => item.service_front_id ?? item.id) {
+function dashboardFrontGroups(items) {
   const groups = new Map();
   for (const item of items) {
-    const key = groupKey(item);
+    const key = dashboardCardKey(item);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }
@@ -30,8 +30,9 @@ function dashboardFrontGroups(items, groupKey = item => item.service_front_id ??
 }
 
 function dashboardFrontStatus(sectors) {
-  return sectors.find(item => statusMeta(item.entry?.status).className === 'is-active')
-    || sectors.find(item => !dashboardFlags(item).stopped) || sectors[0];
+  const launched = sectors.filter(item => item.entry);
+  return launched.find(item => statusMeta(item.entry.status).className === 'is-active')
+    || launched.find(item => !dashboardFlags(item).stopped) || launched[0] || sectors[0];
 }
 
 // Situação de O.S. igual à da coluna da tabela: sem operação não confere O.S.
@@ -85,15 +86,28 @@ function dashboardFrontUpdateText(sectors) {
   return `Atualizado em ${day} às ${time}`;
 }
 
-function dashboardStatusBar(items) {
-  const fronts = dashboardFrontGroups(items).map(dashboardFrontStatus);
-  const counts = productionStatuses.map(status => ({
-    status, count: fronts.filter(item => item.entry?.status === status.code).length
-  })).filter(entry => entry.count > 0);
+function dashboardStatusCounts(blocks) {
+  const counts = new Map(productionStatuses.map(({ code }) => [
+    productionStatusCodeKey(code), { code, count: 0 }
+  ]));
+  for (const sectors of blocks) {
+    const front = dashboardFrontStatus(sectors);
+    if (!front?.entry) continue;
+    const code = front.entry.status;
+    const key = productionStatusCodeKey(code);
+    const entry = counts.get(key) || { code, count: 0 };
+    entry.count += 1;
+    counts.set(key, entry);
+  }
+  return [...counts.values()].map(({ code, count }) => ({ status: statusMeta(code), count }));
+}
+
+function dashboardStatusBar(blocks) {
+  const counts = dashboardStatusCounts(blocks).filter(entry => entry.count > 0);
   const total = counts.reduce((sum, entry) => sum + entry.count, 0) || 1;
-  const bar = counts.map(({ status, count }) => `<span class="pdash-bar-segment ${statusMeta(status.code).className}"
+  const bar = counts.map(({ status, count }) => `<span class="pdash-bar-segment ${status.className}"
       data-weight="${count}" title="${escapeHtml(status.name)}: ${count}"></span>`).join('');
-  const legend = counts.map(({ status, count }) => `<span class="pdash-legend-item ${statusMeta(status.code).className}">
+  const legend = counts.map(({ status, count }) => `<span class="pdash-legend-item ${status.className}">
       <i aria-hidden="true"></i>${escapeHtml(status.name)} <b>${count}</b><small>${Math.round(count * 100 / total)}%</small></span>`).join('');
   return `<div class="pdash-bar" role="img" aria-label="Distribuição por status">${bar}</div>
     <div class="pdash-legend">${legend}</div>`;
@@ -398,7 +412,7 @@ function dashboardSectionWarning(item) {
 function dashboardSectorRow(item, frontStatus) {
   const entry = item.entry || {};
   const meta = statusMeta(entry.status);
-  const showStatus = !frontStatus || entry.status !== frontStatus;
+  const showStatus = !frontStatus || productionStatusCodeKey(entry.status) !== productionStatusCodeKey(frontStatus);
   const codes = splitProductionOperations(entry.operation);
   // Cada operação numa linha: ✓/✕, código colorido e o nome (menor).
   const operations = codes.length
@@ -619,8 +633,8 @@ function renderProductionDashboard() {
   renderDashboardGroupSelector(allItems);
   const items = dashboardPanelFilter.group
     ? allItems.filter(item => String(item.group_id) === dashboardPanelFilter.group) : allItems;
-  renderProductionSummary(items);
-  const blocks = dashboardFrontGroups(dashboardSortTiles(items), dashboardCardKey);
+  const blocks = dashboardFrontGroups(dashboardSortTiles(items));
+  renderProductionSummary(blocks);
   const total = blocks.length;
   if (!total) {
     cards.innerHTML = productionItemsState === 'ready'
@@ -660,7 +674,7 @@ function renderProductionDashboard() {
         }).join('')}
       </div>
     </div>
-    <div class="pdash-group-status">${dashboardStatusBar(items)}</div>
+    <div class="pdash-group-status">${dashboardStatusBar(blocks)}</div>
     ${visible.length
       ? `<div class="pdash-tiles">${visible.map(sectors => dashboardFrontTile(sectors, shift)).join('')}</div>`
       : '<p class="production-empty pdash-filter-empty">Nenhuma frente neste filtro.</p>'}`;

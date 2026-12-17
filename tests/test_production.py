@@ -1009,9 +1009,10 @@ class ProductionTests(unittest.TestCase):
             {"name": updated["name"], "style_key": "wet", "position": 5, "is_active": False},
             status_id=custom["id"],
         )
-        self.assertNotIn(custom["code"], {
-            item["code"] for item in production.list_statuses(self.user["id"])["statuses"]
-        })
+        current_catalog = production.list_statuses(self.user["id"])
+        self.assertNotIn(custom["code"], {item["code"] for item in current_catalog["statuses"]})
+        inactive = next(item for item in current_catalog["inactive_statuses"] if item["code"] == custom["code"])
+        self.assertEqual(inactive["style_key"], "wet")
         historical = production.list_statuses(self.user["id"], include_inactive=True)["statuses"]
         self.assertEqual(next(item for item in historical if item["code"] == custom["code"])["style_key"], "wet")
         with storage.connection() as conn:

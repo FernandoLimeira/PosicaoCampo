@@ -36,19 +36,20 @@ def _status_payload(row: sqlite3.Row) -> dict[str, Any]:
 def list_statuses(user_id: int, *, include_inactive: bool = False, include_groups: bool = False) -> dict[str, Any]:
     with connection() as conn:
         access = _require_access(conn, user_id)
-        where = "" if include_inactive else "WHERE is_active=1"
-        rows = conn.execute(
-            f"SELECT id,code,name,style_key,group_id,position,is_active FROM production_statuses {where} "
+        statuses = [_status_payload(row) for row in conn.execute(
+            "SELECT id,code,name,style_key,group_id,position,is_active FROM production_statuses "
             "ORDER BY position,name COLLATE NOCASE"
-        ).fetchall()
+        )]
         result = {
-            "statuses": [_status_payload(row) for row in rows],
+            "statuses": statuses if include_inactive else [status for status in statuses if status["is_active"]],
             "archived_statuses": [_status_payload(row) for row in conn.execute(
                 "SELECT id,code,name,style_key,group_id,position,0 AS is_active "
                 "FROM production_status_history ORDER BY position,name COLLATE NOCASE"
             ).fetchall()],
             "can_configure": access["can_configure"],
         }
+        if not include_inactive:
+            result["inactive_statuses"] = [status for status in statuses if not status["is_active"]]
         if include_groups:
             result["groups"] = [dict(row) for row in conn.execute(
                 "SELECT id,name,style_key,is_default FROM production_status_groups ORDER BY id"
