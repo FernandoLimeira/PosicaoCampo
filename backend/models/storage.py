@@ -20,7 +20,8 @@ CORE_DATA_TABLES = (
     "return_analysis_fronts", "return_analysis_equipment",
 )
 PRODUCTION_TABLES = (
-    "production_statuses", "production_status_history", "production_groups", "production_service_fronts", "production_service_front_units",
+    "production_status_groups", "production_statuses", "production_status_history",
+    "production_groups", "production_service_fronts", "production_service_front_units",
     "production_responsibility_roles", "production_front_responsibilities",
     "production_user_items", "production_daily_entries", "production_daily_summaries",
     "production_service_orders", "production_operations", "production_sql_queries",
@@ -431,8 +432,18 @@ CREATE TABLE IF NOT EXISTS main.production_fert_front_locks (
 )"""
 
 
+_PRODUCTION_STATUS_GROUPS_SQL = """
+CREATE TABLE IF NOT EXISTS main.production_status_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    style_key TEXT NOT NULL CHECK(style_key IN ('active', 'wet', 'waiting', 'stopped')),
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1))
+)"""
+
+
 def _create_production_tables(conn):
     statements = (
+        _PRODUCTION_STATUS_GROUPS_SQL,
         """
         CREATE TABLE IF NOT EXISTS main.production_status_history (
             id INTEGER NOT NULL,
@@ -730,6 +741,19 @@ def seed_production_defaults(conn):
                 VALUES (?, ?, 1, NULL, NULL, {now_expr}, {now_expr})""",
             (name, position),
         )
+    for style_key, name in (
+        ("active", "Em atividade"),
+        ("wet", "Solo úmido / mudança / teste"),
+        ("waiting", "Aguardando atividade"),
+        ("stopped", "Parado / oficina / crítico"),
+    ):
+        conn.execute(
+            """INSERT INTO main.production_status_groups(name, style_key, is_default)
+               SELECT ?, ?, 1 WHERE NOT EXISTS (
+                   SELECT 1 FROM main.production_status_groups WHERE style_key=? AND is_default=1
+               )""",
+            (name, style_key, style_key),
+        )
     default_statuses = (
         ("EM ATIVIDADE", "Em atividade", "active", 0),
         ("SOLO ÚMIDO / TESTE", "Solo úmido", "wet", 1),
@@ -795,6 +819,17 @@ def _upgrade_fert_equipment_status(conn):
     conn.execute("DROP TABLE main.production_fert_equipment_legacy")
 
 
+def _upgrade_production_status_groups(conn):
+    conn.execute(
+        """CREATE UNIQUE INDEX IF NOT EXISTS main.idx_production_status_group_default
+           ON production_status_groups(style_key) WHERE is_default=1"""
+    )
+    for table in ("production_statuses", "production_status_history"):
+        columns = {row[1] for row in conn.execute(f"PRAGMA main.table_info({table})")}
+        if "group_id" not in columns:
+            conn.execute(f"ALTER TABLE main.{table} ADD COLUMN group_id INTEGER REFERENCES production_status_groups(id)")
+
+
 def _upgrade_operational_schema(conn):
     """Migrações idempotentes dos dados operacionais sem perder registros existentes."""
     # Import local: front_notes importa storage (connection) no nível superior.
@@ -813,6 +848,7 @@ def _upgrade_operational_schema(conn):
     _create_field_weighing_table(conn)
     _reset_stale_fert_tables(conn)
     _create_production_tables(conn)
+    _upgrade_production_status_groups(conn)
     cycle_columns = {row[1] for row in conn.execute("PRAGMA main.table_info(production_fert_cycle_operations)")}
     if "color_key" not in cycle_columns:
         conn.execute("ALTER TABLE main.production_fert_cycle_operations ADD COLUMN color_key TEXT")
@@ -1260,7 +1296,8 @@ CREATE TABLE IF NOT EXISTS production_status_history (
     code TEXT PRIMARY KEY COLLATE NOCASE,
     name TEXT NOT NULL,
     style_key TEXT NOT NULL,
-    position INTEGER NOT NULL DEFAULT 0
+    position INTEGER NOT NULL DEFAULT 0,
+    group_id INTEGER REFERENCES production_status_groups(id)
 );
 
 CREATE TABLE IF NOT EXISTS production_statuses (
@@ -1273,7 +1310,8 @@ CREATE TABLE IF NOT EXISTS production_statuses (
     created_by INTEGER,
     updated_by INTEGER,
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    group_id INTEGER REFERENCES production_status_groups(id)
 );
 
 CREATE TABLE IF NOT EXISTS production_groups (
@@ -1518,4 +1556,4 @@ CREATE INDEX IF NOT EXISTS idx_production_daily_unit_date ON production_daily_en
 CREATE INDEX IF NOT EXISTS idx_production_daily_owner_date ON production_daily_entries(owner_user_id, work_date);
 CREATE INDEX IF NOT EXISTS idx_production_daily_item_date ON production_daily_entries(user_item_id, work_date, id);
 CREATE INDEX IF NOT EXISTS idx_production_daily_unit_item_date ON production_daily_entries(unit_code, user_item_id, work_date);
-""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n" + FIELD_HARVEST_STATUSES_SQL + ";\n" + _FERT_FRONT_LOCKS_SQL + ";\n" + FIELD_RAIN_RECORDS_SQL + ";\n" + FIELD_RAIN_SECTOR_HISTORY_SQL + ";\n" + PRODUCTION_RAIN_RECORDS_SQL + ";\n" + PRODUCTION_RAIN_SECTION_LOCATIONS_SQL + ";\n" + PRODUCTION_RAIN_POINTS_SQL + ";\n"
+""" + _PRODUCTION_RESPONSIBILITY_ROLES_SQL + ";\n" + _PRODUCTION_FRONT_RESPONSIBILITIES_SQL + ";\n" + FIELD_EQUIPMENT_STATUSES_SQL + ";\n" + FIELD_HARVEST_STATUSES_SQL + ";\n" + _FERT_FRONT_LOCKS_SQL + ";\n" + FIELD_RAIN_RECORDS_SQL + ";\n" + FIELD_RAIN_SECTOR_HISTORY_SQL + ";\n" + PRODUCTION_RAIN_RECORDS_SQL + ";\n" + PRODUCTION_RAIN_SECTION_LOCATIONS_SQL + ";\n" + PRODUCTION_RAIN_POINTS_SQL + ";\n" + _PRODUCTION_STATUS_GROUPS_SQL + ";\n"

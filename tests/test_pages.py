@@ -1449,6 +1449,47 @@ class PageTests(unittest.TestCase):
         update['unit_code'] = 'PST'
         self.assertEqual(self.request(summary_path, cookie=cookie, method="PUT", body=update)['status'], 403)
 
+    def test_production_status_group_routes_create_and_rename_without_reclassifying_status(self):
+        from backend.models.module_access import MODULES
+
+        path = '/api/production/status-groups'
+        statuses_path = '/api/production/statuses'
+        payload = {"name": "Manobras de campo", "style_key": "waiting"}
+        modules = {spec["key"]: {"view": False, "edit": False} for spec in MODULES}
+        modules["production_catalog"]["view"] = True
+        viewer = self.db.create_user(
+            "StatusCatalogViewer", "Test-password-42", role="analyst", base_unit="NRD", module_access=modules,
+            production_access={"enabled": True, "units": ["NRD"]},
+        )
+        cookie = f"{config.SESSION_COOKIE}={self.db.create_session(viewer['id'])}"
+        self.assertEqual(self.request(path, cookie=cookie, method="POST", body=payload)["status"], 403)
+
+        response = self.request(path, role='admin', method="POST", body=payload)
+        self.assertEqual(response["status"], 201, response["body"])
+        group = json.loads(response["body"])["group"]
+        group_path = f'{path}/{group["id"]}'
+        self.assertEqual(self.request(group_path, cookie=cookie, method="PUT", body=payload)["status"], 403)
+        self.assertEqual(self.request(path, role='admin', method="POST", body=payload)["status"], 400)
+        self.assertEqual(self.request(statuses_path, role='admin', method="POST",
+                                      body={"name": "Em manobra", "group_id": 9999})["status"], 400)
+
+        response = self.request(statuses_path, role='admin', method="POST",
+                                body={"name": "Em manobra", "group_id": group["id"]})
+        self.assertEqual(response["status"], 201, response["body"])
+        status = json.loads(response["body"])["status"]
+        self.assertEqual((status["group_id"], status["style_key"]), (group["id"], "waiting"))
+
+        response = self.request(group_path, role='admin', method="PUT",
+                                body={"name": "Manobras operacionais", "style_key": "active"})
+        self.assertEqual(response["status"], 200, response["body"])
+        self.assertEqual(json.loads(response["body"])["group"], {**group, "name": "Manobras operacionais"})
+        self.request(f'{statuses_path}/{status["id"]}', role='admin', method="DELETE")
+        data = json.loads(self.request(statuses_path, role='admin')["body"])
+        self.assertIn({**group, "name": "Manobras operacionais"}, data["groups"])
+        archived = next(item for item in data["archived_statuses"] if item["id"] == status["id"])
+        self.assertEqual((archived["group_id"], archived["code"], archived["style_key"]),
+                         (group["id"], status["code"], "waiting"))
+
     def test_global_emission_permissions_are_independent_and_unit_scoped(self):
         from datetime import datetime, timedelta
         from backend.models import production

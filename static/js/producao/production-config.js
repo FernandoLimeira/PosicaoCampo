@@ -1,5 +1,4 @@
 // Produção Agrícola: cadastro de grupos, frentes/serviços e status (painéis de configuração).
-// Carregado antes de producao/producao.js, que liga os eventos e inicializa a página.
 let productionConfigCatalog = { groups: [] };
 let productionEditingFrontUnits = [];
 let productionEditingFrontActive = true;
@@ -262,14 +261,87 @@ async function deleteConfigFront(frontId, frontName = '') {
   }
 }
 
-// As opções do campo "Grupo" vêm da definição única dos grupos de status.
-function renderStatusGroupOptions() {
-  const select = document.querySelector('#production-status-style');
+function defaultStatusGroup(styleKey) {
+  return productionStatusGroups.find(group => group.is_default && group.style_key === styleKey);
+}
+
+function renderStatusGroupOptions(selectedId) {
+  const select = document.querySelector('#production-status-group');
   if (!select) return;
-  const current = select.value;
-  select.innerHTML = PRODUCTION_STATUS_GROUPS.map(group =>
-    `<option value="${group.key}">● ${escapeHtml(group.name)}</option>`).join('');
-  if (current) select.value = current;
+  const current = selectedId ?? (select.value || defaultStatusGroup('active')?.id);
+  const groups = [...productionStatusGroups].sort((first, second) =>
+    second.is_default - first.is_default
+    || (first.is_default ? first.id - second.id : first.name.localeCompare(second.name, 'pt-BR')));
+  select.innerHTML = groups.map(group =>
+    `<option value="${group.id}">● ${escapeHtml(group.name)}</option>`).join('');
+  if (current != null) select.value = String(current);
+}
+
+function openStatusGroupEditor(button, group = null) {
+  const editor = document.querySelector('#production-status-group-editor');
+  const name = document.querySelector('#production-status-group-name');
+  const category = document.querySelector('#production-status-group-category');
+  const select = document.querySelector('#production-status-group');
+  const selectedGroup = productionStatusGroups.find(item => item.id === Number(select.value));
+  editor.dataset.groupId = group?.id || '';
+  document.querySelector('#production-status-group-title').textContent = group ? 'Editar grupo' : 'Novo grupo';
+  name.value = group?.name || '';
+  category.innerHTML = PRODUCTION_STATUS_GROUPS.map(style =>
+    `<option value="${style.key}">${escapeHtml(style.name)}</option>`).join('');
+  category.value = group?.style_key || selectedGroup?.style_key || 'active';
+  category.disabled = Boolean(group);
+  editor.disabled = false;
+  editor.hidden = false;
+  select.disabled = true;
+  document.querySelector('#production-status-submit').disabled = true;
+  document.querySelectorAll('[aria-controls="production-status-group-editor"]').forEach(action => {
+    action.setAttribute('aria-expanded', String(action === button));
+  });
+  name.focus();
+}
+
+function closeStatusGroupEditor() {
+  const editor = document.querySelector('#production-status-group-editor');
+  if (!editor) return;
+  editor.hidden = true;
+  editor.disabled = true;
+  document.querySelector('#production-status-group').disabled = false;
+  document.querySelector('#production-status-submit').disabled = false;
+  document.querySelectorAll('[aria-controls="production-status-group-editor"]').forEach(action => {
+    action.setAttribute('aria-expanded', 'false');
+  });
+}
+
+async function saveStatusConfigGroup() {
+  const editor = document.querySelector('#production-status-group-editor');
+  const name = document.querySelector('#production-status-group-name');
+  const category = document.querySelector('#production-status-group-category');
+  if (editor.disabled || !name.reportValidity() || !category.reportValidity()) return;
+  const id = Number(editor.dataset.groupId);
+  const payload = id ? { name: name.value.trim() } : { name: name.value.trim(), style_key: category.value };
+  const actions = document.querySelectorAll('[aria-controls="production-status-group-editor"]');
+  actions.forEach(action => { action.disabled = true; });
+  editor.disabled = true;
+  try {
+    const { group } = await apiRequest(id ? `/api/production/status-groups/${id}` : '/api/production/status-groups', {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(payload)
+    });
+    productionStatusGroups = [...productionStatusGroups.filter(item => item.id !== group.id), group];
+    renderStatusGroupOptions(editor.hidden ? undefined : group.id);
+    renderProductionStatusConfigList();
+    if (!editor.hidden) {
+      closeStatusGroupEditor();
+      document.querySelector('#production-status-group').focus();
+    }
+    showToast('Grupo de status salvo.');
+  } catch (error) {
+    console.error(error);
+    showToast(error.message || 'Não foi possível salvar o grupo.', true);
+  } finally {
+    actions.forEach(action => { action.disabled = false; });
+    editor.disabled = editor.hidden;
+  }
 }
 
 async function loadProductionConfigStatuses() {
@@ -289,11 +361,12 @@ function renderProductionStatusConfigList() {
   if (!list) return;
   list.innerHTML = productionConfigStatuses.map(status => {
     const style = PRODUCTION_STATUS_STYLES[status.style_key] || PRODUCTION_STATUS_STYLES.waiting;
+    const group = productionStatusGroups.find(item => item.id === status.group_id) || defaultStatusGroup(status.style_key);
     return `
       <div class="production-config-list-item ${status.is_active ? '' : 'is-inactive'}">
         <div class="production-config-list-item-copy">
           <strong><span class="production-status-dot ${style.className}" aria-hidden="true"></span>${escapeHtml(status.name)}</strong>
-          <span>${style.label} · Ordem ${status.position}${status.is_active ? '' : ' · inativo'}</span>
+          <span>${escapeHtml(group?.name || style.label)} · Ordem ${status.position}${status.is_active ? '' : ' · inativo'}</span>
         </div>
         <div class="production-config-list-actions">
           <button class="icon-edit-button" type="button" data-status-action="edit" data-status-id="${status.id}" title="Editar" aria-label="Editar status ${escapeHtml(status.name)}">${PENCIL_ICON}</button>
@@ -319,21 +392,23 @@ function setStatusConfigEditorMode(isEditing = false, open = false) {
 function clearStatusConfigForm({ keepOpen = false } = {}) {
   const id = document.querySelector('#production-status-id');
   const name = document.querySelector('#production-status-name');
-  const style = document.querySelector('#production-status-style');
+  const group = document.querySelector('#production-status-group');
   const position = document.querySelector('#production-status-position');
   if (id) id.value = '';
   if (name) name.value = '';
-  if (style) style.value = 'active';
+  if (group) group.value = String(defaultStatusGroup('active')?.id ?? '');
   if (position) position.value = '';
+  closeStatusGroupEditor();
   setStatusConfigEditorMode(false, keepOpen);
 }
 
 function editProductionStatus(statusId) {
   const status = productionConfigStatuses.find(item => Number(item.id) === Number(statusId));
   if (!status) return;
+  closeStatusGroupEditor();
   document.querySelector('#production-status-id').value = String(status.id);
   document.querySelector('#production-status-name').value = status.name;
-  document.querySelector('#production-status-style').value = status.style_key || 'waiting';
+  document.querySelector('#production-status-group').value = String(status.group_id ?? defaultStatusGroup(status.style_key)?.id ?? '');
   document.querySelector('#production-status-position').value = String(status.position || 0);
   setStatusConfigEditorMode(true, true);
   document.querySelector('#production-status-name')?.focus();
@@ -341,11 +416,13 @@ function editProductionStatus(statusId) {
 
 async function submitProductionStatus(event) {
   event.preventDefault();
+  const groupEditor = document.querySelector('#production-status-group-editor');
+  if (groupEditor && !groupEditor.hidden) return;
   const id = Number(document.querySelector('#production-status-id')?.value || 0);
   const existing = id ? productionConfigStatuses.find(item => Number(item.id) === id) : null;
   const payload = {
     name: document.querySelector('#production-status-name')?.value.trim() || '',
-    style_key: document.querySelector('#production-status-style')?.value || 'waiting',
+    group_id: Number(document.querySelector('#production-status-group')?.value || 0),
     position: Number(document.querySelector('#production-status-position')?.value || 0),
     is_active: id ? Boolean(existing?.is_active) : true
   };
@@ -388,6 +465,27 @@ async function deleteProductionStatus(statusId, statusName = '') {
 
 // Eventos dos cadastros (status, grupos e frentes/serviços) da página Cadastros.
 document.querySelector('#production-status-form')?.addEventListener('submit', submitProductionStatus);
+
+document.querySelector('#production-status-group-new')?.addEventListener('click', event => {
+  openStatusGroupEditor(event.currentTarget);
+});
+document.querySelector('#production-status-group-edit')?.addEventListener('click', event => {
+  const id = Number(document.querySelector('#production-status-group').value);
+  const group = productionStatusGroups.find(item => item.id === id);
+  if (group) openStatusGroupEditor(event.currentTarget, group);
+});
+document.querySelector('#production-status-group-cancel')?.addEventListener('click', () => {
+  const select = document.querySelector('#production-status-group');
+  closeStatusGroupEditor();
+  select.focus();
+});
+document.querySelector('#production-status-group-save')?.addEventListener('click', saveStatusConfigGroup);
+document.querySelector('#production-status-group-name')?.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault();
+    saveStatusConfigGroup();
+  }
+});
 
 document.querySelector('#production-status-clear')?.addEventListener('click', () => {
   clearStatusConfigForm();

@@ -366,6 +366,11 @@ class DatabaseTests(unittest.TestCase):
         self.legacy()
         with self.legacy_connection() as conn:
             conn.execute("INSERT INTO field_equipment_statuses(unit_code,label,status_group) VALUES ('PPT','EM TESTE','waiting')")
+            conn.execute("INSERT INTO production_status_groups(id,name,style_key) VALUES (5,'Testes de campo','wet')")
+            conn.execute(
+                "INSERT INTO production_statuses(code,name,style_key,group_id,created_at,updated_at) "
+                "VALUES ('TESTE','Em teste','wet',5,0,0)"
+            )
         original = config.LEGACY_DB_PATH.read_bytes()
         storage.initialize_databases()
         with storage.connection() as target, self.legacy_connection() as source:

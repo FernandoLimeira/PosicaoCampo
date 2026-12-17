@@ -17,6 +17,7 @@ let productionAccess = null;
 let productionCatalog = { groups: [] };
 let productionStatuses = [];
 let productionConfigStatuses = [];
+let productionStatusGroups = [];
 let productionArchivedStatuses = [];
 let productionItems = [];
 let productionItemsState = 'loading';
@@ -149,6 +150,7 @@ async function loadProductionStatuses({ includeInactive = false } = {}) {
   const data = await apiRequest(`/api/production/statuses${suffix}`);
   const statuses = Array.isArray(data.statuses) ? data.statuses : [];
   productionArchivedStatuses = Array.isArray(data.archived_statuses) ? data.archived_statuses : [];
+  if (Array.isArray(data.groups)) productionStatusGroups = data.groups;
   if (includeInactive) productionConfigStatuses = statuses;
   else productionStatuses = statuses;
   return statuses;

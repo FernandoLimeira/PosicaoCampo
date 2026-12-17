@@ -49,6 +49,7 @@ from .catalog import (  # noqa: F401
     save_group,
     save_service_front,
     save_status,
+    save_status_group,
 )
 from .responsibilities import (  # noqa: F401
     _require_responsibility_edit,

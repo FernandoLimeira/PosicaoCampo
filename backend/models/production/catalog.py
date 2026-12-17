@@ -27,35 +27,71 @@ def _status_payload(row: sqlite3.Row) -> dict[str, Any]:
         "code": row["code"],
         "name": row["name"],
         "style_key": row["style_key"],
+        "group_id": row["group_id"],
         "position": int(row["position"]),
         "is_active": bool(row["is_active"]),
     }
 
 
-def list_statuses(user_id: int, *, include_inactive: bool = False) -> dict[str, Any]:
+def list_statuses(user_id: int, *, include_inactive: bool = False, include_groups: bool = False) -> dict[str, Any]:
     with connection() as conn:
         access = _require_access(conn, user_id)
         where = "" if include_inactive else "WHERE is_active=1"
         rows = conn.execute(
-            f"SELECT id,code,name,style_key,position,is_active FROM production_statuses {where} "
+            f"SELECT id,code,name,style_key,group_id,position,is_active FROM production_statuses {where} "
             "ORDER BY position,name COLLATE NOCASE"
         ).fetchall()
-        return {
+        result = {
             "statuses": [_status_payload(row) for row in rows],
             "archived_statuses": [_status_payload(row) for row in conn.execute(
-                "SELECT id,code,name,style_key,position,0 AS is_active "
+                "SELECT id,code,name,style_key,group_id,position,0 AS is_active "
                 "FROM production_status_history ORDER BY position,name COLLATE NOCASE"
             ).fetchall()],
             "can_configure": access["can_configure"],
         }
+        if include_groups:
+            result["groups"] = [dict(row) for row in conn.execute(
+                "SELECT id,name,style_key,is_default FROM production_status_groups ORDER BY id"
+            )]
+        return result
+
+
+def save_status_group(user_id: int, payload: Any, *, group_id: int | None = None) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError("Dados do grupo de status inválidos.")
+    name = _clean_text(payload.get("name"), "o nome do grupo", 80, required=True)
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _require_configure(conn, user_id)
+        validate_actor(conn, user_id)
+        try:
+            if group_id is None:
+                style_key = str(payload.get("style_key") or "").strip().lower()
+                if style_key not in STATUS_STYLE_KEYS:
+                    raise ValueError("Selecione uma categoria operacional válida.")
+                cursor = conn.execute(
+                    "INSERT INTO production_status_groups(name,style_key) VALUES (?,?)",
+                    (name, style_key),
+                )
+                group_id = int(cursor.lastrowid)
+            else:
+                # Renomear um grupo preserva a categoria operacional de todos os seus status.
+                updated = conn.execute("UPDATE production_status_groups SET name=? WHERE id=?", (name, group_id))
+                if updated.rowcount == 0:
+                    raise ValueError("Grupo de status não encontrado.")
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Já existe um grupo de status com esse nome.") from exc
+        return dict(conn.execute(
+            "SELECT id,name,style_key,is_default FROM production_status_groups WHERE id=?", (group_id,)
+        ).fetchone())
 
 
 def save_status(user_id: int, payload: Any, *, status_id: int | None = None) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Dados do status inválidos.")
     name = _clean_text(payload.get("name"), "o nome do status", 80, required=True)
-    style_key = str(payload.get("style_key") or "waiting").strip().lower()
-    if style_key not in STATUS_STYLE_KEYS:
+    group_id = payload.get("group_id")
+    if group_id is not None and (type(group_id) is not int or not 0 < group_id < 2 ** 62):
         raise ValueError("Grupo do status inválido.")
     position = _normalize_position(payload.get("position", 0))
     is_active = payload.get("is_active", True)
@@ -66,28 +102,43 @@ def save_status(user_id: int, payload: Any, *, status_id: int | None = None) -> 
         conn.execute("BEGIN IMMEDIATE")
         _require_configure(conn, user_id)
         validate_actor(conn, user_id)
+        current = None
+        if status_id is not None:
+            current = conn.execute("SELECT style_key,group_id FROM production_statuses WHERE id=?", (status_id,)).fetchone()
+            if current is None:
+                raise ValueError("Status não encontrado.")
+        if group_id is not None:
+            group = conn.execute("SELECT style_key FROM production_status_groups WHERE id=?", (group_id,)).fetchone()
+            if group is None:
+                raise ValueError("Grupo do status inválido.")
+            style_key = group["style_key"]
+        else:
+            # Compatibilidade com clientes que ainda enviam apenas a categoria.
+            style_key = str(payload.get("style_key") or "waiting").strip().lower()
+            if style_key not in STATUS_STYLE_KEYS:
+                raise ValueError("Grupo do status inválido.")
+            if current and current["style_key"] == style_key:
+                group_id = current["group_id"]
         try:
             if status_id is None:
                 code = f"CUSTOM-{uuid.uuid4().hex}"
                 cursor = conn.execute(
                     """INSERT INTO production_statuses(
-                           code,name,style_key,position,is_active,created_by,updated_by,created_at,updated_at
-                       ) VALUES (?,?,?,?,?,?,?,?,?)""",
-                    (code, name, style_key, position, int(is_active), user_id, user_id, now, now),
+                           code,name,style_key,group_id,position,is_active,created_by,updated_by,created_at,updated_at
+                       ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (code, name, style_key, group_id, position, int(is_active), user_id, user_id, now, now),
                 )
                 status_id = int(cursor.lastrowid)
             else:
-                if not conn.execute("SELECT 1 FROM production_statuses WHERE id=?", (status_id,)).fetchone():
-                    raise ValueError("Status não encontrado.")
                 conn.execute(
                     """UPDATE production_statuses
-                       SET name=?,style_key=?,position=?,is_active=?,updated_by=?,updated_at=? WHERE id=?""",
-                    (name, style_key, position, int(is_active), user_id, now, status_id),
+                       SET name=?,style_key=?,group_id=?,position=?,is_active=?,updated_by=?,updated_at=? WHERE id=?""",
+                    (name, style_key, group_id, position, int(is_active), user_id, now, status_id),
                 )
         except sqlite3.IntegrityError as exc:
             raise ValueError("Já existe um status com esse nome.") from exc
         row = conn.execute(
-            "SELECT id,code,name,style_key,position,is_active FROM production_statuses WHERE id=?",
+            "SELECT id,code,name,style_key,group_id,position,is_active FROM production_statuses WHERE id=?",
             (status_id,),
         ).fetchone()
         return _status_payload(row)
@@ -105,8 +156,8 @@ def delete_status(user_id: int, status_id: int) -> None:
         if int(remaining or 0) < 1:
             raise ValueError("Mantenha ao menos um status disponível para os lançamentos.")
         conn.execute(
-            "INSERT INTO production_status_history (id,code,name,style_key,position) "
-            "SELECT id,code,name,style_key,position FROM production_statuses WHERE id=?",
+            "INSERT INTO production_status_history (id,code,name,style_key,group_id,position) "
+            "SELECT id,code,name,style_key,group_id,position FROM production_statuses WHERE id=?",
             (status_id,),
         )
         conn.execute("DELETE FROM production_statuses WHERE id=?", (status_id,))

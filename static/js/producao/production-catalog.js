@@ -493,13 +493,14 @@ async function initializeProductionCatalogPage() {
   document.querySelector('#production-catalog-panel')?.classList.toggle('is-readonly', !editable);
   const tasks = [loadProductionOperations(), loadProductionResponsibilities()];
   if (editable) {
+    renderStatusGroupOptions();
     tasks.push(loadProductionConfigCatalog().then(() => {
       clearGroupConfigForm();
       clearFrontConfigForm();
       clearOperationForm();
       renderProductionOperations();
     }));
-    tasks.push(loadProductionConfigStatuses().then(() => clearStatusConfigForm()));
+    tasks.push(loadProductionConfigStatuses());
   } else {
     productionConfigCatalog = productionCatalog;
     renderProductionConfigLists();

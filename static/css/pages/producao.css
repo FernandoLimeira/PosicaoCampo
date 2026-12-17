@@ -267,8 +267,8 @@
 #production-status-list .production-config-list-item-copy { flex: 1 1 140px; }
 #production-status-list .production-config-list-item-copy strong { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 #production-status-list .production-config-list-actions { flex-wrap: wrap; margin-left: auto; }
-#production-status-form { grid-template-columns: minmax(0, 1fr) 150px 92px; align-items: end; }
-#production-status-form .field:first-of-type { grid-column: auto; }
+#production-status-form { grid-template-columns: minmax(0, 1fr) 92px; align-items: end; }
+#production-status-form > .field:first-of-type { grid-column: 1 / -1; }
 .production-status-dot { width: 7px; height: 7px; margin-right: 6px; display: inline-block; border-radius: 50%; vertical-align: 1px; background: #879094; }
 .production-status-dot.is-active { background: #188a45; }
 .production-status-dot.is-wet { background: #d4a116; }
@@ -279,7 +279,6 @@
 
 @media (max-width: 620px) {
   #production-status-form { grid-template-columns: 1fr; }
-  #production-status-form .field:first-of-type { grid-column: 1; }
 }
 
 .production-table-heading-actions {
@@ -680,6 +679,15 @@
 }
 .catalog-editor[open] .production-config-form > .field:first-of-type { grid-column: 1 / -1; }
 .catalog-editor[open] .production-config-form-actions { padding-top: 6px; border-top: 1px solid #edf2ef; }
+.production-status-group-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.production-status-group-editor {
+  grid-column: 1 / -1; min-width: 0; margin: 0; padding: 10px 12px 12px;
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.production-status-group-editor > legend { padding: 0 4px; font-weight: 700; }
+.production-status-group-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
+.production-status-group-fields > .field:first-of-type { grid-column: auto; }
+.production-status-group-editor .production-status-group-actions { justify-content: flex-end; margin-top: 10px; }
 @media (max-width: 520px) { .catalog-editor[open] > .production-config-form { grid-template-columns: 1fr; } }
 .catalog-editor[open] > summary::after, .catalog-editor[open] > summary::before { display: none !important; content: none !important; }
 

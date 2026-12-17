@@ -58,6 +58,7 @@ from ...models.production import (
     save_responsibility_role,
     save_service_front as save_production_service_front,
     save_status as save_production_status,
+    save_status_group as save_production_status_group,
 )
 
 
@@ -87,6 +88,7 @@ def _permitted_area(req) -> bool:
     areas = {
         "fert": ("fert",), "service-orders": ("production_orders",), "queries": ("production_queries",),
         "catalog": ("production_catalog",), "statuses": ("production_catalog",), "operations": ("production_catalog",),
+        "status-groups": ("production_catalog",),
         "my-items": ("production_fronts",), "daily-summary": ("production_fronts",), "rain-overview": ("production_fronts",),
         "sector-base": ("production_fronts",), "sector-options": ("production_fronts",),
     }.get(resource, ())
@@ -283,6 +285,16 @@ def handle(req):
         areas = [entry[0] for entry in production_pages(user["module_access"], access)]
         return req.json(HTTPStatus.OK, {"access": {**access, "areas": areas}})
 
+    if path == "/api/production/status-groups" and method == "POST":
+        return req.guarded(lambda: req.json(HTTPStatus.CREATED, {
+            "group": save_production_status_group(user["id"], req.body()),
+        }))
+
+    if path.startswith("/api/production/status-groups/") and method == "PUT":
+        return req.guarded(lambda: req.json(HTTPStatus.OK, {
+            "group": save_production_status_group(user["id"], req.body(), group_id=_last_id(path)),
+        }))
+
     if path == "/api/production/statuses":
         if not user:
             return req.unauthorized()
@@ -291,7 +303,7 @@ def handle(req):
             if method == "GET":
                 can_view_catalog = _can_view_area(user, "production_catalog")
                 include_inactive = can_view_catalog and req.param("include_inactive", "0") == "1"
-                data = list_production_statuses(user["id"], include_inactive=include_inactive)
+                data = list_production_statuses(user["id"], include_inactive=include_inactive, include_groups=can_view_catalog)
                 return req.json(HTTPStatus.OK, {**data, "can_configure": can_view_catalog and data["can_configure"]})
             if method == "POST":
                 status = save_production_status(user["id"], req.body())

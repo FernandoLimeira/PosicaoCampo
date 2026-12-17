@@ -946,6 +946,29 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(row["observation"], "Registro preservado")
             storage.check_integrity(conn)
 
+    def test_status_group_upgrade_keeps_existing_statuses_and_renamed_default_groups(self):
+        admin_id = self.admin["id"]
+        with storage.connection() as conn:
+            conn.execute("ALTER TABLE production_statuses DROP COLUMN group_id")
+            conn.execute("ALTER TABLE production_status_history DROP COLUMN group_id")
+            conn.execute("DROP TABLE production_status_groups")
+            original = [tuple(row) for row in conn.execute("SELECT * FROM production_statuses ORDER BY id")]
+
+        db.init_db()
+        active_group = next(group for group in production.list_statuses(admin_id, include_groups=True)["groups"]
+                            if group["style_key"] == "active")
+        production.save_status_group(admin_id, {"name": "Trabalho em campo"}, group_id=active_group["id"])
+        db.init_db()
+
+        groups = production.list_statuses(admin_id, include_groups=True)["groups"]
+        self.assertEqual(len(groups), 4)
+        self.assertEqual(next(group["name"] for group in groups if group["id"] == active_group["id"]), "Trabalho em campo")
+        with storage.connection() as conn:
+            self.assertEqual(
+                [tuple(row) for row in conn.execute("SELECT * FROM production_statuses ORDER BY id")],
+                [row + (None,) for row in original],
+            )
+
     def test_status_catalog_allows_deletion_and_preserves_used_status_history(self):
         defaults = production.list_statuses(self.user["id"])["statuses"]
         self.assertEqual([item["name"] for item in defaults], [

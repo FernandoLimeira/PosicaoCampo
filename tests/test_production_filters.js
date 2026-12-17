@@ -17,7 +17,7 @@ const detailClicks = [];
 let dashboardGroupClick;
 function element(selector) {
   if (!elements.has(selector)) elements.set(selector, {
-    innerHTML: '', textContent: '', value: '', hidden: false,
+    innerHTML: '', textContent: '', value: '', hidden: false, dataset: {},
     addEventListener(type, listener) {
       if (selector === '#production-groups-list') groupEvents[type] = listener;
       if (selector === '#production-sheet-rows') sheetEvents[type] = listener;
@@ -25,7 +25,7 @@ function element(selector) {
       if (selector === '#production-front-detail-body' && type === 'click') detailClicks.push(listener);
       if (selector === '#production-group-tabs' && type === 'click') dashboardGroupClick = listener;
     },
-    setAttribute() {}, reset() {}, focus() {}, setSelectionRange() {},
+    setAttribute() {}, reset() {}, focus() {}, setSelectionRange() {}, reportValidity() { return true; },
     querySelector(name) { return element(`${selector} ${name}`); }
   });
   return elements.get(selector);
@@ -459,7 +459,12 @@ function sectorRow(sector, operation = '') {
   const previousApiRequest = context.apiRequest;
   context.apiRequest = async (url, options) => {
     requests.push({ url, options });
+    if (url.startsWith('/api/production/status-groups')) {
+      const { name, style_key } = JSON.parse(options.body);
+      return { group: { id: 5, name, style_key: style_key || 'wet', is_default: 0 } };
+    }
     return { statuses: [{ id: 1, code: 'ATIVO', name: 'Em atividade', style_key: 'active', is_active: true }],
+      groups: [{ id: 1, name: 'Em atividade', style_key: 'active', is_default: 1 }],
       archived_statuses: [{ id: 9, code: 'ANTIGO', name: 'Status excluído', style_key: 'wet', is_active: false }] };
   };
   await context.loadProductionConfigStatuses();
@@ -472,6 +477,35 @@ function sectorRow(sector, operation = '') {
   assert(requests.some(request => request.url === '/api/production/statuses/9' && request.options?.method === 'DELETE'));
   assert.match(confirmations.at(-1), /histórico serão preservados/);
   assert.doesNotMatch(confirmations.at(-1), /não pode ser apagado/);
+
+  element('#production-status-name').value = 'Teste de operação';
+  element('#production-status-position').value = '23';
+  context.openStatusGroupEditor(element('#production-status-group-new'));
+  element('#production-status-group-name').value = 'Testes do setor';
+  element('#production-status-group-category').value = 'wet';
+  await context.saveStatusConfigGroup();
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { name: 'Testes do setor', style_key: 'wet' });
+  assert.equal(element('#production-status-group').value, '5');
+  assert.equal(element('#production-status-name').value, 'Teste de operação');
+  assert.equal(element('#production-status-position').value, '23');
+  assert.equal(element('#production-status-group-editor').hidden, true);
+  assert.equal(element('#production-status-submit').disabled, false);
+
+  const savedGroup = vm.runInContext('productionStatusGroups.find(group => group.id === 5)', context);
+  context.openStatusGroupEditor(element('#production-status-group-edit'), savedGroup);
+  assert.equal(element('#production-status-group-category').value, 'wet');
+  assert.equal(element('#production-status-group-category').disabled, true);
+  element('#production-status-group-name').value = 'Testes agrícolas';
+  await context.saveStatusConfigGroup();
+  assert.equal(requests.at(-1).url, '/api/production/status-groups/5');
+  assert.equal(requests.at(-1).options.method, 'PUT');
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { name: 'Testes agrícolas' });
+  assert.match(element('#production-status-group').innerHTML, /Testes agrícolas/);
+  await context.submitProductionStatus({ preventDefault() {} });
+  const savedStatus = requests.find(request => request.url === '/api/production/statuses' && request.options?.method === 'POST');
+  assert.deepEqual(JSON.parse(savedStatus.options.body), {
+    name: 'Teste de operação', group_id: 5, position: 23, is_active: true
+  });
   context.apiRequest = previousApiRequest;
 
   // Delayed sector-base responses must remain tied to their own row and current value.

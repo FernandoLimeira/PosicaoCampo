@@ -269,8 +269,23 @@
         <form id="production-status-form" class="production-config-form production-config-form-collapsible">
           <input id="production-status-id" type="hidden" />
           <label class="field"><span>Nome</span><input id="production-status-name" type="text" maxlength="80" autocomplete="off" required placeholder="Ex.: Em atividade" /></label>
-          <label class="field"><span>Grupo</span><select id="production-status-style" required><option value="active">● Em atividade</option><option value="wet">● Solo úmido / mudança / teste</option><option value="waiting">● Aguardando atividade</option><option value="stopped">● Parado / oficina / crítico</option></select></label>
+          <label class="field"><span>Grupo</span><select id="production-status-group" required></select></label>
           <label class="field"><span>Ordem</span><input id="production-status-position" type="number" min="0" max="9999" inputmode="numeric" /></label>
+          <div class="production-status-group-actions">
+            <button class="production-secondary-button" type="button" id="production-status-group-new" aria-controls="production-status-group-editor" aria-expanded="false">Novo grupo</button>
+            <button class="production-secondary-button" type="button" id="production-status-group-edit" aria-controls="production-status-group-editor" aria-expanded="false">Editar grupo</button>
+          </div>
+          <fieldset class="production-status-group-editor" id="production-status-group-editor" hidden disabled>
+            <legend id="production-status-group-title">Novo grupo</legend>
+            <div class="production-status-group-fields">
+              <label class="field"><span>Nome do grupo</span><input id="production-status-group-name" type="text" maxlength="80" autocomplete="off" required /></label>
+              <label class="field"><span>Categoria operacional</span><select id="production-status-group-category" required></select></label>
+            </div>
+            <div class="production-status-group-actions">
+              <button class="production-secondary-button" type="button" id="production-status-group-cancel">Cancelar grupo</button>
+              <button class="production-primary-button" type="button" id="production-status-group-save">Salvar grupo</button>
+            </div>
+          </fieldset>
           <div class="production-config-form-actions">
             <button class="production-secondary-button" type="button" id="production-status-clear">Cancelar</button>
             <button class="production-primary-button" type="submit" id="production-status-submit">Adicionar status</button>
