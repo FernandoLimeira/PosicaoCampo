@@ -51,7 +51,59 @@ function context(search = '?unit=PPT', stored = 'NRD', baseUnit = 'PPT', pathnam
 }
 
 
+async function testFieldEmissionAtrWarnings() {
+  const { ctx, elements } = context();
+  loadScripts(ctx, pageScripts('/emitir-posicao-global'));
+  const button = elements.get('#emit-global-position');
+  const emit = () => button.listeners.click({ currentTarget: button });
+  const units = ['PPT', 'NRD', 'RBR', 'PST'].map((code, i) => ({
+    code, manual_atr: [130, null, 0, 0][i], rows: [['01', '101', '', 'EM ATIVIDADE', '129,15']],
+    metrics: [['', '', '900 TN/H'], ['', '', '0 TN/H'], [], [], [], []]
+  }));
+  const weighing = { reference_at: 1, units: units.map(({ code }, i) => ({
+    code, loads_day: i === 3 ? 0 : 1, milling_day_t: i === 3 ? 0 : 1200,
+    milling_shift_tph: 0, atr: 140
+  })) };
+  const original = JSON.stringify(units);
+  let accept = false;
+  let generated = 0;
+  let downloads = 0;
+  const prompts = [];
+  ctx.askConfirmation = async options => { prompts.push(options); return accept; };
+  ctx.apiRequest = async path => path === '/api/units' ? { units } : weighing;
+  ctx.generateReportImageBlob = async () => { generated++; return {}; };
+  ctx.downloadBlobFile = () => { downloads++; };
+  await emit();
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(Array.from(prompts[0].details), ['NRD · ATR não informado', 'RBR · ATR zerado (0,00 kg/t)']);
+  assert.deepEqual([generated, downloads, button.disabled], [0, 0, false]);
+  assert.match(elements.get('#position-emission-status').textContent, /cancelada/);
+  accept = true;
+  await emit();
+  assert.deepEqual([prompts.length, generated, downloads], [2, 1, 1]);
+  assert.equal(JSON.stringify(units), original);
+  units[1].manual_atr = 132;
+  units[2].manual_atr = 127.5;
+  await emit();
+  assert.deepEqual([prompts.length, generated, downloads], [2, 2, 2]);
+  // Sem SELECT há apenas a moagem do turno digitada. Indústria sozinha não dispara aviso.
+  weighing.reference_at = null;
+  units[3].metrics[1][2] = '780 TN/H';
+  await emit();
+  assert.deepEqual(Array.from(prompts[2].details), ['PST · ATR zerado (0,00 kg/t)']);
+  accept = false;
+  ctx.console = { ...console, warn() {} };
+  ctx.apiRequest = async path => {
+    if (path === '/api/units') return { units };
+    throw new Error('Consulta indisponível');
+  };
+  await emit();
+  assert.match(prompts[3].message, /consulta da balança falhou/);
+  assert.deepEqual([generated, downloads, button.disabled], [3, 3, false]);
+}
+
 async function main() {
+  await testFieldEmissionAtrWarnings();
   const { ctx, elements, link } = context('?unit=rbr');
   assert.equal(ctx.removedStorageKey, 'posicao-campo-v1-state');
   for (const [hour, expected] of [[0, 'Boa noite!'], [4, 'Boa noite!'], [5, 'Bom dia!'], [11, 'Bom dia!'], [12, 'Boa tarde!'], [17, 'Boa tarde!'], [18, 'Boa noite!'], [23, 'Boa noite!']]) {

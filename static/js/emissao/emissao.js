@@ -11,6 +11,16 @@ function updateSacaroseEmissionContext() {
   if (label) label.textContent = `Sacarose · ${pole.label}`;
 }
 
+function fieldEmissionAtrWarnings(units, weighing) {
+  const details = [];
+  for (const unit of units) {
+    const { day, millingShift, atr } = fieldUnitIndicators(unit, weighing);
+    if (!(day > 0 || millingShift > 0) || atr > 0) continue;
+    details.push(`${unit.code} · ${atr === 0 ? 'ATR zerado (0,00 kg/t)' : 'ATR não informado'}`);
+  }
+  return details;
+}
+
 document.querySelector('#emit-global-position')?.addEventListener('click', async event => {
   const button = event.currentTarget;
   const status = document.querySelector('#position-emission-status');
@@ -28,6 +38,25 @@ document.querySelector('#emit-global-position')?.addEventListener('click', async
     const ordered = ['NRD', 'PPT', 'RBR', 'PST'].map(code => payload.units?.find(unit => unit.code === code));
     if (ordered.some(unit => !unit)) throw new Error('Cadastre as quatro unidades antes de emitir a Posição de Campo.');
     addFieldStatusOptions(payload.field_statuses);
+    const warnings = fieldEmissionAtrWarnings(ordered, weighing);
+    if (warnings.length || !weighing) {
+      status.textContent = 'Aguardando confirmação para emitir a imagem…';
+      const confirmed = await askConfirmation({
+        kicker: 'Posição de Campo CTT',
+        title: 'Confira o ATR geral antes de emitir',
+        message: weighing
+          ? 'Há unidades com moagem e ATR geral vazio ou zerado. Deseja emitir a imagem mesmo assim?'
+          : 'A consulta da balança falhou. Só foi possível conferir os indicadores manuais. Deseja emitir a imagem mesmo assim?',
+        details: warnings,
+        tone: 'warning',
+        confirmLabel: 'Emitir mesmo assim',
+        cancelLabel: 'Cancelar emissão'
+      });
+      if (!confirmed) {
+        status.textContent = 'Emissão cancelada. Confira o ATR geral em Preencher → Produção.';
+        return;
+      }
+    }
     status.textContent = 'Gerando imagem em alta definição…';
     const blob = await generateReportImageBlob(ordered, weighing);
     downloadBlobFile(blob, `Posicao-de-Campo-Global-${saoPauloDateParts().isoDate.split('-').reverse().join('-')}.png`);
