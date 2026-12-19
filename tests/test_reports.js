@@ -202,15 +202,20 @@ async function main() {
   const typedRow = refresh.ctx.frontRowHtml('FT 19', '1900', 'EM ATIVIDADE', '141');
   assert.match(typedRow, /class="atr-input"[^>]*value="141"[^>]*data-calculated="140,30"/);
   assert.match(refresh.ctx.frontRowHtml('FT 77', '7700', 'EM ATIVIDADE', ''), /value="" data-calculated=""/);
-  const fakeRow = (front, atr, calculated) => ({ querySelector: selector => ({
+  const fakeRow = (front, atr, calculated, saved = '') => ({ querySelector: selector => ({
     '.front-input': { value: front }, '.sector-input': { value: '1' },
     '.status-input': { value: 'EM ATIVIDADE', dataset: {} },
-    '.atr-input': { value: atr, dataset: { calculated } } })[selector] });
+    '.atr-input': { value: atr, dataset: { calculated, saved } } })[selector] });
   const originalQueryAll = refresh.ctx.document.querySelectorAll;
   refresh.ctx.document.querySelectorAll = selector => selector === '.front-edit-row'
-    ? [fakeRow('FT 05', '135,15', '135,15'), fakeRow('FT 19', '141', '140,30'), fakeRow('FT 77', '', '')]
+    ? [
+      fakeRow('FT 05', '135,15', '135,15'),
+      fakeRow('FT 19', '141', '140,30'),
+      fakeRow('FT 77', '', ''),
+      fakeRow('FT 78', '135,15', '135,15', '135,15')
+    ]
     : originalQueryAll(selector);
-  assert.equal(JSON.stringify(refresh.ctx.collectFrontRows().map(row => row[4])), '["","141",""]');
+  assert.equal(JSON.stringify(refresh.ctx.collectFrontRows().map(row => row[4])), '["","141","","135,15"]');
   refresh.ctx.document.querySelectorAll = originalQueryAll;
   refresh.ctx.savedSummary = savedSummary;
   vm.runInContext('weighingSummary = savedSummary; editorFrontAtr = new Map();', refresh.ctx);
@@ -414,6 +419,8 @@ async function main() {
   const zeroUnit = wizard.ctx.fieldUnitIndicators(savedPosition, currentBatch);
   assert.deepEqual([zeroUnit.atr, zeroUnit.atrForTotal, zeroUnit.frontAtr(savedPosition.rows[0])], [0, 0, '0']);
   assert.match(wizard.ctx.managementReportHtml(), /0,00 <em>kg\/t<\/em>/);
+  wizard.ctx.renderMetricsForm(savedPosition);
+  assert.match(metricsForm.innerHTML, /data-override-key="atr"[^>]+value="0"/);
 
   const stoppedUnit = { ...corrected, rows: [['FT 02', '', '', 'PARADA'], ['FT 19', '', '', 'PARADO']] };
   const currentWeighing = { ...summary.units[0], zero_milling_at_latest_close: true,

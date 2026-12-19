@@ -94,6 +94,12 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function fieldFrontAtrOverride(value, calculated, saved) {
+  const typed = value.trim();
+  // Uma correção já salva continua manual se a balança depois trouxer o mesmo valor.
+  return typed === calculated && typed !== saved ? '' : typed;
+}
+
 function normalizeNumber(value) {
   if (value === '' || value === null || value === undefined) return 0;
   const parsed = typeof value === 'number' ? value : parseBrNumber(value);

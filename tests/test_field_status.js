@@ -149,6 +149,8 @@ async function main() {
   vm.runInContext('moduleAccess.dashboard.edit = false;', ctx);
   await assert.rejects(ctx.saveFieldFrontStatus(detailContext, 'PARADA'), /permissão/);
   vm.runInContext('moduleAccess.dashboard.edit = true;', ctx);
+  detailContext.calculatedAtr = '135,15';
+  detailContext.unitSnapshot.rows[detailContext.index][4] = '135,15';
   ctx.detailContext = detailContext;
   vm.runInContext('activeFieldFrontContext = detailContext;', ctx);
   ctx.apiRequest = async (path, options) => path === '/api/units'
@@ -159,10 +161,11 @@ async function main() {
   const state = { textContent: '' };
   const form = { id: 'field-front-status-form', querySelector(selector) {
     if (selector === '[name="sector"]') return { value: detailContext.sector };
-    if (selector === '[name="atr"]') return { value: '' };
+    if (selector === '[name="atr"]') return { value: '135,15' };
     return selector === '[type="submit"]' ? button : selector === '[name="status"]' ? { value: 'PARADA' } : state;
   } };
   await ctx.document.querySelector('#field-front-detail-modal').listeners.submit({ target: form, preventDefault() {} });
+  assert.equal(detailContext.unitSnapshot.rows[detailContext.index][4], '135,15');
   assert.equal(ctx.document.querySelector('#field-front-current-status').textContent, 'PARADA');
   assert.match(state.textContent, /Salvo e atualizado/);
   assert.equal(button.disabled, false);

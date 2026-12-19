@@ -245,8 +245,6 @@ function editorFrontAtrValues(unit) {
     .map(front => [canonicalFieldFrontKey(front.front), fieldIndicatorNumber(front.atr, 2)]));
 }
 
-// Sem ATR digitado, o campo já vem com o ATR calculado da frente. Esse valor não é gravado
-// (a próxima importação atualiza sozinha); só um ATR diferente digitado vira correção.
 // Polo MS (RBR e PST): a 2ª coluna é a seção e entra o setor (obrigatório). Par novo de seção sem
 // fazenda na Base de Setores: pede a fazenda, cadastrada junto ao salvar.
 let editorSectionPole = false;
@@ -306,7 +304,7 @@ function frontRowHtml(front = '', sector = '', status = 'EM ATIVIDADE', atr = ''
         <input class="sector-input" type="text" maxlength="24" value="${escapeHtml(sector)}" placeholder="Ex.: 67620" aria-label="${editorSectionPole ? 'Seção' : 'Setor'}" />
       </td>${msSectorCellHtml(msSector)}
       <td><select class="status-input" data-original-status="${escapeHtml(normalizeStatus(status))}">${statusOptionsHtml(status)}</select></td>
-      <td><input class="atr-input${!typed && calculated ? ' is-calculated' : ''}" type="text" inputmode="decimal" maxlength="12" value="${escapeHtml(value)}" data-calculated="${escapeHtml(calculated)}" placeholder="Ex.: 135,5" title="${escapeHtml(title)}" aria-label="ATR da frente" /></td>
+      <td><input class="atr-input${!typed && calculated ? ' is-calculated' : ''}" type="text" inputmode="decimal" maxlength="12" value="${escapeHtml(value)}" data-calculated="${escapeHtml(calculated)}" data-saved="${escapeHtml(typed)}" placeholder="Ex.: 135,5" title="${escapeHtml(title)}" aria-label="ATR da frente" /></td>
       <td><button class="row-remove remove-front-row" type="button" aria-label="Remover frente">×</button></td>
     </tr>${msFarmRowHtml(sector, msSector)}
   `;
@@ -488,9 +486,7 @@ function collectFrontRows() {
       const input = row.querySelector('.status-input');
       const status = collectPrimaryFieldStatus(input);
       const atrInput = row.querySelector('.atr-input');
-      const value = atrInput.value.trim();
-      // Igual ao calculado pela balança: não grava (segue a pesagem das próximas importações).
-      const atr = value && value === atrInput.dataset.calculated ? '' : value;
+      const atr = fieldFrontAtrOverride(atrInput.value, atrInput.dataset.calculated, atrInput.dataset.saved);
       const collected = [front, sector, getStatusColor(status), status, atr];
       return editorSectionPole ? [...collected, row.querySelector('.ms-sector-input')?.value.trim() || ''] : collected;
     })
@@ -617,7 +613,9 @@ function setupEditorEvents() {
   document.querySelector('#front-rows').addEventListener('input', event => {
     if (event.target.closest('.sector-input, .ms-sector-input')) refreshMsFarmInput(event.target.closest('.front-edit-row'));
     const input = event.target.closest('.atr-input');
-    if (input) input.classList.toggle('is-calculated', input.value.trim() === input.dataset.calculated && input.value.trim() !== '');
+    if (input) input.classList.toggle('is-calculated', Boolean(input.dataset.calculated)
+      && input.value.trim() === input.dataset.calculated
+      && !fieldFrontAtrOverride(input.value, input.dataset.calculated, input.dataset.saved));
   });
 
   document.querySelector('#front-rows').addEventListener('change', event => {

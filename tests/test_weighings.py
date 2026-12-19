@@ -1,4 +1,5 @@
 import io
+import json
 import tempfile
 import unittest
 from datetime import datetime
@@ -591,7 +592,17 @@ class WeighingTests(unittest.TestCase):
         batch = summary["PPT"]["batch_id"]
         updated = {**ppt, "image_overrides": {"ref": summary["PPT"]["data_until"], "batch_id": batch,
                                              "values": {"atr": 131.25}}}
-        db.save_unit(updated, 0, self.admin["id"], atr_batch_id=batch)
+        updated["rows"][0][4] = "0"
+        saved = db.save_unit(updated, 0, self.admin["id"], atr_batch_id=batch)
+        reopened = db.list_units_payload("PPT")["units"][0]
+        with storage.connection() as conn:
+            history = json.loads(conn.execute(
+                "SELECT after_json FROM unit_history WHERE unit_code=? AND version=?",
+                ("PPT", saved["meta"]["version"]),
+            ).fetchone()["after_json"])
+        for position in (reopened, history):
+            self.assertEqual(position["image_overrides"], updated["image_overrides"])
+            self.assertEqual(position["rows"][0][4], "0")
         latest = weighings.weighing_summary("2026-11-14", at_time="16:00", unit_code="PPT",
                                              historical_position=True)["units"][0]
         self.assertEqual(latest["atr_confirmed"], 131.25)

@@ -380,8 +380,9 @@ function setupFieldNotesEvents() {
       button.disabled = true;
       state.textContent = 'Salvando…';
       try {
-        // ATR igual ao da balança não é gravado (segue as próximas importações), como no Preencher.
-        await saveFieldFrontRow(context, { status, sector, msSector, atr: atr && atr === context.calculatedAtr ? '' : atr });
+        const savedAtr = context.unitSnapshot.rows[context.index]?.[4];
+        await saveFieldFrontRow(context, { status, sector, msSector,
+          atr: fieldFrontAtrOverride(atr, context.calculatedAtr, savedAtr) });
         if (msInput) await loadSectorBase().catch(console.error);
         if (activeFieldFrontContext !== context) return;
         const chip = document.querySelector('#field-front-current-status');
