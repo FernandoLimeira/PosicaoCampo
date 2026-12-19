@@ -5,7 +5,7 @@
 // os indicadores digitados no Preencher. "Indústria" é sempre a digitada. Inconsistência na
 // balança: os "Indicadores do turno" do Preencher gravam correções (unit.image_overrides) que valem
 // para a mesma importação (``batch_id``) e fechamento (``ref`` = "dados até" da unidade).
-// O ATR geral da unidade é digitado e conferido no Preencher para esse fechamento.
+// O ATR geral digitado pertence à posição da unidade, mesmo após outra importação.
 // Depende de core/format.js, core/common.js e core/field-fronts.js.
 
 // Número no padrão brasileiro; ausente ou inválido vira "—" (sem dado enviado).
@@ -51,16 +51,12 @@ function validFieldManualAtr(value) {
   return number >= 0 && number < 1000 ? number : null;
 }
 
-function fieldWeightedAtr(pairs) {
-  const valid = pairs.filter(([atr]) => Number.isFinite(atr) && atr >= 0);
-  if (!valid.length) return { atr: null, weight: 0 };
-  const weighed = valid.filter(([, tons]) => Number(tons) > 0);
-  if (weighed.length) {
-    const weight = weighed.reduce((sum, [, tons]) => sum + Number(tons), 0);
-    const atrKg = weighed.reduce((sum, [atr, tons]) => sum + Number(atr) * Number(tons), 0);
-    return { atr: atrKg / weight, weight };
-  }
-  return { atr: valid.reduce((sum, [atr]) => sum + Number(atr), 0) / valid.length, weight: 0 };
+function fieldManualAtr(unit, weighing) {
+  if ('manual_atr' in unit) return validFieldManualAtr(unit.manual_atr);
+  // Compatibilidade com posições antigas, que guardavam o valor digitado só no fechamento.
+  const saved = unit.image_overrides;
+  if (weighing?.closed_until && weighing.closed_until <= saved?.ref) return null;
+  return validFieldManualAtr(saved?.values?.atr);
 }
 
 function fieldUnitIndicators(unit, summary) {
@@ -78,12 +74,9 @@ function fieldUnitIndicators(unit, summary) {
   // ATR digitado na frente; sem ele, o ATR da balança da frente.
   const frontAtr = row => String(row[4] ?? '').trim() || (weighedFronts.get(canonicalFieldFrontKey(row[0]))?.atr != null
     ? fieldIndicatorNumber(weighedFronts.get(canonicalFieldFrontKey(row[0])).atr, 2) : '');
-  const atr = validFieldManualAtr(overrides.atr) ?? validFieldManualAtr(weighing?.atr_confirmed);
+  const atr = fieldManualAtr(unit, weighing);
   const atrRequired = hasWeighing && Boolean(weighing.atr_confirmation_required
     ?? (weighing.loads_day > 0 && weighing.data_until && weighing.closed_until > weighing.data_until));
-  const frontSample = fieldWeightedAtr(rows.map(row => [fieldLeadingNumber(frontAtr(row)),
-    weighedFronts.get(canonicalFieldFrontKey(row[0]))?.tons]));
-  const weighedAtr = hasWeighing ? weighing.atr ?? null : null;
   // Valores da balança (sem as correções), mostrados ao lado das correções no Preencher.
   const balance = {
     millingShift: pick('milling_shift_tph', 1), deliveryShift: pick('delivery_shift_tph', 2),
@@ -103,9 +96,6 @@ function fieldUnitIndicators(unit, summary) {
     delivery3h: value('delivery3h'),
     atr,
     atrRequired,
-    atrForTotal: atr ?? weighedAtr ?? frontSample.atr,
-    atrWeight: weighedAtr !== null ? weighing.atr_weight_t : frontSample.weight || null,
-    atrSample: weighedAtr !== null && atr === null ? weighing.atr_sample_kg : null,
     day: value('day'),
     deliveryDay: hasWeighing ? weighing.delivery_day_t : null,
     projection: projectionStopped ? null : value('projection'),
@@ -135,21 +125,20 @@ function fieldIndicatorSum(values) {
 
 // ATR médio geral das unidades: o ATR de cada unidade vale para toda a cana que ela moeu, então
 // cada uma pesa pela moagem do dia (processado, já com a correção do analista):
-// Σ(ATR × moagem) ÷ Σ(moagem). A amostra analisada só define o ATR da unidade.
+// Σ(ATR manual × moagem) ÷ Σ(moagem), só com ATR informado e moagem positiva.
 function fieldUnitsAtr(items) {
   let weight = 0;
   let atrTons = 0;
   let count = 0;
   let withoutMilling = 0;
   for (const item of items) {
-    const exact = item.atrSample > 0 && item.atrWeight > 0 ? item.atrSample / item.atrWeight : (item.atrForTotal ?? item.atr);
-    if (!Number.isFinite(exact) || exact < 0) continue;
+    if (!Number.isFinite(item.atr) || item.atr < 0) continue;
     if (!(Number(item.day) > 0)) {
       withoutMilling += 1;
       continue;
     }
     weight += Number(item.day);
-    atrTons += exact * Number(item.day);
+    atrTons += item.atr * Number(item.day);
     count += 1;
   }
   return { atr: weight > 0 ? atrTons / weight : null, count, weight, withoutMilling };

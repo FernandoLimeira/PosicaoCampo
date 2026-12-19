@@ -15,7 +15,7 @@ from .constants import (
 )
 from .field_statuses import custom_field_statuses
 from .storage import connection, validate_actor
-from .weighings import WeighingBatchConflictError
+from .weighings import WeighingBatchConflictError, position_manual_atr
 from ..services.field_status import field_status, field_unit_border
 from ..services.front_identifiers import position_front_key, standardize_rain_labels
 from ..services.operational_shifts import shift_at, shift_period
@@ -187,6 +187,12 @@ def _normalize_unit_payload(unit: dict[str, Any], position: int, custom_statuses
             observation_period["last_note_id"] = last_note_id
 
     image_overrides = _image_overrides(unit.get("image_overrides"))
+    manual_atr = unit.get("manual_atr")
+    if manual_atr is not None:
+        text = str(manual_atr).strip()
+        if not re.fullmatch(r"[0-9]{1,3}(?:[.,][0-9]{1,2})?", text):
+            raise ValueError("Informe o ATR geral de 0 a 999,99 com até duas casas decimais.")
+        manual_atr = float(text.replace(",", "."))
 
     raw_rain = unit.get("rain", [])
     if not isinstance(raw_rain, list) or len(raw_rain) > 100:
@@ -217,6 +223,7 @@ def _normalize_unit_payload(unit: dict[str, Any], position: int, custom_statuses
         "support": support,
         "rain": standardize_rain_labels(code, rows, rain),
         **({"observation_period": observation_period} if observation_period is not None else {}),
+        **({"manual_atr": manual_atr} if manual_atr is not None else {}),
         **({"image_overrides": image_overrides} if image_overrides is not None else {}),
     }
 
@@ -623,7 +630,6 @@ def save_unit(
         code, name = normalized_unit["code"], normalized_unit["name"]
         if code in SECTION_POLE_UNITS:
             _apply_ms_sectors(conn, normalized_unit, unit.get("sector_farms"), user_id, now)
-        payload = json.dumps(normalized_unit, ensure_ascii=False)
         if atr_batch_id is not None:
             override = normalized_unit.get("image_overrides") or {}
             if not isinstance(atr_batch_id, str) or not re.fullmatch(r"[0-9a-f]{32}", atr_batch_id):
@@ -631,6 +637,9 @@ def save_unit(
             atr = override.get("values", {}).get("atr")
             if override.get("batch_id") != atr_batch_id or atr is None or not 0 <= atr < 1000:
                 raise ValueError("Informe o ATR geral conferido para esta importação.")
+            if "manual_atr" in unit and normalized_unit.get("manual_atr") != atr:
+                raise ValueError("O ATR da unidade diverge do valor conferido.")
+            normalized_unit["manual_atr"] = atr
             current_batch = conn.execute("SELECT value FROM schema_info WHERE key=?", (WEIGHING_BATCH_KEY,)).fetchone()
             if not current_batch or current_batch["value"] != atr_batch_id:
                 raise WeighingBatchConflictError("O SELECT mudou durante a gravação. Confira o ATR no novo fechamento.")
@@ -646,6 +655,19 @@ def save_unit(
             (code,),
         ).fetchone()
 
+        # Uma tela antiga ou uma edição de outro campo pode omitir o ATR.
+        # Só o envio explícito de null pelo Preencher limpa o valor manual.
+        if "manual_atr" not in unit and atr_batch_id is None and row:
+            previous_atr = position_manual_atr(_decode_unit(row) or {})
+            if previous_atr is not None:
+                normalized_unit["manual_atr"] = previous_atr
+        if "manual_atr" in unit and unit["manual_atr"] is None:
+            saved = normalized_unit.get("image_overrides")
+            if saved:
+                saved["values"].pop("atr", None)
+                if not saved["values"]:
+                    del normalized_unit["image_overrides"]
+        payload = json.dumps(normalized_unit, ensure_ascii=False)
         if row:
             current_version = int(row["version"] or 1)
             if expected_version is not None and expected_version != current_version:

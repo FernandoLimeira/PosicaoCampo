@@ -24,6 +24,7 @@ function normalizeReportUnit(unit, index) {
     observation: String(cloned.observation || '-'),
     changes: String(cloned.changes || '-'),
     support: String(cloned.support || '-'),
+    ...('manual_atr' in cloned ? { manual_atr: cloned.manual_atr } : {}),
     // Correções da imagem (etapa Imagem CTT), válidas só no fechamento em que foram feitas.
     ...(cloned.image_overrides ? { image_overrides: cloned.image_overrides } : {})
   };

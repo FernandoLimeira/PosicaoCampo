@@ -30,7 +30,7 @@ Cálculo hora a hora da planilha "Controle de entrega x Moagem":
 - ATR (como o relatório do PIMS): nem toda carga traz ATR. O ATR da frente é a média ponderada
   (peso líquido) das cargas com ATR; o da unidade pondera o ATR de cada frente pela tonelagem
   analisada dela (TC × % analisado), ou seja, Σ(ATR × peso) ÷ Σ(peso) das cargas com ATR.
-  O valor oficial da unidade é o ATR conferido no Preencher para a mesma importação e fechamento.
+  O ATR oficial é informado na posição da unidade e independe da troca do SELECT.
   Cargas sem ATR não entram na média. Frente sem nenhuma carga com ATR fica fora.
 - ATR estimado (``config.ATR_MODE = "estimado_upn1"``): cada carga sem análise recebe um ATR
   estimado pela UPN1 (duas análises mais próximas no tempo) ou pela frente; frente e unidade
@@ -210,6 +210,15 @@ def _closing_overrides(position, data_until, closed_until, batch_id):
         return {}
     values = saved.get("values")
     return values if isinstance(values, dict) else {}
+
+
+def position_manual_atr(position):
+    """Inclui o último ATR digitado em versões que só o guardavam no fechamento."""
+    value = position.get("manual_atr")
+    if "manual_atr" not in position:
+        saved = position.get("image_overrides") or {}
+        value = saved.get("values", {}).get("atr")
+    return value if type(value) in (int, float) and 0 <= value < 1000 else None
 
 
 def _tons(rows) -> float:
@@ -543,9 +552,13 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
             atr_weight_t, atr_sample_kg = _atr_sample(rows)
             unit_atr = round(atr_sample_kg / atr_weight_t, 2) if atr_weight_t else None
         milling_day = _round(_tons(rows))
-        closing_overrides = _closing_overrides(positions.get(code, {}), unit_data_until, unit_closed_until, batch_id)
-        manual_atr = closing_overrides.get("atr")
-        confirmed_atr = manual_atr if type(manual_atr) in (int, float) and 0 <= manual_atr < 1000 else None
+        position = positions.get(code, {})
+        closing_overrides = _closing_overrides(position, unit_data_until, unit_closed_until, batch_id)
+        # Um corte anterior nunca herda o ATR da posição atual.
+        if selected == latest_day and now is None and not historical_position:
+            confirmed_atr = position_manual_atr(position)
+        else:
+            confirmed_atr = closing_overrides.get("atr")
         requires_atr = bool(selected == latest_day and milling_day and unit_closed_until
                             and unit_data_until and unit_closed_until > unit_data_until)
         units.append({
@@ -577,6 +590,7 @@ def weighing_summary(work_date: Any = None, *, now: float | None = None, at_time
             "stock_loads": len(stock),
             "atr": unit_atr,
             "atr_confirmed": confirmed_atr,
+            "atr_milling_t": closing_overrides.get("day", milling_day),
             "atr_confirmation_required": requires_atr,
             "atr_mode": atr_mode,
             **({"atr_origins": atr_estimation.origin_counts(atr_results)} if estimated_mode else {}),

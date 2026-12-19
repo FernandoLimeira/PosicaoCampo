@@ -525,6 +525,38 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "par completo"):
             db.init_db()
 
+    def test_manual_atr_without_weighing_survives_reload_and_history(self):
+        _, member = self.seed()
+        unit = db.list_units_payload("NRD")["units"][0]
+        unit["rows"] = [["19", "3001", "", "EM ATIVIDADE", "129,15"]]
+        for raw, expected in (("135,50", 135.5), (0, 0), (None, None)):
+            unit["manual_atr"] = raw
+            saved = db.save_unit(unit, 1, member["id"])
+            with storage.connection() as conn:
+                history = json.loads(conn.execute(
+                    "SELECT after_json FROM unit_history WHERE unit_code=? AND version=?",
+                    ("NRD", saved["meta"]["version"]),
+                ).fetchone()["after_json"])
+            for position in (history, db.list_units_payload("NRD")["units"][0]):
+                self.assertEqual(position.get("manual_atr"), expected)
+                self.assertEqual(position["rows"][0][4], "129,15")
+                self.assertNotIn("image_overrides", position)
+        for invalid in (-1, 1000, "125,345", True, "abc"):
+            with self.assertRaisesRegex(ValueError, "ATR geral"):
+                db.save_unit({**unit, "manual_atr": invalid}, 1, member["id"])
+
+    def test_old_position_atr_survives_omission_and_can_be_explicitly_cleared(self):
+        _, member = self.seed()
+        unit = db.list_units_payload("NRD")["units"][0]
+        unit["image_overrides"] = {"ref": 123, "values": {"atr": 130.5, "stock": 9}}
+        db.save_unit(unit, 1, member["id"])
+        legacy = {**unit, "observation": "Alteração sem o campo de ATR"}
+        saved = db.save_unit(legacy, 1, member["id"])["unit"]
+        self.assertEqual(saved["manual_atr"], 130.5)
+        saved = db.save_unit({**saved, "manual_atr": None}, 1, member["id"])["unit"]
+        self.assertNotIn("manual_atr", saved)
+        self.assertEqual(saved["image_overrides"]["values"], {"stock": 9})
+
     def test_data_mutations_and_attribution_across_stores(self):
         admin, member = self.seed()
         uid = member["id"]

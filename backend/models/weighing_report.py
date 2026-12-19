@@ -18,7 +18,7 @@ from ..services.xlsx_writer import build_xlsx
 from .field_statuses import custom_field_statuses
 from .storage import connection
 from .units import parse_br_number, list_units, unit_position_before
-from .weighings import weighing_summary
+from .weighings import position_manual_atr, weighing_summary
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -43,6 +43,7 @@ def _position_indicators(unit: dict[str, Any], statuses: dict) -> dict[str, Any]
         "active": groups.count("active"),
         "all_stopped": bool(groups) and all(group == "stopped" for group in groups),
         "industry": industry,
+        "manual_atr": position_manual_atr(unit),
     }
 
 
@@ -74,7 +75,7 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
     shift_rows = [["Unidade", "Turno", "Horas", "Moagem total (t)", "Entrega total (t)", "Diferença (t)", "Média moagem (t/h)", "Média entrega (t/h)"]]
     front_rows = [["Unidade", "Frente", "Setor", "Seção", "Cargas", "Toneladas", "ATR (kg/t)", "Frente de outra unidade"]]
     totals = {"active": 0, "fronts": 0, "milling": [], "delivery": [], "stock": [], "day": [], "delivery_day": [], "projection": []}
-    atr_weight_t = atr_sample_kg = 0.0
+    atr_weight_t = atr_tons = Decimal(0)
     for unit in summary["units"]:
         code = unit["code"]
         position = positions.get(code, {"fronts": 0, "active": 0, "industry": None})
@@ -85,7 +86,7 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
         value = lambda key: unit[key] if has else None  # noqa: E731
         projection = None if projection_stopped else value("milling_projection_t")
         delivery_projection = None if projection_stopped else value("delivery_projection_t")
-        atr = unit["atr_confirmed"]
+        atr = position.get("manual_atr") if historical_position else unit["atr_confirmed"]
         pending = unit["atr_confirmation_required"] and atr is None
         resumo.append([code, position["active"], position["fronts"], position["industry"], value("milling_shift_tph"), share,
                        value("delivery_shift_tph"), _diff(value("delivery_shift_tph"), value("milling_shift_tph")),
@@ -96,8 +97,11 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
                        unit["shift"], _time(unit["closed_until"] - 1 if unit["closed_until"] else None, code)])
         totals["active"] += position["active"]
         totals["fronts"] += position["fronts"]
-        atr_weight_t += unit["atr_weight_t"]
-        atr_sample_kg += unit["atr_sample_kg"]
+        # Mesma ponderação da imagem CTT, inclusive quando o analista corrigiu o processado.
+        if has and atr is not None and unit["atr_milling_t"] > 0:
+            weight = Decimal(str(unit["atr_milling_t"]))
+            atr_weight_t += weight
+            atr_tons += Decimal(str(atr)) * weight
         for key, source in (("milling", "milling_shift_tph"), ("delivery", "delivery_shift_tph"),
                             ("day", "milling_day_t"), ("delivery_day", "delivery_day_t")):
             if value(source) is not None:
@@ -115,7 +119,7 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
         for front in unit["fronts"]:
             front_rows.append([code, front["front"], front["sector"], front["section"], front["loads"], front["tons"], front["atr"],
                                front["home_unit"] if front["external"] else ""])
-    total_atr = (float(Decimal(str(atr_sample_kg / atr_weight_t)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    total_atr = (float((atr_tons / atr_weight_t).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
                  if atr_weight_t else None)
     resumo.append(["Total", totals["active"], totals["fronts"], None, round(sum(totals["milling"]), 1) if totals["milling"] else None, None,
                    round(sum(totals["delivery"]), 1) if totals["delivery"] else None, None, None, None, sum(totals["stock"]),
@@ -123,7 +127,7 @@ def build_weighing_report(work_date: Any = None, at_time: Any = None, *,
                    round(sum(totals["day"]), 1) if totals["day"] else None, round(sum(totals["delivery_day"]), 1) if totals["delivery_day"] else None,
                    round(sum(totals["projection"]), 1) if totals["projection"] else None, None, None, None])
     resumo.append([])
-    resumo.append(["ATR da unidade conferido no Preencher. ATR total ponderado pelo peso das cargas com ATR informado."])
+    resumo.append(["ATR total ponderado pela moagem do dia das unidades com ATR geral informado no Preencher."])
     resumo.append(["% da indústria = moagem do turno ÷ indústria digitada no Preencher."])
 
     exchange = [["Frente", "Unidade dona", "Entregou em", "Cargas", "Toneladas", "ATR (kg/t)", "ATR entra na média de"]]

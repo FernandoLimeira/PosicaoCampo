@@ -336,9 +336,9 @@ function reorderFrontForm() {
 // Indicadores do turno (etapa Produção). Sem pesagem, os valores são digitados. Com pesagem,
 // vêm da balança (mesmo cálculo da imagem e do relatório, core/field-indicators.js) e podem ser
 // corrigidos aqui se houver inconsistência: a correção vale só para o fechamento importado
-// (some quando outro SELECT é importado). ATR, processado do dia e projeção só existem com balança.
+// (some quando outro SELECT é importado). O ATR geral também pode ser lançado sem pesagem.
 const METRIC_OVERRIDE_KEYS = { 1: 'millingShift', 2: 'deliveryShift', 3: 'stock', 4: 'milling3h', 5: 'delivery3h' };
-const BALANCE_ONLY_FIELDS = [['atr', 'ATR GERAL DA UNIDADE', 'KG/T', 2], ['day', 'PROCESSADO DIA', 'T', 0], ['projection', 'PROJEÇÃO', 'T', 0]];
+const BALANCE_ONLY_FIELDS = [['day', 'PROCESSADO DIA', 'T', 0], ['projection', 'PROJEÇÃO', 'T', 0]];
 
 // Valor do campo como o card mostra (inteiro; ATR com 2 casas), sem separador de milhar.
 function metricInputValue(value, digits = 0) {
@@ -349,7 +349,7 @@ function metricInputValue(value, digits = 0) {
 function metricFieldHtml({ label, unit, value, key = '', balance = '', corrected = false, index = null, digits = 0, atrRequired = false }) {
   const manualAtr = key === 'atr';
   const hint = manualAtr
-    ? `<em>${value ? 'ATR salvo neste fechamento' : atrRequired ? 'Conferência obrigatória neste fechamento' : 'ATR preenchido manualmente'}</em>`
+    ? `<em>${value ? 'ATR salvo' : atrRequired ? 'Conferência obrigatória neste fechamento' : 'ATR preenchido manualmente'}</em>`
     : key ? `<em>Balança: ${escapeHtml(fieldIndicatorNumber(balance === '' ? null : Number(balance), digits))}${corrected ? ' · corrigido' : ''}</em>` : '';
   const inputType = manualAtr
     ? `type="text" inputmode="decimal" maxlength="6" placeholder="Ex.: 135,50"${atrRequired ? ' aria-required="true"' : ''}`
@@ -371,9 +371,13 @@ function renderMetricsForm(unit) {
   const container = document.querySelector('#metrics-form');
   const item = fieldUnitIndicators(unit, weighingSummary);
   editorWeighingClosing = item.closingRef ? { ref: item.closingRef, batch_id: item.closingBatchId, atrRequired: item.atrRequired } : null;
+  const atrField = metricFieldHtml({
+    key: 'atr', label: 'ATR GERAL DA UNIDADE', unit: 'KG/T', value: metricInputValue(item.atr, 2),
+    corrected: item.atr !== null, atrRequired: item.atrRequired
+  });
   if (!item.closingRef) {
     container.innerHTML = metricDefinitions.map((definition, index) => metricFieldHtml({
-      label: definition.label, unit: definition.unit, value: metricNumber(unit.metrics[index]?.[2]), index })).join('');
+      label: definition.label, unit: definition.unit, value: metricNumber(unit.metrics[index]?.[2]), index })).join('') + atrField;
     return;
   }
   const reference = weighingReferenceTime(unit.code, weighingSummary, true);
@@ -389,9 +393,8 @@ function renderMetricsForm(unit) {
   });
   const balanceOnly = BALANCE_ONLY_FIELDS.map(([key, label, suffix, digits]) => metricFieldHtml({ label, unit: suffix,
     value: metricInputValue(item[key], digits), key,
-    balance: key === 'atr' ? '' : metricInputValue(item.balance[key], digits),
-    corrected: key === 'atr' ? item.atr !== null : item.corrected.includes(key), digits, atrRequired: item.atrRequired }));
-  container.innerHTML = note + typed.join('') + balanceOnly.join('');
+    balance: metricInputValue(item.balance[key], digits), corrected: item.corrected.includes(key), digits }));
+  container.innerHTML = note + typed.join('') + atrField + balanceOnly.join('');
 }
 
 function editorManualAtr(text) {
@@ -401,14 +404,14 @@ function editorManualAtr(text) {
 function checkEditorManualAtr(closing) {
   const input = document.querySelector('#metrics-form [data-override-key="atr"]');
   const text = input?.value.trim() || '';
-  if (!closing || (!closing.atrRequired && !text) || editorManualAtr(text) !== null) return true;
+  if ((!closing?.atrRequired && !text) || editorManualAtr(text) !== null) return true;
   setEditorStep(1);
   requestAnimationFrame(() => input?.focus());
   showToast('Informe o ATR geral conferido, de 0 a 999,99 e com até duas casas decimais.', true);
   return false;
 }
 
-// O ATR digitado vale para o fechamento, mesmo quando coincide com a leitura da balança.
+// A confirmação acompanha o fechamento. O ATR manual também fica na posição da unidade.
 function collectImageOverrides(closing) {
   if (!closing) return null;
   const values = {};
@@ -532,9 +535,11 @@ function collectPrimaryFieldStatus(input) {
     ? normalizeStatus(original) : normalizeStatus(input.value);
 }
 
-function collectMetrics() {
+function collectMetrics(unit) {
   return metricDefinitions.map((definition, index) => {
     const input = document.querySelector(`.metric-input[data-metric-index="${index}"]`);
+    // Salvar apenas o ATR não deve copiar a leitura arredondada da balança para a moagem manual.
+    if (input?.dataset.overrideKey && input.value === input.defaultValue) return unit.metrics[index];
     const value = normalizeNumber(input?.value);
     return [definition.icon, definition.label, `${value} ${definition.unit}`, definition.extra || ''];
   });
@@ -670,6 +675,7 @@ function setupEditorEvents() {
     }
     const current = fieldUnitIndicators(currentUnit, summary ?? weighingSummary);
     if (current.closingRef !== (closing?.ref ?? null) || current.closingBatchId !== (closing?.batch_id ?? null)) {
+      const draftAtr = document.querySelector('#metrics-form [data-override-key="atr"]').value;
       const corrections = { ...draftOverrides?.values };
       delete corrections.atr;
       const keep = Object.keys(corrections).length && current.closingRef ? await askConfirmation({
@@ -682,6 +688,7 @@ function setupEditorEvents() {
       }) : false;
       if (editorObservationContext === observationContext) {
         renderMetricsForm(currentUnit);
+        document.querySelector('#metrics-form [data-override-key="atr"]').value = draftAtr;
         if (keep) document.querySelectorAll('#metrics-form [data-override-key]').forEach(input => {
           if (input.dataset.overrideKey in corrections) input.value = corrections[input.dataset.overrideKey];
         });
@@ -710,13 +717,15 @@ function setupEditorEvents() {
     const sectorFarms = collectMsSectorFarms();
     if (sectorFarms.length) updatedUnit.sector_farms = sectorFarms;
     updatedUnit.border = calculateUnitBorder(updatedUnit.rows);
-    updatedUnit.metrics = collectMetrics();
+    updatedUnit.metrics = collectMetrics(currentUnit);
     updatedUnit.observation = document.querySelector('#observation-input').value.trim() || '-';
     updatedUnit.observation_period = editorObservationContext?.appliedPeriod || currentUnit.observation_period || null;
     updatedUnit.changes = document.querySelector('#changes-input').value.trim() || '-';
     updatedUnit.support = document.querySelector('#support-input')?.value.trim() || '-';
+    const atrInput = document.querySelector('#metrics-form [data-override-key="atr"]');
+    updatedUnit.manual_atr = editorManualAtr(atrInput.value.trim());
     if (imageOverrides) updatedUnit.image_overrides = imageOverrides;
-    else delete updatedUnit.image_overrides;
+    else if (closing) delete updatedUnit.image_overrides;
     selectedUnitIndex = index;
 
     try {
